@@ -21,7 +21,6 @@ _BAD_PROXY_COOLDOWN_SECONDS = 180.0
 @dataclass(frozen=True)
 class SubmitProxyLease:
     address: Optional[str]
-    provider: str = "unknown"
 
 
 class SubmitProxyUnavailableError(RuntimeError):
@@ -369,18 +368,6 @@ async def _select_proxy_for_session_async(
         ctx.unregister_proxy_waiter()
 
 
-def _resolve_proxy_provider_for_thread(ctx: ExecutionState, thread_name: str) -> str:
-    if not thread_name:
-        return "unknown"
-    try:
-        with ctx.lock:
-            lease = ctx.proxy_in_use_by_thread.get(thread_name)
-            return str(getattr(lease, "source", "") or "unknown").strip() or "unknown"
-    except Exception:
-        logging.info("读取代理来源失败", exc_info=True)
-    return "unknown"
-
-
 async def acquire_submit_proxy(
     ctx: ExecutionState,
     thread_name: str = "",
@@ -394,8 +381,7 @@ async def acquire_submit_proxy(
         stop_signal=stop_signal,
         wait=wait,
     )
-    provider = _resolve_proxy_provider_for_thread(ctx, thread_name) if proxy_address else "unknown"
-    return SubmitProxyLease(address=proxy_address, provider=provider)
+    return SubmitProxyLease(address=proxy_address)
 
 
 def release_submit_proxy(ctx: ExecutionState, thread_name: str, proxy_address: str | None) -> None:

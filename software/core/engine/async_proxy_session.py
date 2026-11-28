@@ -29,7 +29,6 @@ class AsyncProxySession:
         self.runtime_bridge = runtime_bridge
         self.update_step = update_step
         self.proxy_address: Optional[str] = None
-        self.proxy_provider: str = "unknown"
         self.user_agent_profile: Optional[UserAgentProfile] = None
 
     async def select_user_agent(self) -> Optional[str]:
@@ -46,15 +45,11 @@ class AsyncProxySession:
         ua_value = await self.select_user_agent()
         return None, ua_value
 
-    def set_current_submit_proxy(
-        self, proxy_address: str | None, *, provider: str = "unknown"
-    ) -> None:
+    def set_current_submit_proxy(self, proxy_address: str | None) -> None:
         self.proxy_address = str(proxy_address or "").strip() or None
-        self.proxy_provider = str(provider or "unknown").strip() or "unknown"
 
     def clear_current_submit_proxy(self) -> None:
         self.proxy_address = None
-        self.proxy_provider = "unknown"
         self.user_agent_profile = None
 
     def release_current_proxy(self) -> None:

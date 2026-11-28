@@ -58,7 +58,6 @@ class ProviderSubmissionResult:
 @dataclass(frozen=True)
 class ProviderProxyLease:
     address: str | None
-    provider: str
 
 
 SubmitProxyLeaseFactory = Callable[[], Awaitable[ProviderProxyLease]]

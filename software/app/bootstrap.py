@@ -4,10 +4,6 @@ from dataclasses import dataclass
 
 from software.app.ai_settings_adapter import PythonAiSettingsAdapter
 from software.app.app_info import APP_VERSION
-from software.app.config import (
-    SUBMISSION_REPORT_TELEMETRY_SETTING_KEY,
-    get_bool_from_qsettings,
-)
 from software.app.preferences_adapter import QSettingsPreferences
 from software.app.proxy_gateway import PythonProxyGateway
 from software.app.random_ip_health_adapter import PythonRandomIpHealthAdapter
@@ -59,18 +55,9 @@ def create_application_dependencies(
     )
     configure_ai_settings_store(lambda: selected_store)
 
-    def submission_report_enabled() -> bool:
-        raw_value = selected_store.value(SUBMISSION_REPORT_TELEMETRY_SETTING_KEY, True)
-        return get_bool_from_qsettings(raw_value, True)
-
     return ApplicationDependencies(
         runtime_engine=runtime_engine
-        or AsyncEngineClient(
-            AsyncRuntimeEngine(
-                app_version=APP_VERSION,
-                submission_report_enabled=submission_report_enabled,
-            )
-        ),
+        or AsyncEngineClient(AsyncRuntimeEngine(app_version=APP_VERSION)),
         configuration=ConfigurationService(JsonConfigRepository()),
         execution_preparer=prepare_execution_artifacts,
         proxy_gateway=proxy_gateway if proxy_gateway is not None else PythonProxyGateway(),

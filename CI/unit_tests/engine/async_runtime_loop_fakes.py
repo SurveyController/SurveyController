@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 
 from software.core.engine.async_runtime_loop import AsyncSlotRunner
-from software.core.engine.task_registry import TaskRegistry
 from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.core.engine.async_events import AsyncRunContext
 
@@ -79,7 +78,6 @@ def _build_runner(
         state=state,
         run_context=run_context,
         scheduler=scheduler,
-        task_registry=TaskRegistry(),
         runtime_bridge=None,
     )
     runner.stop_policy = _FakeStopPolicy(state)

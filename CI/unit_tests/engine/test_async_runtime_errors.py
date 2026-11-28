@@ -149,7 +149,6 @@ class AsyncRuntimeErrorsTests:
         scheduler.acquire_values = [10, None]
         seen_errors: list[BaseException] = []
         release_flags: list[bool] = []
-        reported_results: list[str] = []
 
         async def submit_after_request_start(**kwargs):
             await kwargs["submit_proxy_lease_factory"]()
@@ -173,13 +172,11 @@ class AsyncRuntimeErrorsTests:
             return False
 
         monkeypatch.setattr(runner, "_handle_http_transport_error", handle_transport_error)
-        monkeypatch.setattr(runner, "_report_submission_result", reported_results.append)
 
         await runner.run()
 
         assert seen_errors == []
         assert release_flags == []
-        assert reported_results == []
         assert scheduler.release_calls[0]["requeue"] is False
         assert runner.stop_policy.failure_calls == []
         assert state.cur_num == 0
@@ -196,7 +193,6 @@ class AsyncRuntimeErrorsTests:
         runner, state, _ctx, scheduler = _build_runner(config=config)
         scheduler.acquire_values = [10, None]
         seen_errors: list[BaseException] = []
-        reported_results: list[str] = []
         release_flags: list[bool] = []
 
         async def failing_post(*_args, **_kwargs):
@@ -213,7 +209,6 @@ class AsyncRuntimeErrorsTests:
             "_select_session_proxy_and_ua",
             lambda: asyncio.sleep(0, result=(None, "UA")),
         )
-        monkeypatch.setattr(runner, "_report_submission_result", reported_results.append)
         monkeypatch.setattr(
             runner,
             "_handle_http_transport_error",
@@ -230,7 +225,6 @@ class AsyncRuntimeErrorsTests:
         assert len(seen_errors) == 1
         assert isinstance(seen_errors[0], runtime_loop.SubmissionConnectionError)
         assert isinstance(seen_errors[0].__cause__, runtime_loop.http_client.ProxyError)
-        assert reported_results == ["failed"]
         assert release_flags == [True]
         assert scheduler.release_calls[0]["requeue"] is True
         assert scheduler.release_calls[0]["delay_seconds"] > 0

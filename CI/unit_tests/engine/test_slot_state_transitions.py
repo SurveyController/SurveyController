@@ -9,7 +9,6 @@ from surveycore.core.engine.async_scheduler import AsyncScheduler
 from surveycore.core.reverse_fill.schema import ReverseFillSampleRow, ReverseFillSpec
 
 from software.core.engine.async_runtime_loop import AsyncSlotRunner
-from software.core.engine.task_registry import TaskRegistry
 from software.core.task import ExecutionConfig, ExecutionState
 from software.network.proxy.api import ProxyApiFatalError
 from software.providers.contracts import ProviderSubmissionRejectedError
@@ -43,7 +42,6 @@ def build_runner():
         state=state,
         run_context=context,
         scheduler=scheduler,
-        task_registry=TaskRegistry(),
     )
     return runner, state, scheduler
 

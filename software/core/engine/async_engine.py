@@ -47,11 +47,9 @@ class AsyncRuntimeEngine:
         *,
         status_bus: Optional[AsyncStatusBus] = None,
         app_version: str = "",
-        submission_report_enabled: Callable[[], bool] | None = None,
     ) -> None:
         self._status_bus = status_bus or AsyncStatusBus()
         self._app_version = str(app_version or "")
-        self._submission_report_enabled = submission_report_enabled or (lambda: True)
         self._thread: Optional[threading.Thread] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._loop_ready = threading.Event()
@@ -238,7 +236,6 @@ class AsyncRuntimeEngine:
         if config.target_num > 0:
             active_slot_count = min(worker_count, max(1, config.target_num - state.cur_num))
         scheduler = AsyncScheduler(concurrency=active_slot_count)
-        task_registry = TaskRegistry()
         run_context = AsyncRunContext(
             state=state,
             stop_event=self._stop_event,
@@ -270,9 +267,6 @@ class AsyncRuntimeEngine:
                                     state=state,
                                     run_context=run_context,
                                     scheduler=scheduler,
-                                    task_registry=task_registry,
-                                    app_version=self._app_version,
-                                    submission_report_enabled=self._submission_report_enabled,
                                     runtime_bridge=runtime_bridge,
                                 ).run(),
                                 name=f"AsyncSlotRunner-{slot_index + 1}",
@@ -291,9 +285,6 @@ class AsyncRuntimeEngine:
                 finally:
                     if self._stop_event is not None:
                         self._stop_event.set()
-                    dropped = await task_registry.drain(timeout=5.0)
-                    if dropped:
-                        logging.warning("任务结束时有 %d 个后台任务超时取消", dropped)
                     await scheduler.close()
         finally:
             if self._stop_event is not None:

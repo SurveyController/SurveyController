@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from typing import Any, Callable, Literal, Optional
+from typing import Any, Optional
 
 from software.core.ai.runtime import AIRuntimeError
 from surveycore.core.engine.async_events import AsyncRunContext, ThreadEventProxy
@@ -20,7 +20,6 @@ from software.core.engine.run_stop_policy import RunStopPolicy
 from software.core.engine.submission_attempt import AttemptState, SubmissionAttempt
 from software.application.run_phases import ProgressKind
 from software.core.engine.runtime_control_port import RuntimeControlPort
-from software.core.engine.task_registry import TaskRegistry
 from software.core.engine.runtime_error_handlers import (
     handle_ai_runtime_error as _handle_ai_runtime_error_impl,
 )
@@ -41,9 +40,7 @@ from software.network.session_policy import (
     acquire_submit_proxy,
     release_submit_proxy,
 )
-from software.network.proxy.session import get_session_snapshot
 from software.network.proxy.api import ProxyApiFatalError
-from software.network.submission_report import report_submission_result_async
 from surveycore.providers.http_progress import update_http_submit_step
 
 _NETWORK_RETRY_DELAY_SECONDS = 1.0
@@ -58,9 +55,6 @@ class AsyncSlotRunner:
         state: ExecutionState,
         run_context: AsyncRunContext,
         scheduler: AsyncScheduler,
-        task_registry: TaskRegistry,
-        app_version: str = "",
-        submission_report_enabled: Callable[[], bool] | None = None,
         runtime_bridge: RuntimeControlPort | None = None,
     ) -> None:
         self.slot_id = max(1, int(slot_id or 1))
@@ -69,9 +63,6 @@ class AsyncSlotRunner:
         self.state = state
         self.run_context = run_context
         self.scheduler = scheduler
-        self.task_registry = task_registry
-        self.app_version = str(app_version or "")
-        self.submission_report_enabled = submission_report_enabled or (lambda: True)
         self.runtime_bridge = runtime_bridge
         self.stop_proxy = ThreadEventProxy(run_context.stop_event, loop=asyncio.get_running_loop())
         self.stop_policy = RunStopPolicy(config, state, runtime_bridge)
@@ -319,38 +310,6 @@ class AsyncSlotRunner:
             )
         self.run_context.stop_event.set()
 
-    def _report_submission_result(self, result: Literal["success", "failed"]) -> None:
-        if not bool(self.config.random_proxy_ip_enabled):
-            return
-        try:
-            session = get_session_snapshot()
-            user_id = int(session.get("user_id") or 0)
-        except Exception:
-            logging.info("读取提交结果上报账号失败", exc_info=True)
-            return
-        if user_id <= 0:
-            return
-        try:
-            coroutine = report_submission_result_async(
-                user_id=user_id,
-                survey_url=str(self.config.url or ""),
-                result=result,
-                proxy_provider=self.proxy_session.proxy_provider,
-                **self._submission_report_options(),
-            )
-            self.task_registry.create_task(coroutine, name="SubmissionResultReport")
-        except Exception:
-            close = getattr(locals().get("coroutine"), "close", None)
-            if callable(close):
-                close()
-            logging.info("提交结果上报任务创建失败", exc_info=True)
-
-    def _submission_report_options(self) -> dict[str, Any]:
-        return {
-            "enabled": bool(self.submission_report_enabled()),
-            "client_version": self.app_version,
-        }
-
     def _handle_http_transport_error(self, exc: BaseException) -> bool:
         proxy_address = self.proxy_session.proxy_address
         if proxy_address and isinstance(exc, SubmissionConnectionError) and not exc.pool_timeout:
@@ -428,9 +387,7 @@ class AsyncSlotRunner:
                         wait=bool(self.config.random_proxy_ip_enabled),
                     )
                     attempt.begin_submission()
-                    self.proxy_session.set_current_submit_proxy(
-                        submit_proxy.address, provider=submit_proxy.provider
-                    )
+                    self.proxy_session.set_current_submit_proxy(submit_proxy.address)
                     return submit_proxy
 
                 finished = await self.http_submitter.submit(
@@ -454,7 +411,6 @@ class AsyncSlotRunner:
                 attempt.resolve(AttemptState.COMMITTED)
                 self._set_progress_kind(ProgressKind.SUCCEEDED)
                 should_stop = self._mark_http_submit_success()
-                self._report_submission_result("success")
                 if should_stop or self.run_context.stop_requested():
                     should_requeue_dispatch = False
                     break
@@ -486,19 +442,16 @@ class AsyncSlotRunner:
                     should_requeue_dispatch = False
                     break
             except AIRuntimeError as exc:
-                self._report_submission_result("failed")
                 if await self._handle_ai_runtime_error(exc):
                     should_requeue_dispatch = False
                     break
                 self._release_round_resources(requeue_reverse_fill=True)
             except SubmissionVerificationRequiredError as exc:
-                self._report_submission_result("failed")
                 if await self._handle_submission_verification_error(exc):
                     should_requeue_dispatch = False
                     break
                 self._release_round_resources(requeue_reverse_fill=True)
             except SurveyProviderUnavailableAtRuntimeError as exc:
-                self._report_submission_result("failed")
                 if await self._handle_survey_provider_unavailable_error(exc):
                     should_requeue_dispatch = False
                     break
@@ -510,7 +463,6 @@ class AsyncSlotRunner:
                     self._mark_submission_result_unknown(attempt, exc)
                     should_requeue_dispatch = False
                     break
-                self._report_submission_result("failed")
                 dispatch_delay_seconds = _NETWORK_RETRY_DELAY_SECONDS
                 if self._handle_http_transport_error(exc):
                     should_requeue_dispatch = False
@@ -521,7 +473,6 @@ class AsyncSlotRunner:
                     should_requeue_dispatch = False
                     break
                 logging.exception("HTTP 会话[%s]运行异常", self.slot_label)
-                self._report_submission_result("failed")
                 if attempt.state is AttemptState.SUBMITTING:
                     attempt.resolve(AttemptState.REJECTED)
                     self._set_progress_kind(ProgressKind.FAILED)

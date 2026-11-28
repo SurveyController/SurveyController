@@ -7,7 +7,6 @@ from software.app.config import (
     AUTO_SAVE_LOG_RETENTION_COUNT_SETTING_KEY,
     AUTO_SAVE_LOGS_SETTING_KEY,
     CONFIG_DIRECTORY_SETTING_KEY,
-    SUBMISSION_REPORT_TELEMETRY_SETTING_KEY,
     TASK_RESULT_SYSTEM_NOTIFICATION_SETTING_KEY,
 )
 from software.ui.pages.settings.settings import SettingsPage
@@ -59,12 +58,10 @@ def test_settings_page_toggles_update_settings_and_related_widgets(qtbot, monkey
     qtbot.waitUntil(lambda: page.ask_save_card.isChecked() is True)
 
     page.auto_save_logs_combo.setCurrentIndex(page.auto_save_logs_combo.findData(3))
-    page._on_submission_report_telemetry_toggled(False)
     page._on_auto_save_logs_toggled(True)
     page._on_auto_save_log_retention_changed()
 
     assert fake_settings.data[AUTO_SAVE_LOGS_SETTING_KEY] is True
-    assert fake_settings.data[SUBMISSION_REPORT_TELEMETRY_SETTING_KEY] is False
     assert fake_settings.data[AUTO_SAVE_LOG_RETENTION_COUNT_SETTING_KEY] == 3
 
 
@@ -92,10 +89,6 @@ def test_settings_page_reset_restores_defaults(qtbot, monkeypatch) -> None:
     assert (
         page.task_result_notification_card.isChecked()
         is page._defaults[TASK_RESULT_SYSTEM_NOTIFICATION_SETTING_KEY]
-    )
-    assert (
-        page.submission_report_telemetry_card.isChecked()
-        is page._defaults[SUBMISSION_REPORT_TELEMETRY_SETTING_KEY]
     )
     assert page.config_directory_card.contentLabel.text().replace("\\", "/") == "D:/default-configs"
 

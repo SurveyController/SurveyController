@@ -74,7 +74,6 @@ uv run python CI/python_ci.py
 uv run pytest CI/unit_tests/app
 uv run pytest CI/unit_tests/test_log_utils.py
 uv run pytest CI/unit_tests/test_log_utils_concurrency.py
-uv run pytest CI/unit_tests/test_submission_report.py
 uv run pytest CI/unit_tests/test_system_helpers.py
 rg "config|settings|log|path|encoding|json|traceback|exception" software CI/unit_tests
 ```

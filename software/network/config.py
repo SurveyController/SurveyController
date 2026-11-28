@@ -29,7 +29,6 @@ _DEFAULT_AUTH_TRIAL = "https://api-wjx.hungrym0.com/api/auth/trial"
 _DEFAULT_AUTH_SESSION = "https://api-wjx.hungrym0.com/api/auth/session"
 _DEFAULT_CARD_REDEEM = "https://api-wjx.hungrym0.com/api/cards/redeem"
 _DEFAULT_IP_EXTRACT = "https://api-wjx.hungrym0.com/api/ip/extract"
-_DEFAULT_SUBMISSION_REPORT = "https://api-wjx.hungrym0.com/api/submission/report"
 _DEFAULT_STATUS = "https://api-wjx.hungrym0.com/api/status"
 _DEFAULT_RANDOM_IP_STATUS = "https://status.hungrym0.com/api/status-page/heartbeat/surveycontroller"
 
@@ -60,10 +59,6 @@ AUTH_TRIAL_ENDPOINT = _resolve_env_value("AUTH_TRIAL_ENDPOINT", _DEFAULT_AUTH_TR
 AUTH_SESSION_ENDPOINT = _resolve_env_value("AUTH_SESSION_ENDPOINT", _DEFAULT_AUTH_SESSION)
 CARD_REDEEM_ENDPOINT = _resolve_env_value("CARD_REDEEM_ENDPOINT", _DEFAULT_CARD_REDEEM)
 IP_EXTRACT_ENDPOINT = _resolve_env_value("IP_EXTRACT_ENDPOINT", _DEFAULT_IP_EXTRACT)
-SUBMISSION_REPORT_ENDPOINT = _resolve_env_value(
-    "SUBMISSION_REPORT_ENDPOINT",
-    _DEFAULT_SUBMISSION_REPORT,
-)
 STATUS_ENDPOINT = _resolve_env_value("STATUS_ENDPOINT", _DEFAULT_STATUS)
 RANDOM_IP_STATUS_ENDPOINT = _resolve_env_value(
     "RANDOM_IP_STATUS_ENDPOINT", _DEFAULT_RANDOM_IP_STATUS
@@ -88,5 +83,4 @@ __all__ = [
     "PROXY_TTL_GRACE_SECONDS",
     "STATUS_ENDPOINT",
     "RANDOM_IP_STATUS_ENDPOINT",
-    "SUBMISSION_REPORT_ENDPOINT",
 ]

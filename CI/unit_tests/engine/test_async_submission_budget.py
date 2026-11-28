@@ -11,7 +11,6 @@ from surveycore.core.engine.async_scheduler import AsyncScheduler
 import software.core.engine.async_http_submitter as submitter
 from software.core.engine.async_engine import AsyncRuntimeEngine
 from software.core.engine.async_runtime_loop import AsyncSlotRunner
-from software.core.engine.task_registry import TaskRegistry
 from software.core.task import ExecutionConfig, ExecutionState
 from software.network.http.submission import post_submission
 from software.providers.contracts import (
@@ -214,14 +213,12 @@ async def test_dispatch_wait_retires_token_when_stop_or_cancel_wins(monkeypatch,
     stop_event = asyncio.Event()
     context = AsyncRunContext(state=state, stop_event=stop_event, pause_event=asyncio.Event())
     scheduler = AsyncScheduler(concurrency=1)
-    registry = TaskRegistry()
     runner = AsyncSlotRunner(
         slot_id=1,
         config=config,
         state=state,
         run_context=context,
         scheduler=scheduler,
-        task_registry=registry,
     )
     acquired = asyncio.Event()
     requests = []
@@ -272,7 +269,6 @@ async def test_dispatch_wait_retires_token_when_stop_or_cancel_wins(monkeypatch,
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         await scheduler.close()
-        await registry.drain()
 
     assert requests == []
     assert releases == [(0, False)]
