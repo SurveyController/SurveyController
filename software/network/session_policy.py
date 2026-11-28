@@ -21,6 +21,7 @@ _BAD_PROXY_COOLDOWN_SECONDS = 180.0
 @dataclass(frozen=True)
 class SubmitProxyLease:
     address: Optional[str]
+    expire_ts: float = 0.0
 
 
 class SubmitProxyUnavailableError(RuntimeError):
@@ -219,11 +220,7 @@ def _merge_fetched_proxy_leases_locked(
     return selected
 
 
-def _mark_proxy_in_use(
-    ctx: ExecutionState, thread_name: str, lease: Optional[ProxyLease]
-) -> Optional[str]:
-    if lease is None:
-        return None
+def _mark_proxy_in_use(ctx: ExecutionState, thread_name: str, lease: ProxyLease) -> ProxyLease:
     if thread_name:
         ctx.mark_proxy_in_use(thread_name, lease)
     logging.debug(
@@ -232,7 +229,7 @@ def _mark_proxy_in_use(
         mask_proxy_for_log(lease.address),
         str(getattr(lease, "source", "") or "unknown"),
     )
-    return lease.address
+    return lease
 
 
 def _resolve_proxy_request_num_locked(ctx: ExecutionState) -> int:
@@ -297,7 +294,7 @@ async def _select_proxy_for_session_async(
     *,
     stop_signal: Optional[StopSignalLike] = None,
     wait: bool = False,
-) -> Optional[str]:
+) -> Optional[ProxyLease]:
     if not ctx.app_config.random_proxy_ip_enabled:
         return None
     selected: Optional[ProxyLease] = None
@@ -375,13 +372,15 @@ async def acquire_submit_proxy(
     stop_signal: Optional[StopSignalLike] = None,
     wait: bool = True,
 ) -> SubmitProxyLease:
-    proxy_address = await _select_proxy_for_session_async(
+    lease = await _select_proxy_for_session_async(
         ctx,
         thread_name,
         stop_signal=stop_signal,
         wait=wait,
     )
-    return SubmitProxyLease(address=proxy_address)
+    if lease is None:
+        return SubmitProxyLease(address=None)
+    return SubmitProxyLease(address=lease.address, expire_ts=lease.expire_ts)
 
 
 def release_submit_proxy(ctx: ExecutionState, thread_name: str, proxy_address: str | None) -> None:

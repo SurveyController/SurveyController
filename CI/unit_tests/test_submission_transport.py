@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from functools import partial
+from threading import Event
 
 import httpx
 import pytest
@@ -61,7 +62,36 @@ async def test_submission_transport_classifies_at_post_boundary(
     async with server, async_client_scope():
         with pytest.raises(expected) as error:
             await submission.post_submission(post, f"{scheme}://survey.example.test/submit")
-        assert requests == [method]
+        assert requests == ([method] if connection_failure else [method] * 4)
         if connection_failure:
             assert isinstance(error.value.__cause__, error_type)
         await asyncio.wait_for(drained.wait(), timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_submission_stops_retrying_when_stop_requested() -> None:
+    stop_signal = Event()
+    requests = []
+
+    async def post(url, **_kwargs):
+        requests.append(url)
+        stop_signal.set()
+        raise httpx.ReadTimeout("response lost")
+
+    with pytest.raises(httpx.ReadTimeout, match="response lost"):
+        await submission.post_submission(
+            post, "https://survey.example.test", stop_signal=stop_signal
+        )
+    assert requests == ["https://survey.example.test"]
+
+
+@pytest.mark.asyncio
+async def test_submission_keeps_unknown_result_after_retry_connection_failures() -> None:
+    errors = [httpx.ReadTimeout("response lost"), *[httpx.ConnectTimeout("connect failed")] * 3]
+
+    async def post(_url, **_kwargs):
+        raise errors.pop(0)
+
+    with pytest.raises(httpx.ReadTimeout, match="response lost"):
+        await submission.post_submission(post, "https://survey.example.test")
+    assert not errors

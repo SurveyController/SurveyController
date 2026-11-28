@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
+from surveycore.core.engine.stop_signal import StopSignalLike
 
 _SUBMISSION_TIMEOUT = httpx.Timeout(30, read=45)
+_SUBMISSION_RETRIES = 3
 _CONNECTION_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError, httpx.PoolTimeout)
+_RETRYABLE_ERRORS = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 
 
 class SubmissionConnectionError(httpx.TransportError):
@@ -17,6 +22,35 @@ class SubmissionConnectionError(httpx.TransportError):
 
 
 async def post_submission(
+    post: Callable[..., Awaitable[httpx.Response]],
+    url: str,
+    *,
+    stop_signal: StopSignalLike | None = None,
+    proxy_expire_ts: float | None = None,
+    **kwargs: Any,
+) -> httpx.Response:
+    try:
+        return await _post_once(post, url, **kwargs)
+    except _RETRYABLE_ERRORS as exc:
+        last_uncertain_error = exc
+
+    for retry in range(1, _SUBMISSION_RETRIES + 1):
+        if stop_signal is not None and stop_signal.is_set():
+            break
+        if proxy_expire_ts is not None and proxy_expire_ts <= time.time():
+            logging.warning("提交代理已过期或无有效期，跳过剩余重试")
+            break
+        logging.info("提交响应中断，重试 %s/%s", retry, _SUBMISSION_RETRIES)
+        try:
+            return await _post_once(post, url, **kwargs)
+        except SubmissionConnectionError:
+            continue
+        except _RETRYABLE_ERRORS as exc:
+            last_uncertain_error = exc
+    raise last_uncertain_error
+
+
+async def _post_once(
     post: Callable[..., Awaitable[httpx.Response]], url: str, **kwargs: Any
 ) -> httpx.Response:
     request_started = False

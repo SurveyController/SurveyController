@@ -342,6 +342,12 @@ async def brush_qq_http(
             json=submit_body,
             headers=submit_headers,
             proxies=submit_proxies,
+            stop_signal=stop_signal,
+            proxy_expire_ts=(
+                submit_proxy_lease.expire_ts
+                if submit_proxy_address and submit_proxy_lease is not None
+                else None
+            ),
         )
         response.raise_for_status()
         await update_http_submit_step(ctx, thread_name, "校验结果")

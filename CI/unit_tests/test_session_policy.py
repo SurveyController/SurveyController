@@ -134,9 +134,9 @@ class SessionPolicyTests:
         ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=True))
         ctx.config.proxy_ip_pool = [ProxyLease(address="http://1.1.1.1:8000", source="unit")]
         selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected == "http://1.1.1.1:8000"
+        assert selected is not None and selected.address == "http://1.1.1.1:8000"
         assert "Worker-1" in ctx.proxy_in_use_by_thread
-        assert ctx.proxy_in_use_by_thread["Worker-1"].address == selected
+        assert ctx.proxy_in_use_by_thread["Worker-1"] is selected
 
     def test_select_proxy_for_session_consumes_deque_in_order(self) -> None:
         ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=True))
@@ -147,7 +147,7 @@ class SessionPolicyTests:
             ]
         )
         selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected == "http://1.1.1.1:8000"
+        assert selected is not None and selected.address == "http://1.1.1.1:8000"
         assert [lease.address for lease in ctx.config.proxy_ip_pool] == ["http://2.2.2.2:8000"]
 
     def test_select_proxy_for_session_fetches_one_and_pools_extra_leases(self) -> None:
@@ -166,7 +166,7 @@ class SessionPolicyTests:
             session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch_proxy_batch_async
         ) as fetch_proxy_batch:
             selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected == "http://1.1.1.1:8000"
+        assert selected is not None and selected.address == "http://1.1.1.1:8000"
         assert [lease.address for lease in ctx.config.proxy_ip_pool] == ["http://2.2.2.2:8000"]
         assert ctx.proxy_waiting_threads == 2
         fetch_proxy_batch.assert_called_once()
@@ -194,7 +194,7 @@ class SessionPolicyTests:
             patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
         ):
             selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected == "http://2.2.2.2:8000"
+        assert selected is not None and selected.address == "http://2.2.2.2:8000"
         assert ctx.proxy_in_use_by_thread["Worker-1"].address == "http://2.2.2.2:8000"
 
     def test_select_proxy_for_session_skips_fetched_proxy_in_cooldown(self) -> None:
@@ -216,7 +216,7 @@ class SessionPolicyTests:
             patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
         ):
             selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected == "http://2.2.2.2:8000"
+        assert selected is not None and selected.address == "http://2.2.2.2:8000"
         assert ctx.proxy_in_use_by_thread["Worker-1"].address == "http://2.2.2.2:8000"
 
     def test_select_proxy_for_session_skips_fetched_proxy_used_by_previous_success(self) -> None:
@@ -238,7 +238,7 @@ class SessionPolicyTests:
             patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
         ):
             selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected == "http://2.2.2.2:8000"
+        assert selected is not None and selected.address == "http://2.2.2.2:8000"
         assert ctx.proxy_in_use_by_thread["Worker-1"].address == "http://2.2.2.2:8000"
 
     def test_select_proxy_for_session_waits_for_new_proxy_when_runtime_requests_blocking_mode(
@@ -268,7 +268,7 @@ class SessionPolicyTests:
                     ctx, "Worker-1", stop_signal=ctx.stop_event, wait=True
                 )
             )
-        assert selected == "http://9.9.9.9:8000"
+        assert selected is not None and selected.address == "http://9.9.9.9:8000"
         assert ctx.proxy_in_use_by_thread["Worker-1"].address == "http://9.9.9.9:8000"
 
     def test_async_proxy_fetch_lock_wait_does_not_block_event_loop(self) -> None:

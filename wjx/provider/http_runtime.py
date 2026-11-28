@@ -310,6 +310,11 @@ async def brush_wjx_http(
             return False
         if bool(getattr(config, "random_proxy_ip_enabled", False)) and not submit_proxy_address:
             raise SubmitProxyUnavailableError("提交前未获取到随机 IP")
+        proxy_expire_ts = (
+            submit_proxy_lease.expire_ts
+            if submit_proxy_address and submit_proxy_lease is not None
+            else None
+        )
         submit_proxies = _proxy_arg(submit_proxy_address)
         if str(submit_proxy_address or "").strip():
             logging.debug(
@@ -323,20 +328,25 @@ async def brush_wjx_http(
             "X-Requested-With": "XMLHttpRequest",
         }
         submit_data = {"submitdata": submitdata, "sceneId": scene_id}
-        request_kwargs = {
+        request_kwargs: dict[str, Any] = {
             "params": params,
             "data": submit_data,
-            "headers": submit_headers,
             "proxies": submit_proxies,
             "allow_redirects": False,
+            "stop_signal": stop_signal,
+            "proxy_expire_ts": proxy_expire_ts,
         }
         try:
-            response = await post_submission(http_client.apost, submit_url, **request_kwargs)
+            response = await post_submission(
+                http_client.apost, submit_url, headers=submit_headers, **request_kwargs
+            )
         except SubmissionConnectionError as exc:
             if exc.pool_timeout or _has_tls_certificate_error(exc):
                 raise
             if stop_signal is not None and stop_signal.is_set():
                 return False
+            if proxy_expire_ts is not None and proxy_expire_ts <= time.time():
+                raise
             fallback_headers = {
                 **submit_headers,
                 "Origin": f"http://{domain}",
@@ -346,7 +356,8 @@ async def brush_wjx_http(
             response = await post_submission(
                 http_client.apost,
                 f"http://{domain}/joinnew/processjq.ashx",
-                **{**request_kwargs, "headers": fallback_headers},
+                headers=fallback_headers,
+                **request_kwargs,
             )
         try:
             response.raise_for_status()

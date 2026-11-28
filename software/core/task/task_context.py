@@ -32,6 +32,7 @@ class ExecutionConfig(CoreExecutionConfig):
 class ExecutionState(ProxyRuntimeMixin, CoreExecutionState):
     config: CoreExecutionConfig = field(default_factory=ExecutionConfig)
     device_quota_fail_count: int = 0
+    consecutive_unknown_submissions: int = 0
     proxy_waiting_threads: int = 0
     proxy_in_use_by_thread: dict[str, ProxyLease] = field(default_factory=dict)
     successful_proxy_addresses: set[str] = field(default_factory=set)

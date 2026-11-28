@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from types import SimpleNamespace
 
 import pytest
 import httpx
@@ -9,6 +10,7 @@ from surveycore.core.engine.async_events import AsyncRunContext
 from surveycore.core.engine.async_scheduler import AsyncScheduler
 
 import software.core.engine.async_http_submitter as submitter
+from software.core.engine import async_round_resources
 from software.core.engine.async_engine import AsyncRuntimeEngine
 from software.core.engine.async_runtime_loop import AsyncSlotRunner
 from software.core.task import ExecutionConfig, ExecutionState
@@ -143,27 +145,102 @@ async def test_connection_timeout_retries_even_with_business_failure_threshold_o
 
 
 @pytest.mark.asyncio
-async def test_transport_failure_after_submit_is_unknown_and_not_retried(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("outcomes", "target", "terminal"),
+    [
+        ([False, True], 1, "target_reached"),
+        ([False] * 6, 2, "submission_result_unknown"),
+        ([False] * 4 + [True] + [False] * 4 + [True], 2, "target_reached"),
+    ],
+)
+async def test_unknown_submission_stops_only_after_five_consecutive_drops(
+    monkeypatch, outcomes, target, terminal
+) -> None:
     engine = AsyncRuntimeEngine()
     config = ExecutionConfig(
         num_threads=1,
-        target_num=1,
+        target_num=target,
+        stop_on_fail_enabled=terminal == "target_reached",
+        fail_threshold=1,
         url="https://www.wjx.cn/vm/local.aspx",
     )
     state = ExecutionState(config=config)
     attempts = []
+    posts = []
 
     async def fill(*args, **kwargs):
         await kwargs["submit_proxy_lease_factory"]()
+        outcome = outcomes[len(attempts)]
+        attempts.append(outcome)
+
+        async def post(url, **_kwargs):
+            posts.append(outcome)
+            if not outcome:
+                raise httpx.ReadTimeout("response lost")
+            return httpx.Response(200, request=httpx.Request("POST", url))
+
+        await post_submission(post, config.url, stop_signal=kwargs["stop_signal"])
+        return ProviderSubmissionResult(provider="wjx", submitted=True)
+
+    monkeypatch.setattr(submitter, "fill_survey_http", fill)
+    await asyncio.wait_for(engine._run(config=config, state=state), timeout=2.0)
+
+    assert attempts == (outcomes[:5] if terminal == "submission_result_unknown" else outcomes)
+    assert posts == [outcome for outcome in attempts for _ in range(1 if outcome else 4)]
+    assert state.cur_num == sum(attempts)
+    assert state.get_terminal_stop_snapshot()[0] == terminal
+
+
+@pytest.mark.asyncio
+async def test_unknown_submission_limit_is_shared_by_parallel_slots(monkeypatch) -> None:
+    engine = AsyncRuntimeEngine()
+    config = ExecutionConfig(num_threads=2, target_num=10, url="https://www.wjx.cn/vm/local.aspx")
+    state = ExecutionState(config=config)
+    both_started = asyncio.Event()
+    attempts = []
+
+    async def fill(_config, _state, **kwargs):
+        await kwargs["submit_proxy_lease_factory"]()
         attempts.append(kwargs["thread_name"])
+        if len(attempts) >= 2:
+            both_started.set()
+        await both_started.wait()
         raise httpx.ReadTimeout("response lost")
 
     monkeypatch.setattr(submitter, "fill_survey_http", fill)
     await asyncio.wait_for(engine._run(config=config, state=state), timeout=2.0)
 
-    assert attempts == ["Slot-1"]
-    assert state.cur_num == 0
+    assert set(attempts) == {"Slot-1", "Slot-2"}
+    assert 5 <= len(attempts) <= 6
+    assert state.consecutive_unknown_submissions == 5
     assert state.get_terminal_stop_snapshot()[0] == "submission_result_unknown"
+
+
+@pytest.mark.asyncio
+async def test_unknown_submission_releases_joint_quota_for_next_round(monkeypatch) -> None:
+    engine = AsyncRuntimeEngine()
+    config = ExecutionConfig(target_num=1, url="https://www.wjx.cn/vm/local.aspx")
+    state = ExecutionState(config=config)
+    attempts = []
+
+    async def fill(_config, _state, **kwargs):
+        await kwargs["submit_proxy_lease_factory"]()
+        attempts.append(state.peek_reserved_joint_sample(kwargs["thread_name"]))
+        if len(attempts) == 1:
+            raise httpx.ReadTimeout("response lost")
+        return ProviderSubmissionResult(provider="wjx", submitted=True)
+
+    monkeypatch.setattr(
+        async_round_resources,
+        "ensure_joint_psychometric_answer_plan",
+        lambda _config: SimpleNamespace(sample_count=1),
+    )
+    monkeypatch.setattr(submitter, "fill_survey_http", fill)
+    await asyncio.wait_for(engine._run(config=config, state=state), timeout=2.0)
+
+    assert attempts == [0, 0]
+    assert state.cur_num == 1
+    assert state.get_terminal_stop_snapshot()[0] == "target_reached"
 
 
 def test_stop_wakes_runner_waiting_for_submit_interval(monkeypatch) -> None:

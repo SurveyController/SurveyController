@@ -44,6 +44,7 @@ from software.network.proxy.api import ProxyApiFatalError
 from surveycore.providers.http_progress import update_http_submit_step
 
 _NETWORK_RETRY_DELAY_SECONDS = 1.0
+_UNKNOWN_SUBMISSION_STOP_THRESHOLD = 5
 
 
 class AsyncSlotRunner:
@@ -293,22 +294,36 @@ class AsyncSlotRunner:
 
     def _mark_submission_result_unknown(
         self, attempt: SubmissionAttempt, exc: BaseException
-    ) -> None:
+    ) -> bool:
         attempt.resolve(AttemptState.UNKNOWN)
         self._set_progress_kind(ProgressKind.UNKNOWN)
         error_type = type(exc).__name__
         detail = f"{error_type}: {exc}" if str(exc) else error_type
-        message = f"提交可能已到达服务端，未收到确定结果，已停止自动重试：{detail}"
-        logging.critical("会话[%s] %s", self.slot_label, message)
         with self.state.submission_attempt_lock:
-            self.state.commit_joint_sample(self.slot_label)
+            self.state.release_joint_sample(self.slot_label)
             self.state.release_reverse_fill_sample(self.slot_label, requeue=False)
-            self.state.mark_thread_finished(self.slot_label, status_text="提交结果未知")
-            self.state.mark_terminal_stop(
-                "submission_result_unknown",
-                message=message,
+            self.state.increment_thread_fail(self.slot_label, status_text="提交结果未知，已丢弃")
+            if self.run_context.stop_requested():
+                logging.warning(
+                    "会话[%s] 停止时提交结果未知，本份已丢弃：%s", self.slot_label, detail
+                )
+                return True
+            self.state.consecutive_unknown_submissions += 1
+            consecutive = self.state.consecutive_unknown_submissions
+            logging.warning(
+                "会话[%s] 提交结果未知，本份已丢弃，连续 %s/%s 份：%s",
+                self.slot_label,
+                consecutive,
+                _UNKNOWN_SUBMISSION_STOP_THRESHOLD,
+                detail,
             )
-        self.run_context.stop_event.set()
+            if consecutive >= _UNKNOWN_SUBMISSION_STOP_THRESHOLD:
+                message = f"连续 {consecutive} 份提交结果未知，已停止任务：{detail}"
+                logging.critical("%s", message)
+                self.state.mark_terminal_stop("submission_result_unknown", message=message)
+                self.run_context.stop_event.set()
+                return True
+        return False
 
     def _handle_http_transport_error(self, exc: BaseException) -> bool:
         proxy_address = self.proxy_session.proxy_address
@@ -460,9 +475,10 @@ class AsyncSlotRunner:
                 if attempt.state is AttemptState.SUBMITTING and not isinstance(
                     exc, SubmissionConnectionError
                 ):
-                    self._mark_submission_result_unknown(attempt, exc)
-                    should_requeue_dispatch = False
-                    break
+                    if self._mark_submission_result_unknown(attempt, exc):
+                        should_requeue_dispatch = False
+                        break
+                    continue
                 dispatch_delay_seconds = _NETWORK_RETRY_DELAY_SECONDS
                 if self._handle_http_transport_error(exc):
                     should_requeue_dispatch = False

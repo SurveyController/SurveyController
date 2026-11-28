@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ssl
 from threading import Event
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -10,6 +11,8 @@ from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.errors import SurveyProviderUnavailableAtRuntimeError
 
 from software.core.task import ExecutionConfig, ExecutionState
+from software.network.http import submission
+from software.network.session_policy import SubmitProxyLease
 from wjx.provider import http_runtime
 
 _HTTPS_SUBMIT_URL = "https://v.wjx.cn/joinnew/processjq.ashx"
@@ -106,14 +109,68 @@ async def test_http_rejection_is_reported_without_another_post(
 async def test_submission_uncertainty_does_not_fall_back(
     monkeypatch, submit_wjx, error_type
 ) -> None:
-    async def post(url, **_kwargs):
+    requests = []
+
+    async def post(url, **kwargs):
         assert url == _HTTPS_SUBMIT_URL
+        requests.append((kwargs["proxies"], kwargs["data"], kwargs["params"]))
         raise error_type("response interrupted")
 
     monkeypatch.setattr(http_runtime.http_client, "apost", post)
 
     with pytest.raises(error_type):
         await submit_wjx()
+    assert len(requests) == 4
+    assert all(request == requests[0] for request in requests)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("expiry", "attempts"), [(0, 1), (115, 2)])
+async def test_submission_retries_share_original_proxy_expiry(
+    monkeypatch, submit_wjx, expiry, attempts
+) -> None:
+    now = 100
+    checkouts = 0
+    proxies = []
+    lease = SubmitProxyLease(address=_PROXY, expire_ts=expiry)
+
+    async def acquire_proxy():
+        nonlocal checkouts
+        checkouts += 1
+        return lease
+
+    async def post(url, **kwargs):
+        nonlocal now
+        assert url == _HTTPS_SUBMIT_URL
+        proxies.append(kwargs["proxies"])
+        now += 10
+        raise httpx.ReadTimeout("response interrupted")
+
+    monkeypatch.setattr(submission, "time", SimpleNamespace(time=lambda: now))
+    monkeypatch.setattr(http_runtime.http_client, "apost", post)
+
+    with pytest.raises(httpx.ReadTimeout):
+        await submit_wjx(submit_proxy_lease_factory=acquire_proxy)
+
+    assert checkouts == 1
+    assert proxies == [_PROXY] * attempts
+    assert lease.expire_ts == expiry
+
+
+@pytest.mark.asyncio
+async def test_successful_retry_ends_submission(monkeypatch, submit_wjx) -> None:
+    sent_urls = []
+
+    async def post(url, **_kwargs):
+        sent_urls.append(url)
+        if len(sent_urls) == 1:
+            raise httpx.ReadTimeout("response interrupted")
+        return httpx.Response(200, text="success", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(http_runtime.http_client, "apost", post)
+
+    assert await submit_wjx()
+    assert sent_urls == [_HTTPS_SUBMIT_URL] * 2
 
 
 @pytest.mark.asyncio

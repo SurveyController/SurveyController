@@ -266,6 +266,8 @@ async def _save_answers(
     init_data: _CredamoAnswerInit,
     body: dict[str, Any],
     user_agent: str | None,
+    stop_signal: Any = None,
+    proxy_expire_ts: float | None = None,
 ) -> Mapping[str, Any]:
     answer_token = init_data.answer_token
     content = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -276,6 +278,8 @@ async def _save_answers(
             f"?timeCode={init_data.time_code}&answerToken={answer_token}"
         ),
         content=content,
+        stop_signal=stop_signal,
+        proxy_expire_ts=proxy_expire_ts,
         headers=_request_headers(
             origin=origin,
             short_url=short_url,
@@ -391,6 +395,12 @@ async def brush_credamo_http(
             init_data=init_data,
             body=body,
             user_agent=user_agent_value,
+            stop_signal=stop_signal,
+            proxy_expire_ts=(
+                submit_proxy_lease.expire_ts
+                if submit_proxy_address and submit_proxy_lease is not None
+                else None
+            ),
         )
     mark_submit_proxy_success(ctx, submit_proxy_address)
     await update_http_submit_step(ctx, thread_name, "校验结果")

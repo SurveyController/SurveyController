@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 import pytest
 from surveycore.core.engine.async_events import ThreadEventProxy
 
-from software.core.task import ExecutionConfig, ExecutionState
+from software.core.task import ExecutionConfig, ExecutionState, ProxyLease
 from software.network import session_policy
 from software.network.proxy.api import provider
 from software.network.proxy.session.models import RandomIPAuthError
@@ -19,6 +20,21 @@ def official_proxy(monkeypatch):
     return ExecutionState(
         config=ExecutionConfig(random_proxy_ip_enabled=True, target_num=2, num_threads=2)
     )
+
+
+@pytest.mark.asyncio
+async def test_acquire_submit_proxy_preserves_pool_expiry(official_proxy):
+    expires_at = time.time() + 300
+    address = "http://1.1.1.1:8000"
+    official_proxy.app_config.proxy_ip_pool.append(
+        ProxyLease(address=address, expire_ts=expires_at)
+    )
+
+    lease = await session_policy.acquire_submit_proxy(official_proxy, "Slot-1", wait=False)
+
+    assert lease.address == address
+    assert lease.expire_ts == expires_at
+    assert official_proxy.proxy_in_use_by_thread["Slot-1"].expire_ts == expires_at
 
 
 @pytest.mark.asyncio

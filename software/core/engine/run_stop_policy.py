@@ -181,6 +181,7 @@ class RunStopPolicy:
         terminal_message: str = "目标份数已达成",
     ) -> bool:
         with self.state.submission_attempt_lock:
+            self.state.consecutive_unknown_submissions = 0
             return self._record_success(
                 stop_signal,
                 thread_name,

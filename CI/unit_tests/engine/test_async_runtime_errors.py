@@ -141,7 +141,9 @@ class AsyncRuntimeErrorsTests:
         assert scheduler.release_calls[0]["requeue"] is False
 
     @pytest.mark.asyncio
-    async def test_run_remote_protocol_error_stops_with_unknown_result(self, monkeypatch) -> None:
+    async def test_run_remote_protocol_error_drops_submission_and_requeues_slot(
+        self, monkeypatch
+    ) -> None:
         config = ExecutionConfig(
             url="https://www.credamo.com/answer.html#/s/demo", survey_provider="credamo"
         )
@@ -177,10 +179,11 @@ class AsyncRuntimeErrorsTests:
 
         assert seen_errors == []
         assert release_flags == []
-        assert scheduler.release_calls[0]["requeue"] is False
+        assert scheduler.release_calls[0]["requeue"] is True
         assert runner.stop_policy.failure_calls == []
         assert state.cur_num == 0
-        assert state.get_terminal_stop_snapshot()[0] == "submission_result_unknown"
+        assert state.consecutive_unknown_submissions == 1
+        assert state.get_terminal_stop_snapshot()[0] == ""
 
     @pytest.mark.asyncio
     async def test_run_proxy_error_requeues_without_unknown_result(self, monkeypatch) -> None:
