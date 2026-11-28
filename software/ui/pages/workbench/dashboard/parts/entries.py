@@ -127,10 +127,17 @@ _WIZARD_META_RULES: Sequence[WizardApplyRule] = (
 
 
 class DashboardEntriesMixin:
+    _inline_wizard: QuestionWizardPanel | None = None
+    wizard_host: Any = None
+    main_stack: Any = None
+    home_view: Any = None
+    run_setup_host: Any = None
+    run_setup_panel: Any = None
+    execution_host: Any = None
+    _survey_title: str = ""
     if TYPE_CHECKING:
         workbench_state: Any
-        _toast: Any
-        _survey_title: Any
+        _toast: Callable[..., Any]
         controller: Any
 
     def _apply_wizard_results(self, entries: List[QuestionEntry], dlg: QuestionWizardBase) -> None:
@@ -139,11 +146,11 @@ class DashboardEntriesMixin:
                 _apply_result_updates(entries, getter(dlg), applier)
 
     def close_inline_question_wizard(self, *, return_home: bool = True) -> None:
-        panel = getattr(self, "_inline_wizard", None)
+        panel = self._inline_wizard
         self._inline_wizard = None
-        wizard_host = getattr(self, "wizard_host", None)
-        main_stack = getattr(self, "main_stack", None)
-        home_view = getattr(self, "home_view", None)
+        wizard_host = self.wizard_host
+        main_stack = self.main_stack
+        home_view = self.home_view
         if wizard_host is not None and wizard_host.layout() is not None and panel is not None:
             wizard_host.layout().removeWidget(panel)
         if panel is not None:
@@ -158,39 +165,29 @@ class DashboardEntriesMixin:
 
     def return_to_home_view(self) -> None:
         self.close_inline_question_wizard(return_home=False)
-        main_stack = getattr(self, "main_stack", None)
-        home_view = getattr(self, "home_view", None)
-        if main_stack is not None and home_view is not None:
-            main_stack.setCurrentWidget(home_view, isBack=True)
+        if self.main_stack is not None and self.home_view is not None:
+            self.main_stack.setCurrentWidget(self.home_view, isBack=True)
 
     def open_run_setup_step(self, survey_title: str = "", question_count: int = 0) -> None:
-        main_stack = getattr(self, "main_stack", None)
-        run_setup_host = getattr(self, "run_setup_host", None)
-        run_setup_panel = getattr(self, "run_setup_panel", None)
-        if main_stack is None or run_setup_host is None or run_setup_panel is None:
+        if self.main_stack is None or self.run_setup_host is None or self.run_setup_panel is None:
             self.return_to_home_view()
             return
-        run_setup_panel.set_survey_summary(survey_title, question_count)
-        run_setup_panel.render_runtime_snapshot(self.controller.get_runtime_snapshot())
-        main_stack.setCurrentWidget(run_setup_host, isBack=False)
+        self.run_setup_panel.set_survey_summary(survey_title, question_count)
+        self.run_setup_panel.render_runtime_snapshot(self.controller.get_runtime_snapshot())
+        self.main_stack.setCurrentWidget(self.run_setup_host, isBack=False)
 
     def open_execution_step(self) -> None:
-        main_stack = getattr(self, "main_stack", None)
-        execution_host = getattr(self, "execution_host", None)
-        if main_stack is None or execution_host is None:
+        if self.main_stack is None or self.execution_host is None:
             return
-        main_stack.setCurrentWidget(execution_host, isBack=False)
+        self.main_stack.setCurrentWidget(self.execution_host, isBack=False)
 
     def return_to_run_setup_step(self) -> None:
-        main_stack = getattr(self, "main_stack", None)
-        run_setup_host = getattr(self, "run_setup_host", None)
-        run_setup_panel = getattr(self, "run_setup_panel", None)
-        if main_stack is None or run_setup_host is None:
+        if self.main_stack is None or self.run_setup_host is None:
             self.return_to_home_view()
             return
-        if run_setup_panel is not None:
-            run_setup_panel.render_runtime_snapshot(self.controller.get_runtime_snapshot())
-        main_stack.setCurrentWidget(run_setup_host, isBack=True)
+        if self.run_setup_panel is not None:
+            self.run_setup_panel.render_runtime_snapshot(self.controller.get_runtime_snapshot())
+        self.main_stack.setCurrentWidget(self.run_setup_host, isBack=True)
 
     def _reopen_inline_wizard_from_run_setup(self) -> None:
         entries = self.workbench_state.get_entries()
@@ -199,7 +196,7 @@ class DashboardEntriesMixin:
             self._toast("当前没有可编辑的题目", "warning")
             self.return_to_home_view()
             return
-        title = getattr(self, "_survey_title", "") or ""
+        title = self._survey_title or ""
 
         def _after_reedit(accepted: bool) -> None:
             if not accepted:
@@ -229,9 +226,7 @@ class DashboardEntriesMixin:
             if callable(on_finished):
                 on_finished(False)
             return
-        wizard_host = getattr(self, "wizard_host", None)
-        main_stack = getattr(self, "main_stack", None)
-        if wizard_host is None or main_stack is None or wizard_host.layout() is None:
+        if self.wizard_host is None or self.main_stack is None or self.wizard_host.layout() is None:
             accepted = self.run_question_wizard(entries, info, survey_title)
             if callable(on_finished):
                 on_finished(accepted)
@@ -239,25 +234,26 @@ class DashboardEntriesMixin:
 
         self.close_inline_question_wizard(return_home=False)
         title = survey_title if survey_title is not None else self._survey_title
-        setup_panel = getattr(self, "run_setup_panel", None)
         reliability_mode_enabled = (
-            setup_panel.get_reliability_mode_enabled() if setup_panel is not None else True
+            self.run_setup_panel.get_reliability_mode_enabled()
+            if self.run_setup_panel is not None
+            else True
         )
-        media_fetcher = getattr(getattr(self, "controller", None), "fetch_question_media", None)
+        media_fetcher = getattr(self.controller, "fetch_question_media", None)
         panel = QuestionWizardPanel(
             entries,
             info,
             title,
-            parent=wizard_host,
+            parent=self.wizard_host,
             reliability_mode_enabled=reliability_mode_enabled,
             media_fetcher=media_fetcher,
         )
         self._inline_wizard = panel
-        wizard_host.layout().addWidget(panel)
-        main_stack.setCurrentWidget(wizard_host, isBack=is_back)
+        self.wizard_host.layout().addWidget(panel)
+        self.main_stack.setCurrentWidget(self.wizard_host, isBack=is_back)
 
         def _finish(accepted: bool) -> None:
-            if getattr(self, "_inline_wizard", None) is not panel:
+            if self._inline_wizard is not panel:
                 return
             applied = False
             try:
@@ -287,11 +283,12 @@ class DashboardEntriesMixin:
             self._toast("请先解析问卷或手动添加题目", "warning")
             return False
         title = survey_title if survey_title is not None else self._survey_title
-        setup_panel = getattr(self, "run_setup_panel", None)
         reliability_mode_enabled = (
-            setup_panel.get_reliability_mode_enabled() if setup_panel is not None else True
+            self.run_setup_panel.get_reliability_mode_enabled()
+            if self.run_setup_panel is not None
+            else True
         )
-        media_fetcher = getattr(getattr(self, "controller", None), "fetch_question_media", None)
+        media_fetcher = getattr(self.controller, "fetch_question_media", None)
         dlg = QuestionWizardDialog(
             entries,
             info,

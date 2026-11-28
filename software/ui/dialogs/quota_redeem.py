@@ -10,6 +10,7 @@ from typing import Any
 from PySide6.QtCore import QEvent, QTimer, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
@@ -24,7 +25,6 @@ from qfluentwidgets import (
     PushSettingCard,
     StrongBodyLabel,
     SubtitleLabel,
-    isDarkTheme,
 )
 from software.ui.helpers.message_bar import InfoBar
 
@@ -237,8 +237,8 @@ class QuotaRedeemDialog(MessageBoxBase):
         self.accountHintLabel.setText(f"用户 ID：{user_id}")
 
     def _apply_account_hint_style(self) -> None:
-        color = "rgba(255, 255, 255, 0.68)" if isDarkTheme() else "rgba(32, 32, 32, 0.72)"
-        self.accountHintLabel.setStyleSheet(f"color: {color}; font-size: 12px;")
+        apply_font(self.accountHintLabel, px=12)
+        apply_muted_text_color(self.accountHintLabel)
 
     def _set_redeeming(self, redeeming: bool) -> None:
         self._redeeming = bool(redeeming)

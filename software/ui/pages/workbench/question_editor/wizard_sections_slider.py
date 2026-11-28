@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING, Any, Dict, List, cast
 
+from software.ui.helpers.theme_style import apply_font
+
 from PySide6.QtCore import (
     QByteArray,
     QEasingCurve,
@@ -100,7 +102,7 @@ class WizardSectionsSliderMixin:
             preset_row = QHBoxLayout()
             preset_row.setSpacing(8)
             preset_label = BodyLabel("倾向预设：", card)
-            preset_label.setStyleSheet("font-size: 12px;")
+            apply_font(preset_label, px=12)
             _apply_label_color(preset_label, "#666666", "#bfbfbf")
             preset_row.addWidget(preset_label)
             _preset_seg = SegmentedWidget(card)
@@ -165,7 +167,7 @@ class WizardSectionsSliderMixin:
 
             num_label = BodyLabel(f"{opt_idx + 1}.", card)
             num_label.setFixedWidth(24)
-            num_label.setStyleSheet("font-size: 12px;")
+            apply_font(num_label, px=12)
             _apply_label_color(num_label, "#888888", "#a6a6a6")
             header_row.addWidget(num_label)
 
@@ -340,7 +342,7 @@ class WizardSectionsSliderMixin:
                 QSizePolicy.Policy.Expanding,
                 QSizePolicy.Policy.Maximum,
             )
-            ratio_preview_label.setStyleSheet("font-size: 12px;")
+            apply_font(ratio_preview_label, px=12)
             _apply_label_color(ratio_preview_label, "#666666", "#bfbfbf")
             card_layout.addWidget(ratio_preview_label)
 

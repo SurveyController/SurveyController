@@ -22,6 +22,7 @@ from qfluentwidgets import (
     TableWidget,
 )
 from software.ui.helpers.message_bar import InfoBar
+from software.ui.helpers.theme_style import apply_segmented_item_style
 
 from surveycore.core.questions.consistency import sanitize_answer_rules
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
@@ -364,9 +365,7 @@ class QuestionStrategyPage(ScrollArea):
         self.segmented.addItem(routeKey="dimensions", text="维度分组")
         self.segmented.setFixedHeight(52)
         self.segmented.setItemFontSize(16)
-        self.segmented.setStyleSheet(
-            "SegmentedItem{min-width:96px; min-height:34px; padding:10px 24px;}"
-        )
+        apply_segmented_item_style(self.segmented)
         switch_row.addWidget(self.segmented)
         switch_row.addStretch(1)
         layout.addLayout(switch_row)

@@ -21,18 +21,20 @@ from software.logging.log_utils import (
 
 
 class MainWindowLifecycleMixin:
+    _is_closing: bool = False
+    _close_request_pending: bool = False
+    _close_request_confirmed: bool = False
+    _quota_redeem_dialog: Any = None
+    _async_dialog_refs: list[Any]
+    dashboard: Any = None
+
     if TYPE_CHECKING:
-        _async_dialog_refs: Any
         _boot_splash: Any
-        _quota_redeem_dialog: Any
         _log_page: Any
         _random_ip_quota_auto_sync_timer: Any
         _skip_save_on_close: bool
         _base_window_title: str
-        _close_request_pending: bool
-        _close_request_confirmed: bool
         workbench: Any
-        dashboard: Any
         workbench_state: Any
         strategy_page: Any
         controller: Any
@@ -43,14 +45,13 @@ class MainWindowLifecycleMixin:
 
     def _cleanup_runtime_resources_on_close(self) -> None:
         try:
-            setattr(self, "_is_closing", True)
+            self._is_closing = True
         except Exception:
             pass
 
         try:
-            dashboard = getattr(self, "dashboard", None)
-            if dashboard is not None:
-                setattr(dashboard, "_is_closing", True)
+            if self.dashboard is not None:
+                self.dashboard._is_closing = True
         except Exception as exc:
             log_suppressed_exception("closeEvent: mark dashboard closing", exc)
 
@@ -91,9 +92,8 @@ class MainWindowLifecycleMixin:
             log_suppressed_exception("closeEvent: self._cancel_startup_update_check()", exc)
 
         try:
-            dialog = getattr(self, "_quota_redeem_dialog", None)
-            if dialog is not None:
-                dialog.close()
+            if self._quota_redeem_dialog is not None:
+                self._quota_redeem_dialog.close()
         except Exception as exc:
             log_suppressed_exception("closeEvent: self._quota_redeem_dialog.close()", exc)
 
@@ -199,9 +199,7 @@ class MainWindowLifecycleMixin:
         return True
 
     def _schedule_deferred_close_confirmation(self) -> None:
-        if bool(getattr(self, "_close_request_pending", False)):
-            return
-        if bool(getattr(self, "_close_request_confirmed", False)):
+        if self._close_request_pending or self._close_request_confirmed:
             return
 
         self._close_request_pending = True

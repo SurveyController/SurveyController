@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QIntValidator
+from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import QLabel, QSizePolicy
 from qfluentwidgets import LineEdit
 
@@ -14,6 +14,7 @@ from software.providers.common import (
 )
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_meta
 from software.application.run_plan import question_id
+from software.ui.helpers.theme_style import apply_text_color
 from software.ui.widgets.no_wheel import NoWheelSlider
 
 
@@ -27,15 +28,7 @@ def _shorten_text(text: str, limit: int = 80) -> str:
 
 
 def _apply_label_color(label: QLabel, light: str, dark: str) -> None:
-
-    try:
-        getattr(label, "setTextColor")(QColor(light), QColor(dark))
-    except AttributeError:
-        style = label.styleSheet() or ""
-        style = style.strip()
-        if style and not style.endswith(";"):
-            style = f"{style};"
-        label.setStyleSheet(f"{style}color: {light};")
+    apply_text_color(label, light, dark)
 
 
 def _configure_wrapped_text_label(label: QLabel, width: int) -> None:
@@ -150,33 +143,33 @@ def _normalize_provider_key(raw_provider: Any, raw_question_id: Any) -> Optional
 
 
 def _build_entry_info_fallback(entry: QuestionEntry) -> SurveyQuestionMeta:
+    question_type = str(entry.question_type or "").strip()
+    is_location = bool(entry.is_location)
     info: Dict[str, Any] = {
         "provider": normalize_survey_provider(
-            getattr(entry, "survey_provider", None),
+            entry.survey_provider,
             default=SURVEY_PROVIDER_WJX,
         ),
-        "title": str(getattr(entry, "question_title", None) or "").strip(),
-        "question_type": str(getattr(entry, "question_type", None) or "").strip(),
-        "options": int(max(0, getattr(entry, "option_count", 0) or 0)),
-        "rows": int(max(1, getattr(entry, "rows", 1) or 1)),
-        "is_location": bool(getattr(entry, "is_location", False)),
-        "is_multi_text": str(getattr(entry, "question_type", "") or "").strip() == "multi_text",
-        "is_text_like": str(getattr(entry, "question_type", "") or "").strip()
-        in {"text", "multi_text"}
-        and not bool(getattr(entry, "is_location", False)),
+        "title": str(entry.question_title or "").strip(),
+        "question_type": question_type,
+        "options": int(max(0, entry.option_count or 0)),
+        "rows": int(max(1, entry.rows or 1)),
+        "is_location": is_location,
+        "is_multi_text": question_type == "multi_text",
+        "is_text_like": question_type in {"text", "multi_text"} and not is_location,
     }
-    if info["question_type"] == "multi_text":
+    if question_type == "multi_text":
         info["text_inputs"] = max(
             2,
-            len(getattr(entry, "multi_text_blank_modes", []) or []),
-            len(getattr(entry, "multi_text_blank_ai_flags", []) or []),
-            len(getattr(entry, "multi_text_blank_int_ranges", []) or []),
+            len(entry.multi_text_blank_modes or []),
+            len(entry.multi_text_blank_ai_flags or []),
+            len(entry.multi_text_blank_int_ranges or []),
         )
-    elif info["question_type"] == "text" and not bool(getattr(entry, "is_location", False)):
+    elif question_type == "text" and not is_location:
         info["text_inputs"] = 1
-    elif bool(getattr(entry, "is_location", False)):
+    elif is_location:
         info["text_inputs"] = 0
-    raw_fillable_options = getattr(entry, "fillable_option_indices", None)
+    raw_fillable_options = entry.fillable_option_indices
     if isinstance(raw_fillable_options, list):
         fillable_options: List[int] = []
         seen = set()
@@ -192,16 +185,16 @@ def _build_entry_info_fallback(entry: QuestionEntry) -> SurveyQuestionMeta:
             fillable_options.append(index)
         if fillable_options:
             info["fillable_options"] = fillable_options
-    question_num = _normalize_question_num(getattr(entry, "question_num", None))
+    question_num = _normalize_question_num(entry.question_num)
     if question_num is not None:
         info["num"] = question_num
     display_num = _normalize_question_num(getattr(entry, "display_question_num", None))
     if display_num is not None:
         info["display_num"] = display_num
-    provider_question_id = str(getattr(entry, "provider_question_id", None) or "").strip()
+    provider_question_id = str(entry.provider_question_id or "").strip()
     if provider_question_id:
         info["provider_question_id"] = provider_question_id
-    provider_page_id = str(getattr(entry, "provider_page_id", None) or "").strip()
+    provider_page_id = str(entry.provider_page_id or "").strip()
     if provider_page_id:
         info["provider_page_id"] = provider_page_id
     return ensure_survey_question_meta(info)
@@ -263,8 +256,8 @@ def _align_legacy_entry_info(
             matched_info = _take_first(stable_id_map.get(stable_id))
 
         provider_key = _normalize_provider_key(
-            getattr(entry, "survey_provider", None),
-            getattr(entry, "provider_question_id", None),
+            entry.survey_provider,
+            entry.provider_question_id,
         )
         if matched_info is None and provider_key:
             matched_info = _take_first(provider_map.get(provider_key))
@@ -273,12 +266,12 @@ def _align_legacy_entry_info(
             matched_info = _take_first(stable_id_map.get(question_id(entry, index=idx)))
 
         if matched_info is None:
-            question_num = _normalize_question_num(getattr(entry, "question_num", None))
+            question_num = _normalize_question_num(entry.question_num)
             if question_num is not None:
                 matched_info = _take_first(question_num_map.get(question_num))
 
         if matched_info is None:
-            title_key = _normalize_question_title(getattr(entry, "question_title", None))
+            title_key = _normalize_question_title(entry.question_title)
             if title_key:
                 matched_info = _take_first(title_map.get(title_key))
 

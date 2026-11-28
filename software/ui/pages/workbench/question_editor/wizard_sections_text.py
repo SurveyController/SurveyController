@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+from software.ui.helpers.theme_style import apply_font
+
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
@@ -130,7 +132,7 @@ class WizardSectionsTextMixin:
 
             num_lbl = BodyLabel(f"{len(edits) + 1}.", row_widget)
             num_lbl.setFixedWidth(24)
-            num_lbl.setStyleSheet("font-size: 12px;")
+            apply_font(num_lbl, px=12)
             _apply_label_color(num_lbl, "#888888", "#a6a6a6")
             row_layout.addWidget(num_lbl)
 
@@ -274,7 +276,7 @@ class WizardSectionsTextMixin:
 
         for i in range(blank_count):
             col_label = BodyLabel(f"填空{i + 1}", header_widget)
-            col_label.setStyleSheet("font-size: 11px; font-weight: bold;")
+            apply_font(col_label, px=11, bold=True)
             _apply_label_color(col_label, "#888888", "#a6a6a6")
             header_layout.addWidget(col_label, 1)
 
@@ -330,7 +332,7 @@ class WizardSectionsTextMixin:
 
             num_lbl = BodyLabel(f"{len(row_edits) + 1}.", row_widget)
             num_lbl.setFixedWidth(24)
-            num_lbl.setStyleSheet("font-size: 12px;")
+            apply_font(num_lbl, px=12)
             _apply_label_color(num_lbl, "#888888", "#a6a6a6")
             row_layout.addWidget(num_lbl)
 

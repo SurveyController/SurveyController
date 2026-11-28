@@ -1,5 +1,8 @@
 from typing import Any, Dict, List, Tuple
 
+from PySide6.QtGui import QFont
+from software.ui.helpers.theme_style import apply_font
+
 from PySide6.QtCore import (
     QByteArray,
     QEasingCurve,
@@ -206,7 +209,7 @@ class WizardSectionsMixin(
                 )
             else:
                 row_label = BodyLabel(f"第{row_idx + 1}行", row_card)
-            row_label.setStyleSheet("font-weight: 500;")
+            apply_font(row_label, weight=QFont.Weight.Medium)
             _apply_label_color(row_label, "#444444", "#e0e0e0")
             row_card_layout.addWidget(row_label)
 
@@ -214,7 +217,7 @@ class WizardSectionsMixin(
                 preset_row = QHBoxLayout()
                 preset_row.setSpacing(8)
                 preset_lbl = BodyLabel("倾向预设：", row_card)
-                preset_lbl.setStyleSheet("font-size: 12px;")
+                apply_font(preset_lbl, px=12)
                 _apply_label_color(preset_lbl, "#666666", "#bfbfbf")
                 preset_row.addWidget(preset_lbl)
                 seg = SegmentedWidget(row_card)
@@ -239,7 +242,7 @@ class WizardSectionsMixin(
                 QSizePolicy.Policy.Expanding,
                 QSizePolicy.Policy.Maximum,
             )
-            row_preview_label.setStyleSheet("font-size: 12px;")
+            apply_font(row_preview_label, px=12)
             _apply_label_color(row_preview_label, "#666666", "#bfbfbf")
             row_card_layout.addWidget(row_preview_label)
 
@@ -323,7 +326,7 @@ class WizardSectionsMixin(
             parent=card,
         )
         order_hint = BodyLabel("不支持手动配置", card)
-        order_hint.setStyleSheet("font-size: 12px;")
+        apply_font(order_hint, px=12)
         _apply_label_color(order_hint, "#666666", "#a6a6a6")
         status_row.addWidget(order_badge)
         status_row.addWidget(order_hint)
@@ -349,7 +352,7 @@ class WizardSectionsMixin(
                     QSizePolicy.Policy.Expanding,
                     QSizePolicy.Policy.Maximum,
                 )
-                row_label.setStyleSheet("font-size: 12px;")
+                apply_font(row_label, px=12)
                 _apply_label_color(row_label, "#666666", "#a6a6a6")
                 list_layout.addWidget(row_label)
             card_layout.addWidget(list_container)

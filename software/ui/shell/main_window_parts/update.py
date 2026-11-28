@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QObject, QThread, QTimer, Qt
 from PySide6.QtGui import QColor
@@ -20,6 +20,22 @@ from software.ui.helpers.qfluent_compat import (
 
 
 class MainWindowUpdateMixin:
+    _boot_splash: Any = None
+    _update_check_thread: QThread | None = None
+    _update_check_worker: Any = None
+    _startup_update_check_timer: QTimer | None = None
+    _startup_update_check_completed: bool = False
+    _startup_update_notification_timer: QTimer | None = None
+    _startup_update_pending_info: dict | None = None
+    _title_bar_status_container: QWidget | None = None
+    _title_bar_status_layout: QHBoxLayout | None = None
+    _update_checking_spinner: IndeterminateProgressRing | None = None
+    _latest_badge: InfoBadge | None = None
+    _outdated_badge: InfoBadge | None = None
+    _preview_badge: InfoBadge | None = None
+    _unknown_badge: InfoBadge | None = None
+    update_info: dict | None = None
+
     if TYPE_CHECKING:
         from typing import Any
 
@@ -32,12 +48,6 @@ class MainWindowUpdateMixin:
         isMinimized: Any
         isActiveWindow: Any
         _settings_page: Any
-        _update_check_thread: Any
-        _update_check_worker: Any
-        _startup_update_check_timer: Any
-        _startup_update_check_completed: bool
-        _startup_update_notification_timer: Any
-        _startup_update_pending_info: Any
 
     @staticmethod
     def _is_preview_version() -> bool:
@@ -52,7 +62,7 @@ class MainWindowUpdateMixin:
         self._schedule_startup_update_check(800)
 
     def _ensure_startup_update_check_timer(self) -> QTimer:
-        timer = getattr(self, "_startup_update_check_timer", None)
+        timer = self._startup_update_check_timer
         if timer is None:
             timer = QTimer(cast(QObject, self))
             timer.setSingleShot(True)
@@ -61,7 +71,7 @@ class MainWindowUpdateMixin:
         return timer
 
     def _ensure_startup_update_notification_timer(self) -> QTimer:
-        timer = getattr(self, "_startup_update_notification_timer", None)
+        timer = self._startup_update_notification_timer
         if timer is None:
             timer = QTimer(cast(QObject, self))
             timer.setSingleShot(True)
@@ -70,30 +80,28 @@ class MainWindowUpdateMixin:
         return timer
 
     def _schedule_startup_update_check(self, delay_ms: int) -> None:
-        if getattr(self, "_startup_update_check_completed", False):
+        if self._startup_update_check_completed:
             return
         self._ensure_startup_update_check_timer().start(max(int(delay_ms), 0))
 
     def _schedule_startup_update_notification(self, delay_ms: int) -> None:
-        if not getattr(self, "_startup_update_pending_info", None):
+        if not self._startup_update_pending_info:
             return
         self._ensure_startup_update_notification_timer().start(max(int(delay_ms), 0))
 
     def _cancel_startup_update_check(self) -> None:
-        timer = getattr(self, "_startup_update_check_timer", None)
-        if timer is not None:
-            timer.stop()
-        notification_timer = getattr(self, "_startup_update_notification_timer", None)
-        if notification_timer is not None:
-            notification_timer.stop()
+        if self._startup_update_check_timer is not None:
+            self._startup_update_check_timer.stop()
+        if self._startup_update_notification_timer is not None:
+            self._startup_update_notification_timer.stop()
 
     def _on_startup_update_check_timeout(self) -> None:
-        if getattr(self, "_startup_update_check_completed", False):
+        if self._startup_update_check_completed:
             return
         self._start_update_check_worker()
 
     def _is_boot_splash_visible(self) -> bool:
-        splash = getattr(self, "_boot_splash", None)
+        splash = self._boot_splash
         if splash is None:
             return False
         splash_screen = getattr(splash, "splash_screen", None)
@@ -105,7 +113,7 @@ class MainWindowUpdateMixin:
             return False
 
     def _can_show_startup_update_notification(self) -> bool:
-        if not getattr(self, "_startup_update_pending_info", None):
+        if not self._startup_update_pending_info:
             return False
         try:
             if not self.isVisible() or self.isMinimized():
@@ -122,7 +130,7 @@ class MainWindowUpdateMixin:
         return True
 
     def _on_startup_update_notification_timeout(self) -> None:
-        if not getattr(self, "_startup_update_pending_info", None):
+        if not self._startup_update_pending_info:
             return
         if not self._can_show_startup_update_notification():
             self._schedule_startup_update_notification(1500)
@@ -134,7 +142,7 @@ class MainWindowUpdateMixin:
     def _start_update_check_worker(self) -> None:
         from software.ui.workers.update_worker import UpdateCheckWorker
 
-        if getattr(self, "_update_check_thread", None) is not None:
+        if self._update_check_thread is not None:
             return
         self._show_update_checking_placeholder()
         self._stop_update_check_worker()
@@ -158,10 +166,10 @@ class MainWindowUpdateMixin:
         self._update_check_worker = None
 
     def _stop_update_check_worker(self):
-        thread = getattr(self, "_update_check_thread", None)
+        thread = self._update_check_thread
         if thread is None:
             return
-        worker = getattr(self, "_update_check_worker", None)
+        worker = self._update_check_worker
         try:
             if worker is not None:
                 try:
@@ -207,9 +215,8 @@ class MainWindowUpdateMixin:
 
     def _ensure_title_bar_status_container(self) -> QWidget | None:
 
-        container = getattr(self, "_title_bar_status_container", None)
-        if container is not None:
-            return container
+        if self._title_bar_status_container is not None:
+            return self._title_bar_status_container
 
         title_bar = getattr(self, "titleBar", None)
         layout = getattr(title_bar, "hBoxLayout", None)
@@ -249,7 +256,7 @@ class MainWindowUpdateMixin:
     def _mount_title_bar_status_widget(self, widget: QWidget) -> bool:
 
         container = self._ensure_title_bar_status_container()
-        host_layout = getattr(self, "_title_bar_status_layout", None)
+        host_layout = self._title_bar_status_layout
         if container is None or host_layout is None:
             return False
 
@@ -269,16 +276,15 @@ class MainWindowUpdateMixin:
         if widget is None:
             return
 
-        host_layout = getattr(self, "_title_bar_status_layout", None)
+        host_layout = self._title_bar_status_layout
         if host_layout is None:
             return
 
         host_layout.removeWidget(widget)
         widget.deleteLater()
 
-        container = getattr(self, "_title_bar_status_container", None)
-        if container is not None and host_layout.count() == 0:
-            container.hide()
+        if self._title_bar_status_container is not None and host_layout.count() == 0:
+            self._title_bar_status_container.hide()
 
     def _show_update_checking_placeholder(self):
 

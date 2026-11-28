@@ -17,6 +17,11 @@ from qfluentwidgets import (
 from software.ui.helpers.fluent_tooltip import install_tooltip_filter
 from software.ui.pages.workbench.dashboard.execution_panel import DashboardExecutionPanel
 from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
+from software.ui.helpers.theme_style import (
+    apply_transparent_scroll_area,
+    apply_transparent_stacked_widget,
+    apply_transparent_surface,
+)
 from software.ui.widgets.paste_only_menu import PasteOnlyMenu
 from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidget
 
@@ -27,17 +32,12 @@ def build_dashboard_page_ui(page: Any) -> None:
     root_layout.setSpacing(0)
 
     main_stack = HorizontalSlideStackedWidget(page)
-    main_stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-    main_stack.setAutoFillBackground(False)
-    main_stack.setStyleSheet(
-        "HorizontalSlideStackedWidget { background: transparent; border: none; }"
-    )
+    apply_transparent_stacked_widget(main_stack)
     page.main_stack = main_stack
     root_layout.addWidget(main_stack, 1)
 
     home_view = QWidget(main_stack)
-    home_view.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-    home_view.setAutoFillBackground(False)
+    apply_transparent_surface(home_view)
     page.home_view = home_view
     outer = QVBoxLayout(home_view)
     outer.setContentsMargins(24, 14, 24, 18)
@@ -45,12 +45,9 @@ def build_dashboard_page_ui(page: Any) -> None:
     scroll = ScrollArea(home_view)
     scroll.setWidgetResizable(True)
     inner = QWidget(home_view)
-    inner.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-    inner.setAutoFillBackground(False)
+    apply_transparent_surface(inner)
     scroll.setWidget(inner)
-    scroll.enableTransparentBackground()
-    scroll.viewport().setAutoFillBackground(False)
-    scroll.viewport().setStyleSheet("background: transparent;")
+    apply_transparent_scroll_area(scroll)
     layout = QVBoxLayout(inner)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
@@ -71,8 +68,7 @@ def build_dashboard_page_ui(page: Any) -> None:
     layout.addLayout(actions_row)
 
     content = QWidget(inner)
-    content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-    content.setAutoFillBackground(False)
+    apply_transparent_surface(content)
     content_layout = QVBoxLayout(content)
     content_layout.setContentsMargins(0, 0, 0, 0)
     content_layout.setSpacing(0)
@@ -85,7 +81,7 @@ def build_dashboard_page_ui(page: Any) -> None:
     entry_container = QWidget(content)
     entry_container.setAcceptDrops(True)
     entry_container.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-    entry_container.setStyleSheet("background: transparent; border: none;")
+    apply_transparent_surface(entry_container, borderless=True)
     entry_container.setMaximumWidth(760)
     entry_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
     entry_layout = QVBoxLayout(entry_container)

@@ -2,7 +2,9 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout
+from software.ui.helpers.theme_style import apply_accent_text_color, apply_font
 from qfluentwidgets import (
     SubtitleLabel,
     BodyLabel,
@@ -80,14 +82,15 @@ class AddPreviewMixin:
         header = QHBoxLayout()
         header.setSpacing(10)
         title = SubtitleLabel(f"第{self._entry_index}题", card)
-        title.setStyleSheet("font-size: 15px; font-weight: 600;")
+        apply_font(title, px=15, weight=QFont.Weight.DemiBold)
         header.addWidget(title)
         type_label = BodyLabel(f"[{_get_type_label(q_type)}]", card)
-        type_label.setStyleSheet("color: #0078d4; font-size: 12px;")
+        apply_font(type_label, px=12)
+        apply_accent_text_color(type_label)
         header.addWidget(type_label)
         header.addStretch(1)
         preview_tag = BodyLabel("预览", card)
-        preview_tag.setStyleSheet("font-size: 12px;")
+        apply_font(preview_tag, px=12)
         _apply_label_color(preview_tag, "#888888", "#b0b0b0")
         header.addWidget(preview_tag)
         layout.addLayout(header)
@@ -168,7 +171,7 @@ class AddPreviewMixin:
             row_layout.setSpacing(8)
             num_lbl = BodyLabel(f"{len(self._text_edits) + 1}.", row_widget)
             num_lbl.setFixedWidth(24)
-            num_lbl.setStyleSheet("font-size: 12px;")
+            apply_font(num_lbl, px=12)
             _apply_label_color(num_lbl, "#888888", "#a6a6a6")
             row_layout.addWidget(num_lbl)
             edit = LineEdit(row_widget)
@@ -233,7 +236,7 @@ class AddPreviewMixin:
                 row_card_layout.setContentsMargins(12, 8, 12, 8)
                 row_card_layout.setSpacing(6)
                 row_label = BodyLabel(f"第{row_idx + 1}行", row_card)
-                row_label.setStyleSheet("font-weight: 500;")
+                apply_font(row_label, weight=QFont.Weight.Medium)
                 _apply_label_color(row_label, "#444444", "#e0e0e0")
                 row_card_layout.addWidget(row_label)
 
@@ -245,7 +248,7 @@ class AddPreviewMixin:
 
                     text_label = BodyLabel(f"列 {col_idx + 1}", row_card)
                     text_label.setFixedWidth(120)
-                    text_label.setStyleSheet("font-size: 13px;")
+                    apply_font(text_label, px=13)
                     opt_layout.addWidget(text_label)
 
                     slider = NoWheelSlider(Qt.Orientation.Horizontal, row_card)
@@ -279,12 +282,12 @@ class AddPreviewMixin:
         display_count = min(option_count, 6)
         for idx in range(display_count):
             item = BodyLabel(f"{idx + 1}. 选项 {idx + 1}", card)
-            item.setStyleSheet("font-size: 12px;")
+            apply_font(item, px=12)
             _apply_label_color(item, "#666666", "#c8c8c8")
             list_layout.addWidget(item)
         if option_count > display_count:
             more = BodyLabel(f"... 还有 {option_count - display_count} 项", card)
-            more.setStyleSheet("font-size: 12px;")
+            apply_font(more, px=12)
             _apply_label_color(more, "#999999", "#b0b0b0")
             list_layout.addWidget(more)
         card_layout.addWidget(list_container)
@@ -316,14 +319,14 @@ class AddPreviewMixin:
 
             num_label = BodyLabel(f"{idx + 1}.", opt_widget)
             num_label.setFixedWidth(24)
-            num_label.setStyleSheet("font-size: 12px;")
+            apply_font(num_label, px=12)
             _apply_label_color(num_label, "#888888", "#a6a6a6")
             opt_layout.addWidget(num_label)
 
             opt_text = "目标值" if is_slider else f"选项 {idx + 1}"
             text_label = BodyLabel(opt_text, opt_widget)
             text_label.setFixedWidth(120)
-            text_label.setStyleSheet("font-size: 13px;")
+            apply_font(text_label, px=13)
             opt_layout.addWidget(text_label)
 
             slider = NoWheelSlider(Qt.Orientation.Horizontal, opt_widget)

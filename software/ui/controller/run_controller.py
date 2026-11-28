@@ -12,6 +12,7 @@ from software.application.events import ApplicationEvent
 from software.application.models import RuntimeSnapshot, SurveySnapshot
 from software.application.interactions import InteractionBroker, InteractionRequest
 from software.ui.controller.presentation import (
+    RuntimeViewDict,
     interaction_view,
     runtime_status,
     runtime_view,
@@ -136,10 +137,10 @@ class RunController(QObject):
     def is_initializing(self) -> bool:
         return self._command_service.is_initializing()
 
-    def get_runtime_snapshot(self) -> dict[str, Any]:
+    def get_runtime_snapshot(self) -> RuntimeViewDict:
         return self._runtime_snapshot_view(self._state_store.get_runtime_snapshot())
 
-    def get_survey_snapshot(self) -> dict[str, Any]:
+    def get_survey_snapshot(self) -> SurveySnapshot:
         return survey_view(self._state_store.get_survey_snapshot())
 
     def get_runtime_ui_state(self) -> dict[str, Any]:

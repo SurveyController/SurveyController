@@ -13,6 +13,10 @@ from qfluentwidgets import (
 )
 
 from software.ui.helpers.fluent_tooltip import install_tooltip_filter
+from software.ui.helpers.theme_style import (
+    apply_transparent_scroll_area,
+    apply_transparent_surface,
+)
 from software.ui.widgets.paste_only_menu import PasteOnlyMenu
 
 
@@ -37,10 +41,7 @@ class ReverseFillEntryPanel(QWidget):
         inner.setAutoFillBackground(False)
         scroll.setWidget(inner)
         scroll.enableTransparentBackground()
-        viewport = scroll.viewport()
-        if viewport is not None:
-            viewport.setAutoFillBackground(False)
-            viewport.setStyleSheet("background: transparent;")
+        apply_transparent_scroll_area(scroll)
 
         layout = QVBoxLayout(inner)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -54,9 +55,7 @@ class ReverseFillEntryPanel(QWidget):
         entry_container = QWidget(inner)
         entry_container.setAcceptDrops(True)
         entry_container.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        entry_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        entry_container.setAutoFillBackground(False)
-        entry_container.setStyleSheet("background: transparent; border: none;")
+        apply_transparent_surface(entry_container, borderless=True)
         entry_container.setMaximumWidth(760)
         entry_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         entry_layout = QVBoxLayout(entry_container)

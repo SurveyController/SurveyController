@@ -5,6 +5,7 @@ import logging
 from typing import Any, cast
 from software.logging.action_logger import log_action
 from software.logging.log_utils import log_suppressed_exception
+from software.ui.helpers.theme_style import apply_muted_text_color
 
 from PySide6.QtCore import Signal, Qt, Slot
 from PySide6.QtGui import QIcon
@@ -96,7 +97,7 @@ class AboutPage(ScrollArea):
         title = TitleLabel("SurveyController", self)
 
         desc = BodyLabel("SurveyController - 高效的自动化问卷填写工具", self)
-        desc.setStyleSheet("color: #606060;")
+        apply_muted_text_color(desc)
 
         hero_layout.addWidget(self.logo, 0, Qt.AlignmentFlag.AlignHCenter)
         hero_layout.addWidget(title, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -132,7 +133,7 @@ class AboutPage(ScrollArea):
         version_row = QHBoxLayout()
         v_num = BodyLabel(f"v{APP_VERSION}", self)
         self.publish_time_label = CaptionLabel("", self)
-        self.publish_time_label.setStyleSheet("color: #888;")
+        apply_muted_text_color(self.publish_time_label, subtle=True)
         version_row.addWidget(v_num)
         version_row.addWidget(self.publish_time_label)
         version_row.addStretch(1)
@@ -220,7 +221,7 @@ class AboutPage(ScrollArea):
         footer_layout = QHBoxLayout()
         footer_layout.setSpacing(8)
         copyright_text = CaptionLabel("Copyright © 2026 HUNGRY_M0. All rights reserved.", self)
-        copyright_text.setStyleSheet("color: #888;")
+        apply_muted_text_color(copyright_text, subtle=True)
         footer_layout.addStretch(1)
         footer_layout.addWidget(copyright_text)
         footer_layout.addStretch(1)

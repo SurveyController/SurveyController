@@ -2,96 +2,61 @@ from __future__ import annotations
 
 import copy
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from PySide6.QtWidgets import (
-    QButtonGroup,
-    QHBoxLayout,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
-    CardWidget,
     CheckBox,
     ComboBox,
     InfoBarPosition,
-    PrimaryPushButton,
-    PushButton,
-    RadioButton,
-    ScrollArea,
-    SubtitleLabel,
     MessageBoxBase,
 )
-from software.ui.helpers.message_bar import InfoBar
-
 from surveycore.core.questions.consistency import normalize_rule_dict
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
+
+from software.ui.helpers.message_bar import InfoBar
+from software.ui.helpers.theme_style import apply_muted_text_color
 from software.ui.pages.workbench.question_editor.ui_helpers import clear_layout
+from software.ui.pages.workbench.strategy.rule_dialog_helpers import (
+    ACTION_MODE_LABELS,
+    ALLOWED_RULE_TYPE_CODES,
+    CONDITION_MODE_LABELS,
+    RULE_TYPE_CODE_LABELS,
+    build_question_label,
+    build_rule_dialog_ui,
+    normalize_question_type_code,
+    to_int,
+    to_int_list,
+)
 
-ALLOWED_RULE_TYPE_CODES = {"3", "4", "5", "6"}
-RULE_TYPE_CODE_LABELS = {
-    "3": "单选题",
-    "4": "多选题",
-    "5": "量表题",
-    "6": "矩阵题",
-}
-CONDITION_MODE_LABELS = {
-    "selected": "选择了以下选项",
-    "not_selected": "未选择以下选项",
-}
-ACTION_MODE_LABELS = {
-    "must_select": "一定选择以下选项",
-    "must_not_select": "一定不选择以下选项",
-}
-
-
-def to_int(value: Any, default: int = 0) -> int:
-    try:
-        return int(value)
-    except Exception:
-        return int(default)
-
-
-def to_int_list(values: Any) -> List[int]:
-    if not isinstance(values, list):
-        return []
-    result: List[int] = []
-    seen = set()
-    for item in values:
-        try:
-            idx = int(item)
-        except Exception:
-            continue
-        if idx < 0 or idx in seen:
-            continue
-        seen.add(idx)
-        result.append(idx)
-    return sorted(result)
-
-
-def normalize_question_type_code(value: Any) -> str:
-    try:
-        return str(value or "").strip()
-    except Exception:
-        return ""
-
-
-def build_question_label(question: SurveyQuestionMeta) -> str:
-    q_num = to_int(question.get("num"), 0)
-    title = str(question.get("title") or "").strip()
-    type_code = normalize_question_type_code(question.get("type_code"))
-    if type_code == "5" and question.get("is_rating"):
-        type_label = "评价题"
-    else:
-        type_label = RULE_TYPE_CODE_LABELS.get(type_code, "")
-    suffix = f" [{type_label}]" if type_label else ""
-    if title:
-        return f"第{q_num}题：{title}{suffix}"
-    return f"第{q_num}题{suffix}"
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QButtonGroup
+    from qfluentwidgets import CardWidget, PrimaryPushButton, PushButton, RadioButton
 
 
 class ConditionRuleDialog(MessageBoxBase):
+    _condition_card: CardWidget
+    condition_question_combo: ComboBox
+    _condition_row_widget: QWidget
+    condition_row_combo: ComboBox
+    condition_selected_radio: RadioButton
+    condition_not_selected_radio: RadioButton
+    condition_mode_group: QButtonGroup
+    condition_options_widget: QWidget
+    condition_options_layout: QVBoxLayout
+    _action_card: CardWidget
+    target_question_combo: ComboBox
+    _target_row_widget: QWidget
+    target_row_combo: ComboBox
+    must_select_radio: RadioButton
+    must_not_select_radio: RadioButton
+    action_mode_group: QButtonGroup
+    target_options_widget: QWidget
+    target_options_layout: QVBoxLayout
+    cancel_btn: PushButton
+    ok_btn: PrimaryPushButton
+
     def __init__(
         self,
         questions_info: List[SurveyQuestionMeta],
@@ -112,7 +77,7 @@ class ConditionRuleDialog(MessageBoxBase):
         self._condition_checks: List[CheckBox] = []
         self._target_checks: List[CheckBox] = []
         self._build_question_map()
-        self._build_ui()
+        build_rule_dialog_ui(self)
         self._bind_events()
         self._apply_initial_rule()
 
@@ -126,130 +91,6 @@ class ConditionRuleDialog(MessageBoxBase):
             if type_code not in ALLOWED_RULE_TYPE_CODES:
                 continue
             self._question_map[q_num] = item
-
-    def _build_ui(self) -> None:
-        root = self.viewLayout
-        root.setContentsMargins(20, 16, 20, 16)
-        root.setSpacing(12)
-
-        title = SubtitleLabel("添加条件规则" if not self._rule_data else "编辑条件规则", self)
-        root.addWidget(title)
-
-        scroll = ScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.enableTransparentBackground()
-        container = QWidget(self)
-        scroll.setWidget(container)
-        main = QVBoxLayout(container)
-        main.setContentsMargins(0, 0, 0, 0)
-        main.setSpacing(14)
-
-        self._condition_card = CardWidget(container)
-        condition_layout = QVBoxLayout(self._condition_card)
-        condition_layout.setContentsMargins(18, 16, 18, 16)
-        condition_layout.setSpacing(12)
-        condition_layout.addWidget(SubtitleLabel("条件设置", self._condition_card))
-
-        condition_question_row = QHBoxLayout()
-        condition_question_row.addWidget(BodyLabel("条件题目", self._condition_card))
-        condition_question_row.addSpacing(8)
-        self.condition_question_combo = ComboBox(self._condition_card)
-        self.condition_question_combo.setMinimumWidth(560)
-        self._fill_question_combo(self.condition_question_combo)
-        condition_question_row.addWidget(self.condition_question_combo, 1)
-        condition_layout.addLayout(condition_question_row)
-
-        self._condition_row_widget = QWidget(self._condition_card)
-        condition_row_row = QHBoxLayout(self._condition_row_widget)
-        condition_row_row.setContentsMargins(0, 0, 0, 0)
-        condition_row_row.addWidget(BodyLabel("条件行", self._condition_card))
-        condition_row_row.addSpacing(8)
-        self.condition_row_combo = ComboBox(self._condition_card)
-        self.condition_row_combo.setMinimumWidth(560)
-        condition_row_row.addWidget(self.condition_row_combo, 1)
-        self._condition_row_widget.hide()
-        condition_layout.addWidget(self._condition_row_widget)
-
-        condition_type_row = QHBoxLayout()
-        condition_type_row.addWidget(BodyLabel("条件类型", self._condition_card))
-        condition_type_row.addSpacing(8)
-        self.condition_selected_radio = RadioButton("选择了以下选项", self._condition_card)
-        self.condition_not_selected_radio = RadioButton("未选择以下选项", self._condition_card)
-        self.condition_mode_group = QButtonGroup(self._condition_card)
-        self.condition_mode_group.addButton(self.condition_selected_radio)
-        self.condition_mode_group.addButton(self.condition_not_selected_radio)
-        self.condition_selected_radio.setChecked(True)
-        condition_type_row.addWidget(self.condition_selected_radio)
-        condition_type_row.addWidget(self.condition_not_selected_radio)
-        condition_type_row.addStretch(1)
-        condition_layout.addLayout(condition_type_row)
-
-        condition_layout.addWidget(BodyLabel("条件选项", self._condition_card))
-        self.condition_options_widget = QWidget(self._condition_card)
-        self.condition_options_layout = QVBoxLayout(self.condition_options_widget)
-        self.condition_options_layout.setContentsMargins(8, 4, 8, 4)
-        self.condition_options_layout.setSpacing(8)
-        condition_layout.addWidget(self.condition_options_widget)
-        main.addWidget(self._condition_card)
-
-        self._action_card = CardWidget(container)
-        action_layout = QVBoxLayout(self._action_card)
-        action_layout.setContentsMargins(18, 16, 18, 16)
-        action_layout.setSpacing(12)
-        action_layout.addWidget(SubtitleLabel("动作设置", self._action_card))
-
-        target_question_row = QHBoxLayout()
-        target_question_row.addWidget(BodyLabel("目标题目", self._action_card))
-        target_question_row.addSpacing(8)
-        self.target_question_combo = ComboBox(self._action_card)
-        self.target_question_combo.setMinimumWidth(560)
-        self._fill_question_combo(self.target_question_combo)
-        target_question_row.addWidget(self.target_question_combo, 1)
-        action_layout.addLayout(target_question_row)
-
-        self._target_row_widget = QWidget(self._action_card)
-        target_row_row = QHBoxLayout(self._target_row_widget)
-        target_row_row.setContentsMargins(0, 0, 0, 0)
-        target_row_row.addWidget(BodyLabel("目标行", self._action_card))
-        target_row_row.addSpacing(8)
-        self.target_row_combo = ComboBox(self._action_card)
-        self.target_row_combo.setMinimumWidth(560)
-        target_row_row.addWidget(self.target_row_combo, 1)
-        self._target_row_widget.hide()
-        action_layout.addWidget(self._target_row_widget)
-
-        action_type_row = QHBoxLayout()
-        action_type_row.addWidget(BodyLabel("动作类型", self._action_card))
-        action_type_row.addSpacing(8)
-        self.must_select_radio = RadioButton("一定选择以下选项", self._action_card)
-        self.must_not_select_radio = RadioButton("一定不选择以下选项", self._action_card)
-        self.action_mode_group = QButtonGroup(self._action_card)
-        self.action_mode_group.addButton(self.must_select_radio)
-        self.action_mode_group.addButton(self.must_not_select_radio)
-        self.must_select_radio.setChecked(True)
-        action_type_row.addWidget(self.must_select_radio)
-        action_type_row.addWidget(self.must_not_select_radio)
-        action_type_row.addStretch(1)
-        action_layout.addLayout(action_type_row)
-
-        action_layout.addWidget(BodyLabel("目标选项", self._action_card))
-        self.target_options_widget = QWidget(self._action_card)
-        self.target_options_layout = QVBoxLayout(self.target_options_widget)
-        self.target_options_layout.setContentsMargins(8, 4, 8, 4)
-        self.target_options_layout.setSpacing(8)
-        action_layout.addWidget(self.target_options_widget)
-        main.addWidget(self._action_card)
-
-        main.addStretch(1)
-        root.addWidget(scroll, 1)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch(1)
-        self.cancel_btn = PushButton("取消", self)
-        self.ok_btn = PrimaryPushButton("确定", self)
-        btn_row.addWidget(self.cancel_btn)
-        btn_row.addWidget(self.ok_btn)
-        root.addLayout(btn_row)
 
     def _fill_question_combo(self, combo: ComboBox) -> None:
         combo.clear()
@@ -293,17 +134,8 @@ class ConditionRuleDialog(MessageBoxBase):
         if target_row_index is not None and target_row_index < 0:
             target_row_index = None
 
-        condition_idx = self.condition_question_combo.findData(condition_num)
-        if condition_idx >= 0:
-            self.condition_question_combo.blockSignals(True)
-            self.condition_question_combo.setCurrentIndex(condition_idx)
-            self.condition_question_combo.blockSignals(False)
-        target_idx = self.target_question_combo.findData(target_num)
-        if target_idx >= 0:
-            self.target_question_combo.blockSignals(True)
-            self.target_question_combo.setCurrentIndex(target_idx)
-            self.target_question_combo.blockSignals(False)
-
+        self._select_combo_data(self.condition_question_combo, condition_num)
+        self._select_combo_data(self.target_question_combo, target_num)
         self._update_row_selector(
             self.condition_question_combo,
             self._condition_row_widget,
@@ -315,23 +147,14 @@ class ConditionRuleDialog(MessageBoxBase):
             self.target_row_combo,
         )
         if condition_row_index is not None:
-            row_idx = self.condition_row_combo.findData(condition_row_index)
-            if row_idx >= 0:
-                self.condition_row_combo.blockSignals(True)
-                self.condition_row_combo.setCurrentIndex(row_idx)
-                self.condition_row_combo.blockSignals(False)
+            self._select_combo_data(self.condition_row_combo, condition_row_index)
         if target_row_index is not None:
-            row_idx = self.target_row_combo.findData(target_row_index)
-            if row_idx >= 0:
-                self.target_row_combo.blockSignals(True)
-                self.target_row_combo.setCurrentIndex(row_idx)
-                self.target_row_combo.blockSignals(False)
+            self._select_combo_data(self.target_row_combo, target_row_index)
 
         if condition_mode == "not_selected":
             self.condition_not_selected_radio.setChecked(True)
         else:
             self.condition_selected_radio.setChecked(True)
-
         if action_mode == "must_not_select":
             self.must_not_select_radio.setChecked(True)
         else:
@@ -339,6 +162,14 @@ class ConditionRuleDialog(MessageBoxBase):
 
         self._render_condition_options(condition_indices, condition_num, condition_row_index)
         self._render_target_options(target_indices, target_num, target_row_index)
+
+    @staticmethod
+    def _select_combo_data(combo: ComboBox, value: int) -> None:
+        idx = combo.findData(value)
+        if idx >= 0:
+            combo.blockSignals(True)
+            combo.setCurrentIndex(idx)
+            combo.blockSignals(False)
 
     def _on_condition_question_changed(self) -> None:
         q_num = self._get_combo_question_num(self.condition_question_combo)
@@ -378,9 +209,7 @@ class ConditionRuleDialog(MessageBoxBase):
         if data is None:
             return None
         q_num = to_int(data, -1)
-        if q_num <= 0:
-            return None
-        return q_num
+        return q_num if q_num > 0 else None
 
     def _get_combo_row_index(self, combo: ComboBox) -> Optional[int]:
         idx = combo.currentIndex()
@@ -390,9 +219,7 @@ class ConditionRuleDialog(MessageBoxBase):
         if data is None:
             return None
         row_idx = to_int(data, -1)
-        if row_idx < 0:
-            return None
-        return row_idx
+        return row_idx if row_idx >= 0 else None
 
     def _is_matrix_question(self, question_num: Optional[int]) -> bool:
         if not question_num:
@@ -460,14 +287,14 @@ class ConditionRuleDialog(MessageBoxBase):
         clear_layout(layout)
         if not question_num:
             label = BodyLabel(empty_hint, self)
-            label.setStyleSheet("color: #888888;")
+            apply_muted_text_color(label, subtle=True)
             layout.addWidget(label)
             return []
         info = self._question_map.get(question_num) or {}
         type_code = normalize_question_type_code(info.get("type_code"))
         if type_code == "6" and row_index is None:
             label = BodyLabel("请先选择行", self)
-            label.setStyleSheet("color: #888888;")
+            apply_muted_text_color(label, subtle=True)
             layout.addWidget(label)
             return []
         option_texts = (
@@ -476,7 +303,7 @@ class ConditionRuleDialog(MessageBoxBase):
         checks: List[CheckBox] = []
         if not option_texts:
             label = BodyLabel("该题未解析到选项，无法配置条件规则", self)
-            label.setStyleSheet("color: #888888;")
+            apply_muted_text_color(label, subtle=True)
             layout.addWidget(label)
             return checks
         selected_set = set(selected_indices or [])
@@ -489,11 +316,7 @@ class ConditionRuleDialog(MessageBoxBase):
         return checks
 
     def _collect_checked_indices(self, checks: List[CheckBox]) -> List[int]:
-        result: List[int] = []
-        for idx, check in enumerate(checks):
-            if check.isChecked():
-                result.append(idx)
-        return result
+        return [idx for idx, check in enumerate(checks) if check.isChecked()]
 
     def _warn(self, message: str) -> None:
         InfoBar.warning(
@@ -594,3 +417,16 @@ class ConditionRuleDialog(MessageBoxBase):
 
     def get_rule(self) -> Optional[Dict[str, Any]]:
         return copy.deepcopy(self._result_rule)
+
+
+__all__ = [
+    "ACTION_MODE_LABELS",
+    "ALLOWED_RULE_TYPE_CODES",
+    "CONDITION_MODE_LABELS",
+    "ConditionRuleDialog",
+    "RULE_TYPE_CODE_LABELS",
+    "build_question_label",
+    "normalize_question_type_code",
+    "to_int",
+    "to_int_list",
+]

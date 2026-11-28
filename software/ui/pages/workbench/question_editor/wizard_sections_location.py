@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Dict, List
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, ComboBox
+from software.ui.helpers.theme_style import apply_font
 
 from surveycore.core.questions.config import QuestionEntry
 
@@ -74,7 +75,7 @@ class WizardSectionsLocationMixin:
             group_layout.setContentsMargins(0, 0, 0, 0)
             group_layout.setSpacing(3)
             label = BodyLabel(label_text, group)
-            label.setStyleSheet("font-size: 12px;")
+            apply_font(label, px=12)
             _apply_label_color(label, "#666666", "#bfbfbf")
             group_layout.addWidget(label)
             group_layout.addWidget(combo)

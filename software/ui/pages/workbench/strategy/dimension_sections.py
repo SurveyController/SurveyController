@@ -3,7 +3,12 @@ from __future__ import annotations
 import json
 from typing import Dict, List, Sequence, cast
 
-from PySide6.QtCore import QEvent, QMimeData, QSize, Qt, Signal
+from software.ui.helpers.theme_style import (
+    apply_dimension_section_style,
+    apply_muted_text_color,
+)
+
+from PySide6.QtCore import QEvent, QMimeData, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QDrag, QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -20,6 +25,7 @@ from qfluentwidgets import (
     StrongBodyLabel,
     TableWidget,
     ToolButton,
+    qconfig,
 )
 
 from software.app.config import DIMENSION_UNGROUPED
@@ -55,7 +61,7 @@ class DimensionEntryTable(TableWidget):
         self.empty_hint_label = CaptionLabel("将题目拖动到此处以划分维度", self.viewport())
         self.empty_hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_hint_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.empty_hint_label.setStyleSheet("color: rgba(255, 255, 255, 0.58);")
+        apply_muted_text_color(self.empty_hint_label, subtle=True)
         self.empty_hint_label.hide()
 
         header = self.horizontalHeader()
@@ -210,6 +216,12 @@ class DimensionSectionWidget(QWidget):
         super().__init__(parent)
         self.group_name = group_name
         self._build_ui()
+        self._apply_theme()
+        qconfig.themeChangedFinished.connect(self._apply_theme)
+
+    @Slot()
+    def _apply_theme(self) -> None:
+        apply_dimension_section_style(self)
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -258,19 +270,6 @@ class DimensionSectionWidget(QWidget):
 
         self.count_label.setObjectName("countLabel")
         self.header.setObjectName("dimensionSectionHeader")
-        self.setStyleSheet(
-            """
-            QWidget#dimensionSectionHeader {
-                background: transparent;
-            }
-            QWidget#dimensionSectionHeader QLabel#countLabel {
-                background-color: rgba(255, 255, 255, 0.06);
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-radius: 10px;
-                padding: 2px 10px;
-            }
-            """
-        )
 
         self.add_questions_btn = PushButton("添加题目", self)
         self.add_questions_btn.setIcon(FluentIcon.ADD)

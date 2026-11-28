@@ -1,9 +1,36 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 from software.application.interactions import InteractionKind, InteractionRequest
 from software.application.models import RuntimeSnapshot, SurveySnapshot
+
+
+class RuntimeViewDict(TypedDict, total=False):
+    phase: str
+    phase_code: str
+    running: bool
+    paused: bool
+    stopping: bool
+    pause_reason: str
+    pause_reason_code: str
+    status_text: str
+    initialization: dict[str, Any]
+    progress: dict[str, Any]
+    threads: dict[str, Any]
+    random_ip: dict[str, Any]
+    terminal_stop: dict[str, Any]
+    settings: dict[str, Any]
+    progress_kind: dict[str, str]
+
+
+class InteractionEventDict(TypedDict, total=False):
+    request_id: str
+    type: str
+    title: str
+    message: str
+    level: str
+
 
 _PROXY_NOTICES = {
     "proxy_auth_error": ("随机IP账号状态异常", ""),
@@ -60,7 +87,7 @@ def runtime_status(snapshot: RuntimeSnapshot) -> str:
     return status
 
 
-def runtime_view(snapshot: RuntimeSnapshot) -> dict[str, Any]:
+def runtime_view(snapshot: RuntimeSnapshot) -> RuntimeViewDict:
     view: dict[str, Any] = dict(snapshot)
     view["status_text"] = runtime_status(snapshot)
     initialization: dict[str, Any] = dict(snapshot.get("initialization") or {})
@@ -81,11 +108,11 @@ def runtime_view(snapshot: RuntimeSnapshot) -> dict[str, Any]:
         str(row.get("thread_name") or ""): str(row.get("progress_kind") or "waiting")
         for row in list((snapshot.get("threads") or {}).get("rows") or [])
     }
-    return view
+    return RuntimeViewDict(**view)
 
 
-def survey_view(snapshot: SurveySnapshot) -> dict[str, Any]:
-    view: dict[str, Any] = dict(snapshot)
+def survey_view(snapshot: SurveySnapshot) -> SurveySnapshot:
+    view = snapshot.copy()
     if snapshot.get("phase") == "error":
         view["parse_error"] = str(
             snapshot.get("parse_error")
@@ -97,18 +124,20 @@ def survey_view(snapshot: SurveySnapshot) -> dict[str, Any]:
     return view
 
 
-def interaction_view(request: InteractionRequest) -> dict[str, Any]:
-    event: dict[str, Any] = {"request_id": request.request_id}
+def interaction_view(request: InteractionRequest) -> InteractionEventDict:
     if request.kind == InteractionKind.QUOTA:
-        return {**event, "type": "open_quota_request_form"}
+        return InteractionEventDict(
+            request_id=request.request_id,
+            type="open_quota_request_form",
+        )
     title, default = _PROXY_NOTICES.get(request.code, ("提示", ""))
     detail = request.detail
     if request.code == "account_connection_failed" and detail:
         detail = f"随机IP账户连接失败：{detail}"
-    return {
-        **event,
-        "type": "dialog_message",
-        "title": title,
-        "message": detail or default,
-        "level": request.level,
-    }
+    return InteractionEventDict(
+        request_id=request.request_id,
+        type="dialog_message",
+        title=title,
+        message=detail or default,
+        level=request.level,
+    )

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import Any, Iterable, Sequence
+from typing import Iterable, Protocol, Sequence
 
 from surveycore.core.reverse_fill.schema import (
     REVERSE_FILL_FORMAT_AUTO,
@@ -11,10 +11,17 @@ from surveycore.core.reverse_fill.schema import (
     REVERSE_FILL_FORMAT_WJX_TEXT,
     REVERSE_FILL_STATUS_FALLBACK,
     REVERSE_FILL_STATUS_REVERSE,
+    ReverseFillIssue,
+    ReverseFillQuestionPlan,
     ReverseFillSpec,
     reverse_fill_format_label,
 )
 from software.core.reverse_fill.intent import resolve_reverse_fill_intent
+
+
+class _LocalFileUrl(Protocol):
+    def toLocalFile(self) -> str: ...
+
 
 FORMAT_CHOICES: tuple[tuple[str, str], ...] = (
     (REVERSE_FILL_FORMAT_AUTO, "自动识别 (推荐)"),
@@ -82,8 +89,8 @@ class ReverseFillSummary:
     status_detail: str
 
 
-def status_label_for_plan(plan: Any) -> str:
-    status = str(getattr(plan, "status", "") or "")
+def status_label_for_plan(plan: ReverseFillQuestionPlan) -> str:
+    status = str(plan.status or "")
     intent = resolve_reverse_fill_intent(plan)
     if status == REVERSE_FILL_STATUS_FALLBACK and bool(getattr(plan, "fallback_resolved", False)):
         return "已处理"
@@ -103,7 +110,7 @@ def status_badge_level_for_label(label: str) -> str:
     return "info"
 
 
-def question_type_label(value: Any) -> str:
+def question_type_label(value: object) -> str:
     normalized = str(value or "").strip().lower()
     if not normalized:
         return ""
@@ -120,15 +127,14 @@ def actionable_issue_question_nums(spec: ReverseFillSpec) -> list[int]:
         {
             int(item.question_num or 0)
             for item in list(spec.issues or [])
-            if str(getattr(item, "category", "") or "").strip()
-            not in _NON_ACTIONABLE_ISSUE_CATEGORIES
+            if str(item.category or "").strip() not in _NON_ACTIONABLE_ISSUE_CATEGORIES
             and int(item.question_num or 0) > 0
         }
     )
 
 
 def build_plan_items(spec: ReverseFillSpec) -> list[ReverseFillPlanItem]:
-    issues_by_question: dict[int, list[Any]] = {}
+    issues_by_question: dict[int, list[ReverseFillIssue]] = {}
     for issue in list(spec.issues or []):
         key = int(issue.question_num or 0)
         issues_by_question.setdefault(key, []).append(issue)
@@ -136,7 +142,7 @@ def build_plan_items(spec: ReverseFillSpec) -> list[ReverseFillPlanItem]:
     items: list[ReverseFillPlanItem] = []
     for plan in list(spec.question_plans or []):
         question_num = int(plan.question_num or 0)
-        title_text = str(getattr(plan, "title", "") or "").strip()
+        title_text = str(plan.title or "").strip()
         question_label = (
             f"第 {question_num} 题 {title_text}" if title_text else f"第 {question_num} 题"
         )
@@ -148,8 +154,8 @@ def build_plan_items(spec: ReverseFillSpec) -> list[ReverseFillPlanItem]:
         detail_lines: list[str] = []
         if issues:
             for issue in issues:
-                reason = str(getattr(issue, "reason", "") or "").strip()
-                suggestion = str(getattr(issue, "suggestion", "") or "").strip()
+                reason = str(issue.reason or "").strip()
+                suggestion = str(issue.suggestion or "").strip()
                 if reason and reason not in detail_lines:
                     detail_lines.append(reason)
                 if suggestion and suggestion not in detail_lines:
@@ -157,7 +163,7 @@ def build_plan_items(spec: ReverseFillSpec) -> list[ReverseFillPlanItem]:
         elif badge_level == "success":
             detail_lines.append("可正常反填")
         else:
-            detail = str(getattr(plan, "detail", "") or "").strip()
+            detail = str(plan.detail or "").strip()
             if detail:
                 detail_lines.append(detail)
 
@@ -175,14 +181,14 @@ def build_plan_items(spec: ReverseFillSpec) -> list[ReverseFillPlanItem]:
         )
 
     for issue in list(issues_by_question.get(0, [])):
-        reason = str(getattr(issue, "reason", "") or "").strip()
-        suggestion = str(getattr(issue, "suggestion", "") or "").strip()
+        reason = str(issue.reason or "").strip()
+        suggestion = str(issue.suggestion or "").strip()
         detail_lines = [part for part in (reason, suggestion) if part]
         items.append(
             ReverseFillPlanItem(
                 question_num=0,
                 question_label="全局",
-                question_type=str(getattr(issue, "category", "") or "全局"),
+                question_type=str(issue.category or "全局"),
                 status_label="不支持",
                 badge_level="error",
                 columns_text="无",
@@ -206,20 +212,18 @@ def build_spec_summary(
     issue_count = sum(1 for item in plan_items if item.is_issue)
     actionable_nums = actionable_issue_question_nums(spec)
 
-    blocking_issues = list(getattr(spec, "blocking_issues", []) or [])
+    blocking_issues = list(spec.blocking_issues or [])
     blocking_count = len(blocking_issues)
-    available_samples = max(0, int(getattr(spec, "available_samples", 0) or 0))
-    total_samples = max(0, int(getattr(spec, "total_samples", 0) or 0))
-    target_num = max(0, int(getattr(spec, "target_num", 0) or 0))
-    format_label = reverse_fill_format_label(
-        str(getattr(spec, "detected_format", "") or REVERSE_FILL_FORMAT_AUTO)
-    )
+    available_samples = max(0, int(spec.available_samples or 0))
+    total_samples = max(0, int(spec.total_samples or 0))
+    target_num = max(0, int(spec.target_num or 0))
+    format_label = reverse_fill_format_label(str(spec.detected_format or REVERSE_FILL_FORMAT_AUTO))
     ready_to_start = blocking_count == 0 and target_num > 0
 
     if blocking_count > 0:
         status_level = "error"
         status_title = f"存在 {blocking_count} 项阻塞问题"
-        status_detail = str(getattr(blocking_issues[0], "reason", "") or "").strip()
+        status_detail = str(blocking_issues[0].reason or "").strip()
     elif target_num <= 0:
         status_level = "warning"
         status_title = "没有可用样本"
@@ -253,7 +257,7 @@ def build_spec_summary(
 
 
 def build_plan_rows(spec: ReverseFillSpec) -> list[list[str]]:
-    issues_by_question: dict[int, list[Any]] = {}
+    issues_by_question: dict[int, list[ReverseFillIssue]] = {}
     for issue in list(spec.issues or []):
         key = int(issue.question_num or 0)
         issues_by_question.setdefault(key, []).append(issue)
@@ -298,7 +302,7 @@ def build_plan_rows(spec: ReverseFillSpec) -> list[list[str]]:
     return rows
 
 
-def iter_supported_drop_paths(urls: Iterable[Any]) -> list[str]:
+def iter_supported_drop_paths(urls: Iterable[_LocalFileUrl]) -> list[str]:
     paths: list[str] = []
     for url in urls:
         local_file = str(url.toLocalFile() or "").strip()

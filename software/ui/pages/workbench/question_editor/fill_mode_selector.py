@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from software.ui.helpers.theme_style import apply_font
+
 from PySide6.QtCore import QRegularExpression, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
@@ -71,7 +73,7 @@ class FillModeSelector(QWidget):
         if leading_label is not None:
             label = BodyLabel(leading_label, self)
             label.setFixedWidth(leading_width)
-            label.setStyleSheet("font-size: 12px;")
+            apply_font(label, px=12)
             _apply_label_color(label, "#666666", "#bfbfbf")
             self._row_layout.addWidget(label)
 
@@ -99,7 +101,7 @@ class FillModeSelector(QWidget):
         self.min_edit = self._create_int_edit(min_value, "最小值")
         self.max_edit = self._create_int_edit(max_value, "最大值")
         sep = BodyLabel("—", self.range_widget)
-        sep.setStyleSheet("font-size: 12px;")
+        apply_font(sep, px=12)
         _apply_label_color(sep, "#666666", "#a6a6a6")
 
         range_layout.addWidget(self.min_edit)

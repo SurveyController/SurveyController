@@ -52,7 +52,14 @@ python-version = "3.13"
 include = ["SurveyController.py", "software", "wjx", "tencent", "credamo"]
 
 [[tool.ty.overrides]]
-include = ["software/core/**", "software/application/**", "software/network/**"]
+include = [
+    "software/core/**",
+    "software/application/**",
+    "software/network/**",
+    "software/ui/controller/**",
+    "software/ui/pages/workbench/session.py",
+    "software/ui/pages/workbench/reverse_fill/logic.py",
+]
 
 [tool.ty.overrides.rules]
 dynamic-function-decorator-return = "error"

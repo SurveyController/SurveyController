@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import QWidget
+from qfluentwidgets import Theme, qconfig, setTheme
 
 from surveycore.providers.contracts import SurveyQuestionMeta
+from software.ui.pages.workbench.strategy.dimension_sections import DimensionSectionWidget
 from software.ui.pages.workbench.strategy.question_selector_dialog import QuestionSelectorDialog
 from software.ui.pages.workbench.strategy.rule_dialog import (
     ConditionRuleDialog,
@@ -39,6 +41,27 @@ def _dialog_parent(qtbot) -> QWidget:
     parent.resize(960, 720)
     qtbot.addWidget(parent)
     return parent
+
+
+def test_dimension_badge_updates_when_theme_changes(qtbot) -> None:
+    original_theme = qconfig.get(qconfig.themeMode)
+    try:
+        setTheme(Theme.LIGHT)
+        section = DimensionSectionWidget("服务")
+        qtbot.addWidget(section)
+        light_style = section.styleSheet()
+
+        setTheme(Theme.DARK)
+        dark_section = DimensionSectionWidget("服务")
+        qtbot.addWidget(dark_section)
+        assert section.styleSheet() == dark_section.styleSheet()
+        assert section.styleSheet() != light_style
+
+        setTheme(Theme.LIGHT)
+        assert section.styleSheet() == light_style
+        assert dark_section.styleSheet() == light_style
+    finally:
+        setTheme(original_theme)
 
 
 def test_rule_dialog_helpers_normalize_mixed_values() -> None:

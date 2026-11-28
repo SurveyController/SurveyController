@@ -2,6 +2,7 @@ import os
 import webbrowser
 
 from PySide6.QtCore import Qt, QSize, QUrl
+from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
 from PySide6.QtGui import QPixmap, QPainter, QPainterPath, QDesktopServices
 from PySide6.QtWidgets import (
     QWidget,
@@ -59,7 +60,7 @@ class CommunityPage(ScrollArea):
         cl.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         page_title = SubtitleLabel("社区", self.content_widget)
-        page_title.setStyleSheet("font-size: 28px; font-weight: bold; letter-spacing: 2px;")
+        apply_font(page_title, px=28, bold=True, letter_spacing=2.0)
         cl.addWidget(page_title)
 
         cl.addSpacing(8)
@@ -88,7 +89,8 @@ class CommunityPage(ScrollArea):
             "欢迎加入社区，一起让这个项目变得更好",
             self.content_widget,
         )
-        footer.setStyleSheet("color: #888; font-size: 13px;")
+        apply_font(footer, px=13)
+        apply_muted_text_color(footer, subtle=True)
         footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
         cl.addSpacing(16)
         cl.addWidget(footer)
@@ -113,7 +115,7 @@ class CommunityPage(ScrollArea):
             title_layout.addWidget(icon_label)
 
         title_label = StrongBodyLabel(title, card)
-        title_label.setStyleSheet("font-size: 16px; letter-spacing: 1px;")
+        apply_font(title_label, px=16, letter_spacing=1.0)
         title_layout.addWidget(title_label)
         title_layout.addStretch(1)
         layout.addLayout(title_layout)
@@ -168,7 +170,8 @@ class CommunityPage(ScrollArea):
             card,
         )
         desc.setWordWrap(True)
-        desc.setStyleSheet("font-size: 13px; line-height: 1.6; color: #999;")
+        apply_font(desc, px=13)
+        apply_muted_text_color(desc, subtle=True)
         text_layout.addWidget(desc)
         text_layout.addStretch(1)
         content_row.addLayout(text_layout, 1)
@@ -240,7 +243,8 @@ class CommunityPage(ScrollArea):
         if disable_button:
             self._qq_qr_path = ""
         self.qq_qr_label.setText("二维码")
-        self.qq_qr_label.setStyleSheet("font-size: 12px; color: #999;")
+        apply_font(self.qq_qr_label, px=12)
+        apply_muted_text_color(self.qq_qr_label, subtle=True)
         if self.qq_preview_btn is not None:
             self.qq_preview_btn.setEnabled(not disable_button)
 
@@ -274,7 +278,8 @@ class CommunityPage(ScrollArea):
             card,
         )
         desc.setWordWrap(True)
-        desc.setStyleSheet("font-size: 13px; line-height: 1.6; color: #999;")
+        apply_font(desc, px=13)
+        apply_muted_text_color(desc, subtle=True)
         layout.addWidget(desc)
         layout.addStretch(1)
 
@@ -295,7 +300,7 @@ class CommunityPage(ScrollArea):
         card, layout = self._create_grid_card("开源许可", FluentIcon.CERTIFICATE)
 
         license_label = StrongBodyLabel("GPL-3.0", card)
-        license_label.setStyleSheet("font-size: 18px; letter-spacing: 1px;")
+        apply_font(license_label, px=18, letter_spacing=1.0)
         layout.addWidget(license_label)
 
         desc = BodyLabel(
@@ -303,7 +308,8 @@ class CommunityPage(ScrollArea):
             card,
         )
         desc.setWordWrap(True)
-        desc.setStyleSheet("font-size: 13px; line-height: 1.6; color: #999;")
+        apply_font(desc, px=13)
+        apply_muted_text_color(desc, subtle=True)
         layout.addWidget(desc)
         layout.addStretch(1)
 

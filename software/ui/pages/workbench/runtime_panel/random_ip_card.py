@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional, cast
+from typing import Optional, cast
 
-from PySide6.QtCore import QObject, QThread, Qt, QStringListModel, Signal
-from PySide6.QtWidgets import QCompleter, QGraphicsEffect, QHBoxLayout, QVBoxLayout, QWidget
+from software.ui.helpers.theme_style import (
+    apply_error_text_color,
+    apply_font,
+    apply_warning_text_color,
+)
+
+from PySide6.QtCore import QThread, Signal
+from PySide6.QtWidgets import QGraphicsEffect, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     ComboBox,
-    EditableComboBox,
     ExpandGroupSettingCard,
     FluentIcon,
     IconInfoBadge,
@@ -32,65 +37,17 @@ from software.ui.helpers.proxy_access import (
     test_custom_proxy_api,
 )
 from software.ui.helpers.qfluent_compat import QFluentCompat
+from software.ui.pages.workbench.runtime_panel.random_ip_workers import (
+    _BenefitAreaPrefetchWorker,
+    _ProxyApiTestWorker,
+)
+from software.ui.widgets.searchable_combo_box import SearchableComboBox
 from software.ui.widgets.setting_cards import set_widget_enabled_with_opacity
 
 _MUNICIPALITY_PROVINCE_CODES = {"110000", "120000", "310000", "500000"}
 _PROXY_SOURCE_DEFAULT = "default"
 _PROXY_SOURCE_BENEFIT = "benefit"
 _PROXY_SOURCE_CUSTOM = "custom"
-
-
-class SearchableComboBox(EditableComboBox):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._str_model = QStringListModel(self)
-        completer = QCompleter(self._str_model, self)
-        completer.setFilterMode(Qt.MatchFlag.MatchContains)
-        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-        self.setCompleter(completer)
-
-    def addItem(self, text: Any, icon: Any = None, userData: Any = None) -> None:
-        super().addItem(text, icon, userData)
-        self._sync_model()
-
-    def clear(self):
-        super().clear()
-        self._sync_model()
-
-    def _sync_model(self):
-        self._str_model.setStringList([item.text for item in self.items])
-
-    def _onComboTextChanged(self, text: str):
-        if text:
-            self._closeComboMenu()
-        super()._onComboTextChanged(text)
-
-
-class _BenefitAreaPrefetchWorker(QObject):
-    finished = Signal(bool, str)
-
-    def __init__(self, force_refresh: bool = False):
-        super().__init__()
-        self._force_refresh = bool(force_refresh)
-
-    def run(self):
-        try:
-            load_benefit_supported_areas(force_refresh=self._force_refresh)
-            self.finished.emit(True, "")
-        except Exception as exc:
-            self.finished.emit(False, str(exc))
-
-
-class _ProxyApiTestWorker(QObject):
-    finished = Signal(bool, str, list)
-
-    def __init__(self, url: str):
-        super().__init__()
-        self.url = str(url or "")
-
-    def run(self):
-        success, error, proxies = test_custom_proxy_api(self.url)
-        self.finished.emit(success, error, proxies)
 
 
 class RandomIPSettingCard(ExpandGroupSettingCard):
@@ -187,7 +144,8 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             self._groupContainer,
         )
         self.benefitHintLabel.setWordWrap(True)
-        self.benefitHintLabel.setStyleSheet("color: #D46B08; font-size: 12px;")
+        apply_font(self.benefitHintLabel, px=12)
+        apply_warning_text_color(self.benefitHintLabel)
         self.benefitHintLabel.hide()
         layout.addWidget(self.benefitHintLabel)
 
@@ -203,7 +161,8 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         api_header.addWidget(BodyLabel("API 地址", self.customApiRow))
         api_hint = BodyLabel("*不计费。仅支持json返回格式", self.customApiRow)
         api_hint.setWordWrap(True)
-        api_hint.setStyleSheet("color: red; font-size: 11px;")
+        apply_font(api_hint, px=11)
+        apply_error_text_color(api_hint)
         api_header.addWidget(api_hint, 1)
         api_container_layout.addLayout(api_header)
 
@@ -578,3 +537,12 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self.loadingLabel.setVisible(active)
         self.loadingLabel.setText(str(message or "正在处理...") if active else "")
         set_widget_enabled_with_opacity(self.switchButton, not active)
+
+
+__all__ = [
+    "RandomIPSettingCard",
+    "SearchableComboBox",
+    "_BenefitAreaPrefetchWorker",
+    "_ProxyApiTestWorker",
+    "test_custom_proxy_api",
+]

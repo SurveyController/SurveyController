@@ -19,6 +19,7 @@ from qfluentwidgets import (
     PlainTextEdit,
 )
 from software.ui.helpers.message_bar import InfoBar
+from software.ui.helpers.theme_style import apply_log_terminal_style
 from software.logging.log_utils import (
     LOG_BUFFER_HANDLER,
     export_full_log_to_file,
@@ -266,29 +267,7 @@ class LogPage(QWidget):
             )
 
     def _apply_theme(self):
-
-        if isDarkTheme():
-            self.log_view.setStyleSheet("""
-                PlainTextEdit {
-                    background-color: #1a1a1a;
-                    color: #d1d5db;
-                    border: 1px solid #333;
-                    border-radius: 6px;
-                    padding: 8px;
-                    selection-background-color: #3b82f6;
-                }
-            """)
-        else:
-            self.log_view.setStyleSheet("""
-                PlainTextEdit {
-                    background-color: #f8f9fa;
-                    color: #1f2937;
-                    border: 1px solid #e0e0e0;
-                    border-radius: 6px;
-                    padding: 8px;
-                    selection-background-color: #3b82f6;
-                }
-            """)
+        apply_log_terminal_style(self.log_view, dark=isDarkTheme())
         if hasattr(self, "_highlighter"):
             self._highlighter.set_colors(self._resolve_log_colors())
 

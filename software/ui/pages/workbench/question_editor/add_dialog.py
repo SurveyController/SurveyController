@@ -1,5 +1,7 @@
 from typing import List, Optional
 
+from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
+
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -64,7 +66,7 @@ class QuestionAddDialog(AddPreviewMixin, MessageBoxBase):
 
         title = SubtitleLabel("新增题目", self)
         desc = BodyLabel("先选择题型与策略，再在下方配置预览中调整细节。", self)
-        desc.setStyleSheet("font-size: 12px;")
+        apply_font(desc, px=12)
         _apply_label_color(desc, "#666666", "#bfbfbf")
         layout.addWidget(title)
         layout.addWidget(desc)
@@ -117,7 +119,7 @@ class QuestionAddDialog(AddPreviewMixin, MessageBoxBase):
         answer_count_layout.setSpacing(8)
         answer_count_layout.addWidget(BodyLabel("答案数量：", base_card))
         self.answer_count_label = BodyLabel(str(len(self._text_answers or [])), base_card)
-        self.answer_count_label.setStyleSheet("color: #666;")
+        apply_muted_text_color(self.answer_count_label)
         answer_count_layout.addWidget(self.answer_count_label, 1)
         base_layout.addWidget(self.answer_count_widget)
 
@@ -152,7 +154,7 @@ class QuestionAddDialog(AddPreviewMixin, MessageBoxBase):
         preview_layout.setSpacing(8)
         preview_layout.addWidget(SubtitleLabel("配置预览", preview_card))
         preview_desc = BodyLabel("这里展示该题的配置样式，你可以直接调整。", preview_card)
-        preview_desc.setStyleSheet("font-size: 12px;")
+        apply_font(preview_desc, px=12)
         _apply_label_color(preview_desc, "#666666", "#bfbfbf")
         preview_layout.addWidget(preview_desc)
 

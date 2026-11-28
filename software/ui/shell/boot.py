@@ -17,6 +17,7 @@ from software.ui.widgets.indeterminate_progress import IndeterminateProgressBar
 
 from software.app.runtime_paths import get_resource_path
 from software.app.app_info import APP_VERSION
+from software.ui.helpers.theme_style import apply_splash_label_styles
 
 __all__ = ["BootSplash", "create_boot_splash", "finish_boot_splash"]
 
@@ -76,26 +77,19 @@ class BootSplash:
         pad_vertical = max(4, int(4 * self._scale))
         pad_horizontal = max(12, int(14 * self._scale))
 
-        self.title_label.setStyleSheet(
-            f"""
-            color: {self._title_color};
-            font-size: {title_font_size}px;
-            font-weight: bold;
-            font-family: 'Microsoft YaHei UI';
-            """
+        apply_splash_label_styles(
+            self.title_label,
+            self.version_label,
+            title_color=self._title_color,
+            title_font_size=title_font_size,
+            version_color=self._version_color,
+            version_font_size=version_font_size,
+            badge_bg=self._badge_bg,
+            badge_radius=badge_radius,
+            pad_vertical=pad_vertical,
+            pad_horizontal=pad_horizontal,
         )
         self.title_label.adjustSize()
-
-        self.version_label.setStyleSheet(
-            f"""
-            color: {self._version_color};
-            font-size: {version_font_size}px;
-            font-family: 'Microsoft YaHei UI';
-            background-color: {self._badge_bg};
-            border-radius: {badge_radius}px;
-            padding: {pad_vertical}px {pad_horizontal}px;
-            """
-        )
         self.version_label.adjustSize()
 
     def update_layout(self, width: int, height: int):

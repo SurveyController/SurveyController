@@ -54,6 +54,7 @@ from software.ui.pages.workbench.shared.run_feedback import (
     set_show_end_toast_after_run,
     show_feedback_toast,
 )
+from software.ui.helpers.theme_style import apply_transparent_stacked_widget
 from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidget
 
 if TYPE_CHECKING:
@@ -119,11 +120,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         root_layout.setSpacing(0)
 
         self.main_stack = HorizontalSlideStackedWidget(self)
-        self.main_stack.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        self.main_stack.setAutoFillBackground(False)
-        self.main_stack.setStyleSheet(
-            "HorizontalSlideStackedWidget { background: transparent; border: none; }"
-        )
+        apply_transparent_stacked_widget(self.main_stack)
         root_layout.addWidget(self.main_stack, 1)
 
         self.entry_panel = ReverseFillEntryPanel(self.main_stack)

@@ -5,6 +5,12 @@ from collections.abc import Callable
 from itertools import count
 from typing import Any, Dict, Optional
 
+from software.ui.helpers.theme_style import (
+    apply_font,
+    apply_media_frame_style,
+    apply_media_placeholder_style,
+)
+
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
@@ -46,9 +52,7 @@ class QuestionMediaThumbnail(QWidget):
         self.image_label = ImageLabel(self)
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setFixedSize(self._fixed_size, self._fixed_size)
-        self.image_label.setStyleSheet(
-            "border: 1px solid rgba(128, 128, 128, 0.24); border-radius: 6px; background: transparent;"
-        )
+        apply_media_frame_style(self.image_label, padding=0, radius=6, alpha=0.24)
         layout.addWidget(self.image_label, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.text_label: Optional[BodyLabel] = None
@@ -57,7 +61,7 @@ class QuestionMediaThumbnail(QWidget):
             self.text_label = BodyLabel(label_text, self)
             self.text_label.setWordWrap(True)
             self.text_label.setMaximumWidth(self._fixed_size + 28)
-            self.text_label.setStyleSheet("font-size: 12px;")
+            apply_font(self.text_label, px=12)
             _apply_label_color(self.text_label, "#666666", "#bfbfbf")
             layout.addWidget(self.text_label, 0, Qt.AlignmentFlag.AlignLeft)
 
@@ -79,9 +83,7 @@ class QuestionMediaThumbnail(QWidget):
 
     def _set_placeholder(self) -> None:
         self.image_label.setText("图片")
-        self.image_label.setStyleSheet(
-            "border: 1px solid rgba(128, 128, 128, 0.24); border-radius: 6px; background: transparent; font-size: 12px; color: #888888;"
-        )
+        apply_media_placeholder_style(self.image_label)
 
     def _load_async(self) -> None:
         source_url = str(self._media_item.get("source_url") or "").strip()
@@ -146,7 +148,7 @@ class QuestionMediaStrip(CardWidget):
         layout.setSpacing(10)
 
         title_label = BodyLabel(title, self)
-        title_label.setStyleSheet("font-size: 12px;")
+        apply_font(title_label, px=12)
         _apply_label_color(title_label, "#666666", "#bfbfbf")
         layout.addWidget(title_label)
 

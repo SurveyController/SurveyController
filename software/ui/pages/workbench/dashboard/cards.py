@@ -1,4 +1,5 @@
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
@@ -6,6 +7,11 @@ from qfluentwidgets import (
     FluentIcon,
     IconWidget,
     PushButton,
+)
+from software.ui.helpers.theme_style import (
+    apply_font,
+    apply_icon_badge_style,
+    apply_muted_text_color,
 )
 
 
@@ -31,9 +37,7 @@ class DashboardActionCard(CardWidget):
 
         self.icon_panel = QWidget(self)
         self.icon_panel.setFixedSize(32, 32)
-        self.icon_panel.setStyleSheet(
-            "QWidget { background-color: rgba(0, 120, 212, 0.12); border-radius: 10px; }"
-        )
+        apply_icon_badge_style(self.icon_panel)
         icon_panel_layout = QVBoxLayout(self.icon_panel)
         icon_panel_layout.setContentsMargins(0, 0, 0, 0)
         self.icon_widget = IconWidget(icon, self.icon_panel)
@@ -45,10 +49,11 @@ class DashboardActionCard(CardWidget):
         text_layout.setContentsMargins(0, 0, 0, 0)
         text_layout.setSpacing(0)
         self.title_label = BodyLabel(title, self)
-        self.title_label.setStyleSheet("font-size: 13px; font-weight: 600;")
+        apply_font(self.title_label, px=13, weight=QFont.Weight.DemiBold)
         text_layout.addWidget(self.title_label)
         self.description_label = BodyLabel(description, self)
-        self.description_label.setStyleSheet("color: #6b6b6b; font-size: 11px;")
+        apply_font(self.description_label, px=11)
+        apply_muted_text_color(self.description_label)
         self.description_label.setWordWrap(True)
         text_layout.addWidget(self.description_label)
         layout.addLayout(text_layout, 1)

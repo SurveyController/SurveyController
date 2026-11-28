@@ -13,6 +13,7 @@ from qfluentwidgets import (
 )
 
 from software.ui.helpers.fluent_tooltip import install_tooltip_filter
+from software.ui.helpers.theme_style import apply_transparent_surface
 from software.ui.widgets.paste_only_menu import PasteOnlyMenu
 
 
@@ -42,7 +43,7 @@ class SurveyEntryCard(CardWidget):
         layout = QVBoxLayout(self)
         if self._flat:
             layout.setContentsMargins(0, 0, 0, 0)
-            self.setStyleSheet("background: transparent; border: none;")
+            apply_transparent_surface(self, borderless=True)
         else:
             layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(8)

@@ -12,6 +12,7 @@ from PySide6.QtCore import (
     Qt,
 )
 from PySide6.QtGui import QDesktopServices
+from software.ui.helpers.theme_style import apply_config_drawer_style, apply_muted_text_color
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QListWidgetItem,
@@ -91,7 +92,7 @@ class ConfigDrawer(QWidget):
         card_layout.addLayout(link_row)
 
         self.hint_label = BodyLabel("双击配置文件即可载入", self.card)
-        self.hint_label.setStyleSheet("color: #6b6b6b;")
+        apply_muted_text_color(self.hint_label)
         card_layout.addWidget(self.hint_label)
 
         self.list_widget = ListWidget(self.card)
@@ -99,7 +100,7 @@ class ConfigDrawer(QWidget):
 
         self.empty_label = BodyLabel("配置文件目录暂无配置文件", self.card)
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_label.setStyleSheet("color: #6b6b6b;")
+        apply_muted_text_color(self.empty_label)
         card_layout.addWidget(self.empty_label)
 
         main_layout.addWidget(self.card)
@@ -176,32 +177,7 @@ class ConfigDrawer(QWidget):
         self._folder_error_box = None
 
     def _apply_theme(self):
-        if isDarkTheme():
-            panel_bg = "rgba(31, 31, 31, 0.7)"
-            card_bg = "rgba(42, 42, 42, 0.7)"
-            border = "#333333"
-        else:
-            panel_bg = "rgba(244, 244, 245, 0.7)"
-            card_bg = "rgba(255, 255, 255, 0.7)"
-            border = "#e5e7eb"
-        self.setStyleSheet(f"""
-            #configDrawer {{
-                background-color: {panel_bg};
-            }}
-            #configDrawer QLabel {{
-                background: transparent;
-            }}
-            #configDrawerOverlay {{
-                background-color: rgba(0, 0, 0, 0.3);
-            }}
-        """)
-        self.card.setStyleSheet(f"""
-            #configDrawerCard {{
-                background-color: {card_bg};
-                border: 1px solid {border};
-                border-radius: 8px;
-            }}
-        """)
+        apply_config_drawer_style(self, self.card, dark=isDarkTheme())
 
     def open_drawer(self):
 

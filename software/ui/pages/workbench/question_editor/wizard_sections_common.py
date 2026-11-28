@@ -5,6 +5,7 @@ from PySide6.QtCore import QRegularExpression, Qt
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QSizePolicy, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, LineEdit, isDarkTheme
+from software.ui.helpers.theme_style import apply_disabled_aware_text_color
 
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.utils import (
@@ -38,9 +39,10 @@ _TEXT_RANDOM_ID_CARD_TOKEN = "__RANDOM_ID_CARD__"
 def _apply_ai_label_state_style(label: BodyLabel) -> None:
 
     active_color = "#f5f5f5" if isDarkTheme() else "#202020"
-    disabled_color = "#7f7f7f" if isDarkTheme() else "#9a9a9a"
-    label.setStyleSheet(
-        f"QLabel {{ color: {active_color}; }} QLabel:disabled {{ color: {disabled_color}; }}"
+    apply_disabled_aware_text_color(
+        label,
+        active_light=active_color,
+        active_dark=active_color,
     )
 
 
