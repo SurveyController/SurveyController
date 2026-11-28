@@ -4,6 +4,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Mapping, Optional, cast
 
+from software.application.models import RuntimeSnapshot, SurveySnapshot
+from software.application.runtime_settings_state import RuntimeSettingsState
 from software.core.config.codec import clone_question_entries, clone_questions_info
 from software.core.config.schema import RuntimeConfig
 from software.providers.common import (
@@ -11,8 +13,6 @@ from software.providers.common import (
     normalize_survey_parse_url,
     normalize_survey_provider,
 )
-from software.application.models import RuntimeSnapshot, SurveySnapshot
-from software.application.runtime_settings_state import RuntimeSettingsState
 
 
 def _deep_merge(base: Mapping[str, Any], patch: Mapping[str, Any]) -> Dict[str, Any]:
@@ -109,9 +109,6 @@ class RunStateStore:
     def get_survey_snapshot(self) -> SurveySnapshot:
         return deepcopy(self._survey_snapshot)
 
-    def runtime_settings(self) -> Dict[str, Any]:
-        return dict(self._runtime_snapshot.get("settings") or {})
-
     def update_runtime_settings(
         self,
         *,
@@ -155,9 +152,6 @@ class RunStateStore:
             cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, patch)), emit=emit and changed
         )
         return dict(state)
-
-    def write_runtime_settings_to_config(self, config: RuntimeConfig) -> RuntimeConfig:
-        return self._runtime_settings_state.write_to_config(config)
 
     def apply_runtime_patch(self, patch: Dict[str, Any], *, emit: bool = True) -> RuntimeSnapshot:
         snapshot = cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, patch))

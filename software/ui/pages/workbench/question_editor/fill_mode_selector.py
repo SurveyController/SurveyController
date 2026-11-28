@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from typing import Optional
 
-from software.ui.helpers.theme_style import apply_font
-
 from PySide6.QtCore import QRegularExpression, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 from qfluentwidgets import BodyLabel, ComboBox, FluentIcon, LineEdit
+
+from software.ui.helpers.theme_style import apply_font
 
 from .utils import _apply_label_color
 
@@ -151,9 +151,6 @@ class FillModeSelector(QWidget):
 
     def random_mode(self) -> str:
         return FILL_MODE_NONE if self._current_mode == FILL_MODE_AI else self._current_mode
-
-    def is_ai_enabled(self) -> bool:
-        return self._current_mode == FILL_MODE_AI
 
     def set_mode(self, mode: str, *, emit: bool = False) -> None:
         normalized = mode if mode in _MODE_TO_GROUP_ID else FILL_MODE_NONE

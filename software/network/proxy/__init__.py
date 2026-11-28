@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+from software.network.config import PROXY_SOURCE_CUSTOM, PROXY_SOURCE_DEFAULT
 from software.network.proxy.api import (
     AreaProxyQualityError,
     ProxyApiFatalError,
-    format_status_payload,
-    get_status,
     test_custom_proxy_api,
 )
 from software.network.proxy.policy.source import (
@@ -36,15 +35,12 @@ from software.network.proxy.policy.source import (
     set_proxy_area_code,
     set_proxy_occupy_minute_by_answer_duration,
     set_proxy_source,
-    source_supports_quota_session,
-    source_uses_custom_api_override,
 )
 from software.network.proxy.pool import (
     HTTP_PROXY_MIN_REMAINING_TTL_SECONDS,
     get_proxy_required_ttl_seconds,
     proxy_lease_has_sufficient_ttl,
 )
-from software.network.config import PROXY_SOURCE_CUSTOM, PROXY_SOURCE_DEFAULT
 from software.network.proxy.session import format_quota_value
 
 __all__ = [
@@ -58,7 +54,6 @@ __all__ = [
     "apply_custom_proxy_api",
     "apply_proxy_area_code",
     "apply_proxy_source_settings",
-    "format_status_payload",
     "get_custom_proxy_api_override",
     "get_default_proxy_area_code",
     "get_effective_proxy_api_url",
@@ -74,7 +69,6 @@ __all__ = [
     "format_quota_value",
     "get_random_ip_counter_snapshot_local",
     "get_random_ip_limit",
-    "get_status",
     "has_custom_proxy_api_override",
     "is_custom_proxy_source",
     "is_custom_proxy_api_active",
@@ -86,7 +80,5 @@ __all__ = [
     "set_proxy_area_code",
     "set_proxy_occupy_minute_by_answer_duration",
     "set_proxy_source",
-    "source_supports_quota_session",
-    "source_uses_custom_api_override",
     "test_custom_proxy_api",
 ]

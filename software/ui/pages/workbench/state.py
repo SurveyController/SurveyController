@@ -90,8 +90,5 @@ class WorkbenchState(QObject):
     def get_entries(self) -> list[QuestionEntry]:
         return deepcopy(self._config.question_entries)
 
-    def append_entry(self, entry: QuestionEntry) -> None:
-        self.set_entries([*self.entries, entry])
-
     def has_question_entries(self) -> bool:
         return bool(self._config.question_entries)

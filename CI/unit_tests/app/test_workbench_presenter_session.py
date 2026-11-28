@@ -85,7 +85,7 @@ def _presenter() -> WorkbenchPresenter:
     return p
 
 
-def test_workbench_state_sets_and_appends_entries() -> None:
+def test_workbench_state_sets_entries() -> None:
     state = WorkbenchState()
     seen: list[frozenset[str]] = []
     state.configChanged.connect(lambda _config, changed: seen.append(changed))
@@ -100,9 +100,6 @@ def test_workbench_state_sets_and_appends_entries() -> None:
     assert state.has_question_entries() is True
     assert "question_entries" in seen[-1]
     assert state.get_entries() == state.entries
-
-    state.append_entry(QuestionEntry("text", None, question_title="手动"))
-    assert len(state.entries) == 2
 
 
 def test_controller_saves_the_supplied_ui_draft_without_overwriting_it() -> None:
@@ -164,7 +161,7 @@ def test_workbench_run_coordinator_blocks_restarts_and_builds_config(monkeypatch
     monkeypatch.setattr(session_module, "log_action", lambda *_args, **_kwargs: None)
     assert coordinator.start() is False
     dashboard._toast.assert_called_with(
-        "未配置任何题目，无法开始执行（请先在'题目配置'页添加/配置题目）",
+        "未配置任何题目，请先解析问卷或载入配置",
         "warning",
     )
 
@@ -244,7 +241,7 @@ def test_presenter_apply_load_build_and_url_sync(monkeypatch) -> None:
     assert p.load_config_from_path("x.json") is cfg
     p.controller.load_saved_config.assert_called_with("x.json", strict=True)
 
-    built = p.build_current_config()
+    built = p.build_current_config_snapshot()
     assert built.url == "https://wjx.cn/vm/demo.aspx"
     assert built.reverse_fill_source_path == ""
 

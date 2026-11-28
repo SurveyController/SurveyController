@@ -12,9 +12,17 @@ from packaging.version import InvalidVersion, Version
 from software.logging.log_utils import log_suppressed_exception
 from software.network.http.client_policy import (
     CLIENT_LIMITS as _CLIENT_LIMITS,
+)
+from software.network.http.client_policy import (
     CLIENT_TTL_SECONDS as _CLIENT_TTL,
+)
+from software.network.http.client_policy import (
     MAX_CLIENTS as _MAX_CLIENTS,
+)
+from software.network.http.client_policy import (
     normalize_timeout as _normalize_timeout,
+)
+from software.network.http.client_policy import (
     resolve_proxy as _resolve_proxy,
 )
 
@@ -391,27 +399,3 @@ def post(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Re
 
 def post(url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
     return cast(httpx.Response | _StreamResponse, request("POST", url, **kwargs))
-
-
-@overload
-def put(url: str, *, stream: Literal[True], **kwargs: Any) -> _StreamResponse: ...
-
-
-@overload
-def put(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-
-
-def put(url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
-    return cast(httpx.Response | _StreamResponse, request("PUT", url, **kwargs))
-
-
-@overload
-def delete(url: str, *, stream: Literal[True], **kwargs: Any) -> _StreamResponse: ...
-
-
-@overload
-def delete(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-
-
-def delete(url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
-    return cast(httpx.Response | _StreamResponse, request("DELETE", url, **kwargs))

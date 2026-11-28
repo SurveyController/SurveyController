@@ -3,10 +3,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from software.core.questions.text_values import has_ai_option_fill_text
-
-from software.application.run_plan import compile_run_plan
+from software.application.run_plan import prepare_run_config
 from software.core.config.schema import RuntimeConfig
+from software.core.questions.text_values import has_ai_fill_entries
 from software.integrations.ai import get_ai_readiness_error
 from software.logging.action_logger import log_action
 from software.providers.common import normalize_survey_parse_url
@@ -34,18 +33,6 @@ class WorkbenchRunCoordinator:
 
     def has_question_entries(self) -> bool:
         return self.state.has_question_entries()
-
-    def _uses_ai(self) -> bool:
-        for entry in self.state.get_entries():
-            if bool(getattr(entry, "ai_enabled", False)):
-                return True
-            if any(
-                bool(flag) for flag in (getattr(entry, "multi_text_blank_ai_flags", None) or ())
-            ):
-                return True
-            if has_ai_option_fill_text(getattr(entry, "option_fill_texts", None)):
-                return True
-        return False
 
     def is_completed_run(self) -> bool:
         if self.reverse_fill_page is not None:
@@ -83,12 +70,11 @@ class WorkbenchRunCoordinator:
                 dashboard._toast("正在重新开始，请稍候...", "info", 1200)
             return False
 
-        plan = compile_run_plan(
+        cfg = prepare_run_config(
             self.build_config(),
             question_entries=self.state.get_entries(),
             questions_info=self.state.questions_info,
         )
-        cfg = plan.config
         cfg.reverse_fill_enabled = bool(
             enable_reverse_fill and str(getattr(cfg, "reverse_fill_source_path", "") or "").strip()
         )
@@ -107,14 +93,14 @@ class WorkbenchRunCoordinator:
                 payload={"reason": "no_question_entries"},
             )
             dashboard._toast(
-                "未配置任何题目，无法开始执行（请先在'题目配置'页添加/配置题目）",
+                "未配置任何题目，请先解析问卷或载入配置",
                 "warning",
             )
             if self.reverse_fill_page is not None:
                 self.reverse_fill_page._sync_start_button_state(running=False)
             return False
 
-        if self._uses_ai():
+        if has_ai_fill_entries(self.state.get_entries()):
             readiness_error = get_ai_readiness_error()
             if readiness_error:
                 log_action(

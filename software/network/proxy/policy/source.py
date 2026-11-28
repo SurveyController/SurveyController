@@ -3,22 +3,21 @@ import threading
 from dataclasses import dataclass
 from typing import Any, Optional, Set, Tuple
 
+from software.network.config import (
+    IP_EXTRACT_ENDPOINT,
+    PROXY_MINUTE_OPTIONS,
+    PROXY_POOL_QUALITY,
+    PROXY_QUOTA_COST_MAP,
+    PROXY_SOURCE_CUSTOM,
+    PROXY_SOURCE_DEFAULT,
+    PROXY_TTL_GRACE_SECONDS,
+)
 from software.network.proxy.session.auth import (
     get_quota_snapshot,
     get_session_snapshot,
     has_authenticated_session,
     has_unknown_local_quota,
     is_quota_exhausted,
-)
-
-from software.network.config import (
-    IP_EXTRACT_ENDPOINT,
-    PROXY_MINUTE_OPTIONS,
-    PROXY_POOL_QUALITY,
-    PROXY_SOURCE_CUSTOM,
-    PROXY_QUOTA_COST_MAP,
-    PROXY_SOURCE_DEFAULT,
-    PROXY_TTL_GRACE_SECONDS,
 )
 from software.providers.common import (
     SURVEY_PROVIDER_CREDAMO,
@@ -108,14 +107,6 @@ def is_custom_proxy_source(source: Optional[str] = None) -> bool:
 def is_official_proxy_source(source: Optional[str] = None) -> bool:
     current = get_proxy_source() if source is None else normalize_proxy_source(source)
     return current in _OFFICIAL_PROXY_SOURCES
-
-
-def source_supports_quota_session(source: Optional[str] = None) -> bool:
-    return is_official_proxy_source(source)
-
-
-def source_uses_custom_api_override(source: Optional[str] = None) -> bool:
-    return is_custom_proxy_source(source)
 
 
 def get_proxy_upstream(source: Optional[str] = None) -> str:
@@ -303,7 +294,7 @@ def get_effective_proxy_api_url() -> str:
     with _config_lock:
         override = (_proxy_api_url_override or "").strip()
         source = normalize_proxy_source(_current_proxy_source)
-    if source_uses_custom_api_override(source):
+    if is_custom_proxy_source(source):
         return override
     return IP_EXTRACT_ENDPOINT
 

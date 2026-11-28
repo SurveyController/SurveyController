@@ -6,18 +6,15 @@ from PySide6.QtCore import QSignalBlocker, QTime, Signal
 from PySide6.QtWidgets import QWidget
 
 from software.core.config.schema import RuntimeConfig
+from software.network.proxy.policy.source import normalize_proxy_source
 from software.ui.helpers.theme_style import apply_transparent_surface
 from software.ui.pages.workbench.dashboard.run_setup_sections import build_run_setup_ui
 from software.ui.pages.workbench.dashboard.run_setup_sync import (
     apply_config_to_panel,
-    detect_current_provider,
-    has_ai_fill_entries,
     refresh_conditional_sections,
     refresh_quota_subtitle,
-    set_duration_range,
 )
 from software.ui.pages.workbench.runtime_panel.ai import RuntimeAISection
-from software.ui.pages.workbench.runtime_panel.proxy_source import normalize_proxy_source
 from software.ui.widgets.setting_cards import set_widget_enabled_with_opacity
 
 if TYPE_CHECKING:
@@ -34,10 +31,10 @@ if TYPE_CHECKING:
         TransparentToolButton,
     )
 
-    from software.ui.pages.workbench.runtime_panel.cards import (
+    from software.ui.pages.workbench.runtime_panel.datetime_window_card import (
         AnswerDateTimeWindowSettingCard,
-        DurationTimePicker,
     )
+    from software.ui.pages.workbench.runtime_panel.duration_cards import DurationTimePicker
     from software.ui.pages.workbench.runtime_panel.random_ip_card import RandomIPSettingCard
     from software.ui.widgets.no_wheel import NoWheelSpinBox
     from software.ui.widgets.ratio_slider import RatioSlider
@@ -132,12 +129,6 @@ class DashboardRunSetupPanel(QWidget):
         _ = title
         self.summary_label.setText(f"共 {max(0, int(question_count or 0))} 题")
 
-    def _detect_current_provider(self) -> str:
-        return detect_current_provider(self.dashboard)
-
-    def _has_ai_fill_entries(self) -> bool:
-        return has_ai_fill_entries(self.dashboard)
-
     def _refresh_conditional_sections(self) -> None:
         refresh_conditional_sections(self)
 
@@ -162,10 +153,6 @@ class DashboardRunSetupPanel(QWidget):
 
     def render_runtime_snapshot(self, snapshot: dict[str, Any]) -> None:
         self.apply_runtime_snapshot(snapshot)
-
-    @staticmethod
-    def _set_duration_range(start_picker, end_picker, value) -> None:
-        set_duration_range(start_picker, end_picker, value)
 
     def _refresh_quota_subtitle(self) -> None:
         refresh_quota_subtitle(self)
@@ -247,11 +234,6 @@ class DashboardRunSetupPanel(QWidget):
         self.alpha_edit.setText(f"{alpha:.2f}")
         self.dashboard.workbench_state.update_settings(psycho_target_alpha=alpha)
 
-    def selected_proxy_source(self) -> str:
-        return normalize_proxy_source(
-            str(self.random_ip_card.proxyCombo.currentData() or "default")
-        )
-
     def set_proxy_source(
         self,
         source: str,
@@ -280,17 +262,8 @@ class DashboardRunSetupPanel(QWidget):
             )
         return normalized
 
-    def set_custom_proxy_api(self, api_url: str) -> None:
-        value = str(api_url or "").strip()
-        with QSignalBlocker(self.random_ip_card.customApiEdit):
-            self.random_ip_card.customApiEdit.setText(value)
-        self.dashboard.workbench_state.update_settings(custom_proxy_api=value)
-
     def apply_config(self, cfg: Any) -> None:
         apply_config_to_panel(self, cfg)
 
     def get_reliability_mode_enabled(self) -> bool:
         return bool(self.reliability_switch.isChecked())
-
-    def focus_answer_duration_setting(self) -> None:
-        self.duration_start_picker.setFocus()

@@ -1,7 +1,9 @@
 from __future__ import annotations
+
 import asyncio
 import threading
 import time
+
 from software.core.task import ExecutionState, ProxyLease
 
 
@@ -158,21 +160,15 @@ class ExecutionStateConcurrencyTests:
         assert released is not None
         assert not worker.is_alive()
         assert not result["value"]
-        assert state.snapshot_active_proxy_addresses() == set()
+        with state.lock:
+            assert state.active_proxy_addresses_locked() == set()
 
     def test_mark_successful_proxy_address_blocks_future_reuse(self) -> None:
         state = ExecutionState()
         changed = state.mark_successful_proxy_address("http://1.1.1.1:8000")
         assert changed
-        assert state.is_successful_proxy_address("http://1.1.1.1:8000")
-        assert state.snapshot_successful_proxy_addresses() == {"http://1.1.1.1:8000"}
-
-    def test_snapshot_blocked_proxy_addresses_merges_active_and_successful_sets(self) -> None:
-        state = ExecutionState()
-        state.mark_proxy_in_use("Worker-1", ProxyLease(address="http://1.1.1.1:8000"))
-        state.mark_successful_proxy_address("http://2.2.2.2:8000")
-        blocked = state.snapshot_blocked_proxy_addresses()
-        assert blocked == {"http://1.1.1.1:8000", "http://2.2.2.2:8000"}
+        with state.lock:
+            assert state.successful_proxy_addresses_locked() == {"http://1.1.1.1:8000"}
 
     def test_mark_terminal_stop_preserves_first_value_until_explicit_overwrite(self) -> None:
         state = ExecutionState()

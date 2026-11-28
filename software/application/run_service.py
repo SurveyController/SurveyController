@@ -1,27 +1,22 @@
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import threading
-import copy
 from collections import deque
 from concurrent.futures import Future
 from typing import Any, Callable, Dict, List, Optional
 
 from software.application.configuration import ConfigurationService
 from software.application.events import ApplicationEvent, event_payload
+from software.application.interactions import InteractionKind, InteractionRequest
 from software.application.ports import (
     ExecutionPreparerPort,
     ProxyGatewayPort,
     RuntimeEnginePort,
     UserInteractionPort,
 )
-from software.application.interactions import InteractionKind, InteractionRequest
-from software.core.config.schema import RuntimeConfig
-from software.core.task import ExecutionConfig, ExecutionState, ProxyLease
-from software.application.runtime_port import RunRuntimePort
-from software.application.run_state_store import RunStateStore
-from software.core.engine.execution_artifacts import PreparedExecutionArtifacts
 from software.application.run_parts.preparation_job import PreparationJob
 from software.application.run_parts.run_lifecycle import RunLifecycleCoordinator
 from software.application.run_parts.runtime_random_ip import (
@@ -32,11 +27,15 @@ from software.application.run_parts.runtime_shutdown import (
     shutdown_for_close,
     wait_for_shutdown,
 )
-
 from software.application.run_parts.runtime_status import (
     RuntimeProjection,
     monitor_runtime,
 )
+from software.application.run_state_store import RunStateStore
+from software.application.runtime_port import RunRuntimePort
+from software.core.config.schema import RuntimeConfig
+from software.core.engine.execution_artifacts import PreparedExecutionArtifacts
+from software.core.task import ExecutionConfig, ExecutionState, ProxyLease
 
 
 class _ProxyStateAdapter:
@@ -84,7 +83,6 @@ class RunApplicationService(RandomIpRuntimeService):
         self._interactions = interactions
         self._dispatch_async = dispatch_async
         self._emit_event = emit_event
-        self._stopped_by_stop_run = False
         self._terminal_notice_emitted = False
         self._init_gate_stop_event: threading.Event | None = None
         self._preparation_job: PreparationJob | None = None
@@ -108,8 +106,6 @@ class RunApplicationService(RandomIpRuntimeService):
         self._last_loaded_config = RuntimeConfig()
         self._closing = False
         self.runtime_port = RunRuntimePort(
-            stop_signal=self.stop_event,
-            notify_random_ip_loading=self.notify_random_ip_loading,
             handle_random_ip_submission=self.handle_random_ip_submission,
             lifecycle=self._state_store.lifecycle,
         )
@@ -183,7 +179,6 @@ class RunApplicationService(RandomIpRuntimeService):
         self._dispatch(lambda event=payload: self._emit_event(event) if not self._closing else None)
 
     def sync_random_ip_enabled(self, enabled: bool) -> None:
-        self.runtime_port.set_random_ip_enabled(bool(enabled))
         self._dispatch(
             lambda value=bool(enabled): (
                 self._state_store.update_runtime_settings(
@@ -194,9 +189,6 @@ class RunApplicationService(RandomIpRuntimeService):
                 else None
             )
         )
-
-    def sync_runtime_settings(self, settings: Dict[str, Any]) -> None:
-        self.runtime_port.set_random_ip_enabled(bool(settings.get("random_ip_enabled", False)))
 
     def notify_random_ip_loading(self, loading: bool, message: str = "") -> None:
         self.apply_runtime_patch(
@@ -435,7 +427,6 @@ class RunApplicationService(RandomIpRuntimeService):
 
     def _on_run_finished(self, *, emit_ui: bool = True) -> None:
         self.stop_event.set()
-        self._stopped_by_stop_run = False
         self._stopping = False
         self.running = False
         self._initializing = False

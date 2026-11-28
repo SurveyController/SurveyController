@@ -5,14 +5,13 @@ import threading
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Callable, Coroutine, Protocol
 
-from software.application.events import ApplicationEvent
 from software.application.interactions import InteractionRequest
 
 if TYPE_CHECKING:
-    from software.core.engine.execution_artifacts import PreparedExecutionArtifacts
     from software.core.config.schema import RuntimeConfig
-    from software.core.task import ExecutionConfig, ExecutionState
+    from software.core.engine.execution_artifacts import PreparedExecutionArtifacts
     from software.core.engine.runtime_control_port import RuntimeControlPort
+    from software.core.task import ExecutionConfig, ExecutionState
     from software.providers.contracts import ProviderParseResult
 
 
@@ -55,12 +54,6 @@ class ConfigRepositoryPort(Protocol):
         *,
         include_secrets: bool = False,
     ) -> str: ...
-
-
-class AiConfigPort(Protocol):
-    def update(self, config: RuntimeConfig) -> None: ...
-
-    def snapshot(self) -> dict[str, Any]: ...
 
 
 class ExecutionPreparerPort(Protocol):
@@ -114,8 +107,6 @@ class AiSettingsPort(Protocol):
 
     def reset_settings(self) -> None: ...
 
-    def readiness_error(self, config: dict[str, Any] | None = None) -> str: ...
-
     async def test_connection(self) -> str: ...
 
 
@@ -135,10 +126,6 @@ class ProxyOperationsPort(Protocol):
         silent: bool = True,
         min_interval_seconds: float = 0.0,
     ) -> None: ...
-
-
-class RandomIpHealthPort(Protocol):
-    async def check(self) -> dict[str, str]: ...
 
 
 class ProxyGatewayPort(Protocol):
@@ -163,7 +150,3 @@ class ProxyGatewayPort(Protocol):
     def get_session_snapshot(self) -> dict[str, Any]: ...
 
     def format_error(self, error: Exception) -> str: ...
-
-
-class ApplicationEventSink(Protocol):
-    def __call__(self, event: ApplicationEvent) -> None: ...

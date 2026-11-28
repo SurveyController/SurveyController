@@ -1,72 +1,23 @@
 from __future__ import annotations
 
-import software.ui.pages.workbench.runtime_panel.random_ip_card as random_ip_module
-import software.ui.pages.workbench.shared.random_ip_toggle_row as toggle_row_module
 from PySide6.QtCore import QDateTime
-from software.ui.pages.workbench.runtime_panel.cards import (
+
+import software.ui.pages.workbench.runtime_panel.random_ip_card as random_ip_module
+from qfluentwidgets import FluentIcon
+
+from software.ui.pages.workbench.runtime_panel.datetime_window_card import (
     AnswerDateTimeWindowSettingCard,
-    FluentIcon,
-    RandomUASettingCard,
-    ReliabilitySettingCard,
-    TimeRangeSettingCard,
 )
-from software.ui.pages.workbench.shared.random_ip_toggle_row import RandomIpToggleRow
+from software.ui.pages.workbench.runtime_panel.duration_cards import DurationTimePicker
 
 
 class TestRuntimePanelCardsQtBot:
-    def test_random_ua_card_enables_and_disables_content(self, qtbot) -> None:
-        card = RandomUASettingCard()
-        qtbot.addWidget(card)
-
-        card.setUAEnabled(False)
-        assert card._groupContainer.isEnabled() is False
-
-        card.setUAEnabled(True)
-        assert card._groupContainer.isEnabled() is True
-
-    def test_reliability_card_syncs_alpha_and_toggle_state(self, qtbot) -> None:
-        card = ReliabilitySettingCard()
-        qtbot.addWidget(card)
-
-        card.setChecked(True)
-        card.set_alpha(0.92)
-
-        assert card.isChecked() is True
-        assert card.get_alpha() == 0.92
-
-    def test_time_range_card_emits_value_changed_and_clamps(self, qtbot) -> None:
-        card = TimeRangeSettingCard(FluentIcon.HISTORY, "标题", "说明", max_seconds=10)
-        qtbot.addWidget(card)
-
-        values: list[int] = []
-        card.valueChanged.connect(values.append)
-
-        card.setValue(12)
-        assert card.getValue() == 10
-        assert values[-1] == 10
-
-    def test_time_range_card_preserves_range_and_normalizes_end(self, qtbot) -> None:
-        card = TimeRangeSettingCard(FluentIcon.HISTORY, "标题", "说明", max_seconds=30)
-        qtbot.addWidget(card)
-
-        ranges: list[tuple[int, int]] = []
-        card.rangeChanged.connect(ranges.append)
-
-        card.setRange((5, 20))
-        assert card.getRange() == (5, 20)
-        assert ranges[-1] == (5, 20)
-
-        card.setRange((25, 10))
-        assert card.getRange() == (25, 25)
-        assert ranges[-1] == (25, 25)
-
     def test_duration_picker_accepts_formatted_confirmed_values(self, qtbot) -> None:
-        card = TimeRangeSettingCard(FluentIcon.HISTORY, "标题", "说明", max_seconds=300)
-        qtbot.addWidget(card)
-
-        card.startPicker._onConfirmed(["2 分", "30 秒"])
-
-        assert card.getRange() == (150, 150)
+        picker = DurationTimePicker(max_seconds=300)
+        qtbot.addWidget(picker)
+        with qtbot.waitSignal(picker.timeChanged):
+            picker._onConfirmed(["2 分", "30 秒"])
+        assert picker.getDurationSeconds() == 150
 
     def test_answer_datetime_window_card_switches_provider_enabled_state(self, qtbot) -> None:
         card = AnswerDateTimeWindowSettingCard(FluentIcon.HISTORY, "标题", "说明", max_seconds=300)
@@ -99,17 +50,6 @@ class TestRuntimePanelCardsQtBot:
         card.setDateTimeWindow(("2026-02-10 10:00:00", "2026-02-11 08:00:00"))
 
         assert card.getDateTimeWindow() == ("2026-02-10 09:15:00", "2026-02-10 08:00:00")
-
-
-def test_random_ip_toggle_row_blocks_interaction_while_loading(qtbot) -> None:
-    row = RandomIpToggleRow(toggle_row_module.BodyLabel, use_switch_style=True)
-    qtbot.addWidget(row)
-
-    row.set_loading(True, "处理中")
-    assert row.toggle_button.isEnabled() is False
-
-    row.set_loading(False, "")
-    assert row.toggle_button.isEnabled() is True
 
 
 class _FakeThread:

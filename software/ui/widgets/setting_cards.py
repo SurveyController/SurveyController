@@ -9,7 +9,6 @@ from qfluentwidgets import (
     SwitchButton,
 )
 
-from software.ui.widgets.no_wheel import NoWheelSpinBox
 from software.ui.widgets.value_slider import ValueSlider
 
 
@@ -26,51 +25,6 @@ def set_widget_enabled_with_opacity(
         effect = QGraphicsOpacityEffect(widget)
         widget.setGraphicsEffect(effect)
     effect.setOpacity(1.0 if enabled else float(disabled_opacity))
-
-
-class SpinBoxSettingCard(SettingCard):
-    def __init__(
-        self,
-        icon,
-        title,
-        content,
-        min_val=1,
-        max_val=99999,
-        default=10,
-        parent=None,
-    ):
-        super().__init__(icon, title, content, parent)
-        self.spinBox = NoWheelSpinBox(self)
-        self.spinBox.setRange(min_val, max_val)
-        self.spinBox.setValue(default)
-        self.spinBox.setMinimumWidth(90)
-        self.spinBox.setFixedHeight(36)
-        self.hBoxLayout.addWidget(self.spinBox, 0, Qt.AlignmentFlag.AlignRight)
-        self.hBoxLayout.addSpacing(16)
-
-    def value(self):
-        return self.spinBox.value()
-
-    def setValue(self, value):
-        self.spinBox.setValue(value)
-
-    def setSpinBoxWidth(self, width: int) -> None:
-        if width and width > 0:
-            self.spinBox.setFixedWidth(int(width))
-
-    def suggestSpinBoxWidthForDigits(self, digits: int) -> int:
-        digits = max(1, int(digits))
-        metrics = self.spinBox.fontMetrics()
-        sample = "8" * digits
-        target_width = metrics.horizontalAdvance(sample)
-        try:
-            current_text = self.spinBox.text()
-        except Exception:
-            current_text = str(self.spinBox.value())
-        current_width = metrics.horizontalAdvance(current_text or "0")
-        base_width = self.spinBox.sizeHint().width()
-        extra = max(0, target_width - current_width)
-        return int(base_width + extra + 8)
 
 
 class SliderSettingCard(SettingCard):
@@ -118,15 +72,6 @@ class SwitchSettingCard(SettingCard):
 
     def blockSignals(self, b):
         return self.switchButton.blockSignals(b)
-
-
-class ComboSettingCard(SettingCard):
-    def __init__(self, icon, title, content, min_width: int = 180, parent=None):
-        super().__init__(icon, title, content, parent)
-        self.comboBox = ComboBox(self)
-        self.comboBox.setMinimumWidth(max(120, int(min_width or 180)))
-        self.hBoxLayout.addWidget(self.comboBox, 0, Qt.AlignmentFlag.AlignRight)
-        self.hBoxLayout.addSpacing(16)
 
 
 class ExpandComboSwitchSettingCard(ExpandGroupSettingCard):

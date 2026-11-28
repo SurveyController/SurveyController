@@ -1,32 +1,35 @@
 from __future__ import annotations
 
 import copy
-from collections import deque
 import logging
 import threading
+from collections import deque
 from dataclasses import replace
 from typing import Any, List, Optional, Tuple, cast
 
-from software.core.engine.constants import HTTP_MAX_THREADS
-from software.core.engine.execution_artifacts import (
-    PreparedExecutionArtifacts,
-    RuntimePreparationError,
-)
+from surveycore.core.psychometrics.psychometric import normalize_target_alpha
+from surveycore.core.questions.config import configure_probabilities, validate_question_config
+from surveycore.core.reverse_fill import ReverseFillSpec
+from surveycore.providers.contracts import SurveyQuestionMeta
+from surveycore.providers.errors import SurveyEnterpriseUnavailableError, SurveyStoppedError
+
 from software.core.config.answer_datetime_window import (
     answer_datetime_window_to_epoch_ms,
     normalize_answer_datetime_window,
     parse_answer_datetime_string,
 )
-from surveycore.core.psychometrics.psychometric import normalize_target_alpha
-from surveycore.core.questions.config import configure_probabilities, validate_question_config
-from surveycore.core.reverse_fill import ReverseFillSpec
+from software.core.config.codec import clone_questions_info
+from software.core.config.schema import RuntimeConfig
+from software.core.engine.constants import HTTP_MAX_THREADS
+from software.core.engine.execution_artifacts import (
+    PreparedExecutionArtifacts,
+    RuntimePreparationError,
+)
+from software.core.reverse_fill.intent import resolve_reverse_fill_intent
 from software.core.reverse_fill.validation import (
     build_enabled_reverse_fill_spec,
 )
-from software.core.reverse_fill.intent import resolve_reverse_fill_intent
 from software.core.task import ExecutionConfig
-from software.core.config.schema import RuntimeConfig
-from software.core.config.codec import clone_questions_info
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.proxy import set_proxy_occupy_minute_by_answer_duration
 from software.providers.common import (
@@ -36,8 +39,6 @@ from software.providers.common import (
     normalize_survey_provider,
     supports_answer_datetime_window,
 )
-from surveycore.providers.contracts import SurveyQuestionMeta
-from surveycore.providers.errors import SurveyEnterpriseUnavailableError, SurveyStoppedError
 from wjx.provider.parser import (
     ENTERPRISE_UNAVAILABLE_SURVEY_ERROR_MESSAGE,
     STOPPED_SURVEY_ERROR_MESSAGE,
@@ -244,7 +245,7 @@ def prepare_execution_artifacts(
     question_entries = list(getattr(config, "question_entries", []) or [])
     if not question_entries:
         raise RuntimePreparationError(
-            '未配置任何题目，无法开始执行（请先在"题目配置"页添加/配置题目）',
+            "未配置任何题目，请先解析问卷或载入配置",
             log_message="未配置任何题目，无法启动",
         )
 

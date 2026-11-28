@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import pytest
-
-from software.core.task import ExecutionConfig
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.errors import (
     SubmissionVerificationRequiredError,
     SurveyProviderUnavailableAtRuntimeError,
 )
-from software.providers.contracts import ProviderSubmissionRejectedError
-from wjx.provider import http_runtime as wjx_http
+from surveycore.wjx.provider.http_runtime import is_wjx_submission_verification_response
 
 from CI.unit_tests.providers.http_runtime_fakes import _FakeResponse
+from software.core.task import ExecutionConfig
+from software.providers.contracts import ProviderSubmissionRejectedError
+from wjx.provider import http_runtime as wjx_http
 
 
 def test_wjx_submit_rejected_message_includes_question_title_and_display_num() -> None:
@@ -32,10 +32,10 @@ def test_wjx_submit_rejected_message_includes_question_title_and_display_num() -
 def test_wjx_submit_rejected_detects_submission_verification() -> None:
     config = ExecutionConfig(url="https://www.wjx.cn/vm/demo.aspx", survey_provider="wjx")
 
-    assert wjx_http.is_wjx_submission_verification_response("7〒需要安全校验，请重新提交！")
-    assert wjx_http.is_wjx_submission_verification_response("22〒请输入验证码")
-    assert not wjx_http.is_wjx_submission_verification_response("请先完成智能验证")
-    assert not wjx_http.is_wjx_submission_verification_response("请先完成验证码校验后重新提交")
+    assert is_wjx_submission_verification_response("7〒需要安全校验，请重新提交！")
+    assert is_wjx_submission_verification_response("22〒请输入验证码")
+    assert not is_wjx_submission_verification_response("请先完成智能验证")
+    assert not is_wjx_submission_verification_response("请先完成验证码校验后重新提交")
 
     with pytest.raises(SubmissionVerificationRequiredError, match="启用随机 IP"):
         wjx_http._raise_submit_rejected(config, "7〒需要安全校验，请重新提交！")

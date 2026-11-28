@@ -7,15 +7,15 @@ from PySide6.QtGui import QColor
 from qfluentwidgets import themeColor
 
 from software.core.engine.constants import HTTP_MAX_THREADS
-from software.core.questions.text_values import has_ai_option_fill_text
-from software.providers.common import detect_survey_provider, supports_answer_datetime_window
+from software.core.questions.text_values import has_ai_fill_entries
+from software.network.proxy.policy.source import normalize_proxy_source
+from software.providers.common import detect_survey_provider
 from software.ui.helpers.proxy_access import (
     format_quota_value,
     has_authenticated_session,
     has_unknown_local_quota,
     is_quota_exhausted,
 )
-from software.ui.pages.workbench.runtime_panel.proxy_source import normalize_proxy_source
 from software.ui.widgets.setting_cards import set_widget_enabled_with_opacity
 
 
@@ -33,25 +33,17 @@ def detect_current_provider(dashboard: Any) -> str:
     return ""
 
 
-def has_ai_fill_entries(dashboard: Any) -> bool:
+def dashboard_has_ai_fill_entries(dashboard: Any) -> bool:
     state = getattr(dashboard, "workbench_state", None)
     if state is None or not hasattr(state, "get_entries"):
         return False
-    for entry in state.get_entries() or []:
-        if bool(getattr(entry, "ai_enabled", False)):
-            return True
-        if any(bool(flag) for flag in (getattr(entry, "multi_text_blank_ai_flags", None) or ())):
-            return True
-        if has_ai_option_fill_text(getattr(entry, "option_fill_texts", None)):
-            return True
-    return False
+    return has_ai_fill_entries(state.get_entries() or ())
 
 
 def refresh_conditional_sections(panel: Any) -> None:
     provider = detect_current_provider(panel.dashboard)
-    panel.answer_datetime_card.set_provider(provider)
-    panel.answer_datetime_card.setVisible(supports_answer_datetime_window(provider))
-    panel.ai_section_container.setVisible(has_ai_fill_entries(panel.dashboard))
+    panel.answer_datetime_card.setVisible(panel.answer_datetime_card.set_provider(provider))
+    panel.ai_section_container.setVisible(dashboard_has_ai_fill_entries(panel.dashboard))
 
 
 def set_duration_range(start_picker: Any, end_picker: Any, value: Any) -> None:

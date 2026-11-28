@@ -11,13 +11,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Deque, List, Optional
 
-from software.app.config import LOG_BUFFER_CAPACITY, LOG_FORMAT
 from software.app.config import (
     AUTO_SAVE_LOG_RETENTION_COUNT_SETTING_KEY,
     AUTO_SAVE_LOG_RETENTION_OPTIONS,
     AUTO_SAVE_LOGS_SETTING_KEY,
     DEFAULT_AUTO_SAVE_LOG_RETENTION_COUNT,
     DEFAULT_AUTO_SAVE_LOGS,
+    LOG_BUFFER_CAPACITY,
+    LOG_FORMAT,
     app_settings,
     get_bool_from_qsettings,
     get_int_from_qsettings,
@@ -776,18 +777,6 @@ def log_popup_error(title: str, message: str, **kwargs: Any):
 
     _ = kwargs
     return _dispatch_popup("error", title, message, default=False)
-
-
-def log_popup_warning(title: str, message: str, **kwargs: Any):
-
-    _ = kwargs
-    return _dispatch_popup("warning", title, message, default=True)
-
-
-def log_popup_confirm(title: str, message: str, **kwargs: Any) -> bool:
-
-    _ = kwargs
-    return bool(_dispatch_popup("confirm", title, message, default=False))
 
 
 def shutdown_logging():

@@ -10,12 +10,12 @@ from surveycore.core.reverse_fill.schema import (
     REVERSE_FILL_FORMAT_WJX_SEQUENCE,
     REVERSE_FILL_FORMAT_WJX_TEXT,
     REVERSE_FILL_STATUS_FALLBACK,
-    REVERSE_FILL_STATUS_REVERSE,
     ReverseFillIssue,
     ReverseFillQuestionPlan,
     ReverseFillSpec,
     reverse_fill_format_label,
 )
+
 from software.core.reverse_fill.intent import resolve_reverse_fill_intent
 
 
@@ -254,52 +254,6 @@ def build_spec_summary(
         status_title=status_title,
         status_detail=status_detail,
     )
-
-
-def build_plan_rows(spec: ReverseFillSpec) -> list[list[str]]:
-    issues_by_question: dict[int, list[ReverseFillIssue]] = {}
-    for issue in list(spec.issues or []):
-        key = int(issue.question_num or 0)
-        issues_by_question.setdefault(key, []).append(issue)
-
-    rows: list[list[str]] = []
-    for plan in list(spec.question_plans or []):
-        question_num = int(plan.question_num or 0)
-        issues = issues_by_question.get(question_num, [])
-        detail_parts = [text for text in [str(plan.detail or "").strip()] if text]
-        suggestion_parts: list[str] = []
-        for issue in issues:
-            reason = str(issue.reason or "").strip()
-            if reason and reason not in detail_parts:
-                detail_parts.append(reason)
-            suggestion = str(issue.suggestion or "").strip()
-            if suggestion and suggestion not in suggestion_parts:
-                suggestion_parts.append(suggestion)
-        if not issues and str(plan.status or "") == REVERSE_FILL_STATUS_REVERSE:
-            suggestion_parts.append("无需处理")
-        rows.append(
-            [
-                str(question_num),
-                question_type_label(plan.question_type),
-                status_label_for_plan(plan),
-                " / ".join(list(plan.column_headers or [])),
-                "\n".join(detail_parts) or "无",
-                "\n".join(suggestion_parts) or "无",
-            ]
-        )
-
-    for issue in list(issues_by_question.get(0, [])):
-        rows.append(
-            [
-                "全局",
-                str(issue.category or "全局"),
-                "不支持",
-                "无",
-                str(issue.reason or ""),
-                str(issue.suggestion or ""),
-            ]
-        )
-    return rows
 
 
 def iter_supported_drop_paths(urls: Iterable[_LocalFileUrl]) -> list[str]:

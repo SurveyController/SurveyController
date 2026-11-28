@@ -5,6 +5,12 @@ import json
 from dataclasses import replace
 from typing import Any, Dict, Iterable, List, Sequence, Tuple, cast
 
+from surveycore.core.persona.context import record_answer
+from surveycore.core.questions.distribution import record_pending_distribution_choice
+from surveycore.providers.answering import AnswerAction
+from surveycore.providers.answering.recording import record_answer_action
+from surveycore.providers.contracts import SurveyQuestionMeta
+
 from software.core.ai.batch_models import (
     AIBatchItem,
     AIBatchResult,
@@ -13,8 +19,8 @@ from software.core.ai.batch_models import (
     ResolvedAIAnswer,
 )
 from software.core.ai.runtime import (
-    AIRuntimeError,
     AIErrorKind,
+    AIRuntimeError,
     build_ai_option_fill_prompt,
     build_ai_question_prompt,
     is_pending_ai_answer,
@@ -26,10 +32,24 @@ from software.integrations.ai.settings import (
     QUESTION_TYPE_FILL,
     QUESTION_TYPE_MULTI,
 )
-from surveycore.providers.answering import AnswerAction
-from surveycore.providers.contracts import SurveyQuestionMeta
 
 _PROVIDER_BATCH_MAX_CONCURRENCY = 4
+
+
+def record_ai_aware_answer_action(
+    ctx: ExecutionState, action: AnswerAction, thread_name: str
+) -> None:
+    values = list(action.text_values or ()) + [value for _, value in action.option_fill_texts]
+    if any(is_pending_ai_answer(value) for value in values):
+        action = replace(action, pending_distribution_choices=())
+    record_answer_action(
+        ctx,
+        action,
+        record_answer_fn=record_answer,
+        record_pending_distribution_choice_fn=record_pending_distribution_choice,
+        default_fill_text="",
+        thread_name=thread_name,
+    )
 
 
 async def _generate_batch_answer(
@@ -65,14 +85,6 @@ async def _generate_batch_answer(
                 ) from exc
             await asyncio.sleep(0.4)
     raise AIRuntimeError("AI 调用失败：未知错误") from last_error
-
-
-def _item_id_for_question(question_num: int) -> str:
-    return f"q{int(question_num or 0)}"
-
-
-def _item_id_for_option_fill(question_num: int, option_index: int) -> str:
-    return f"q{int(question_num or 0)}_opt{int(option_index or 0)}"
 
 
 def _question_type_for_blank_count(blank_count: int) -> str:

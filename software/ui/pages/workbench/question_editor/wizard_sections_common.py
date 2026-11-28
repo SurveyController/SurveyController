@@ -1,12 +1,9 @@
 from html import escape
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QRegularExpression, Qt
-from PySide6.QtGui import QRegularExpressionValidator
-from PySide6.QtWidgets import QSizePolicy, QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, LineEdit, isDarkTheme
-from software.ui.helpers.theme_style import apply_disabled_aware_text_color
-
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from qfluentwidgets import BodyLabel, LineEdit
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.utils import (
     OPTION_FILL_AI_TOKEN,
@@ -14,6 +11,7 @@ from surveycore.core.questions.utils import (
     try_parse_random_int_range,
 )
 from surveycore.providers.contracts import SurveyQuestionMeta
+
 from software.ui.widgets.no_wheel import NoWheelSlider
 
 from .question_media_preview import MediaFetcher, QuestionMediaThumbnail
@@ -34,16 +32,6 @@ _TEXT_RANDOM_NAME_TOKEN = "__RANDOM_NAME__"
 _TEXT_RANDOM_MOBILE_TOKEN = "__RANDOM_MOBILE__"
 
 _TEXT_RANDOM_ID_CARD_TOKEN = "__RANDOM_ID_CARD__"
-
-
-def _apply_ai_label_state_style(label: BodyLabel) -> None:
-
-    active_color = "#f5f5f5" if isDarkTheme() else "#202020"
-    apply_disabled_aware_text_color(
-        label,
-        active_light=active_color,
-        active_dark=active_color,
-    )
 
 
 class WizardSectionsCommonMixin:
@@ -178,19 +166,6 @@ class WizardSectionsCommonMixin:
         return container
 
     @staticmethod
-    def _create_integer_range_edit(
-        parent: QWidget, initial_value: Optional[int], placeholder: str
-    ) -> LineEdit:
-        edit = LineEdit(parent)
-        edit.setFixedWidth(88)
-        edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        edit.setPlaceholderText(placeholder)
-        edit.setValidator(QRegularExpressionValidator(QRegularExpression(r"-?\d*"), edit))
-        if initial_value is not None:
-            edit.setText(str(int(initial_value)))
-        return edit
-
-    @staticmethod
     def _resolve_text_random_int_range(
         entry: QuestionEntry,
     ) -> Tuple[Optional[int], Optional[int]]:
@@ -280,18 +255,6 @@ class WizardSectionsCommonMixin:
         if ai_label is not None:
             ai_label.setEnabled(True)
             ai_label.setToolTip("运行时命中该选项后会调用 AI 生成补充内容")
-
-    def _on_option_fill_mode_toggled(self, state: Dict[str, Any], checked: bool) -> None:
-        if not checked:
-            return
-        self._sync_option_fill_state(state)
-
-    def _on_option_fill_ai_toggled(self, state: Dict[str, Any], checked: bool) -> None:
-        if checked:
-            list_radio = state.get("radios", {}).get("list")
-            if list_radio is not None:
-                list_radio.setChecked(True)
-        self._sync_option_fill_state(state)
 
     def _set_text_answer_enabled(self, idx: int, enabled: bool) -> None:
         container = self.text_container_map.get(idx)
@@ -389,20 +352,3 @@ class WizardSectionsCommonMixin:
         _set_random_controls_enabled(True)
         _set_integer_range_enabled(False)
         self._set_text_answer_enabled(idx, True)
-
-    def _on_text_random_mode_toggled(self, idx: int, mode: str, checked: bool) -> None:
-        if checked:
-            self.text_random_mode_map[idx] = mode
-        self._sync_text_section_state(idx)
-
-    def _on_entry_ai_toggled(self, idx: int, checked: bool) -> None:
-        random_mode = self.text_random_mode_map.get(idx, _TEXT_RANDOM_NONE)
-        if checked and random_mode != _TEXT_RANDOM_NONE:
-            list_radio = self.text_random_list_radio_map.get(idx)
-            self.text_random_mode_map[idx] = _TEXT_RANDOM_NONE
-            if list_radio is not None:
-                list_radio.setChecked(True)
-        self._sync_text_section_state(idx)
-
-    def _on_multi_text_blank_ai_toggled(self, checkbox: Any, checked: bool, sync_func: Any) -> None:
-        sync_func()

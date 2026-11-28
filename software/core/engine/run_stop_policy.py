@@ -1,17 +1,19 @@
 from __future__ import annotations
 
-import math
 import logging
+import math
 import time
 from typing import Optional
+
+from surveycore.core.engine.stop_signal import StopSignalLike
 
 from software.core.engine.failure_reason import FailureReason
 from software.core.engine.runtime_control_port import (
     RuntimeControlPort,
-    on_random_ip_submission as trigger_random_ip_submission,
-    wait_if_paused as runtime_wait_if_paused,
 )
-from surveycore.core.engine.stop_signal import StopSignalLike
+from software.core.engine.runtime_control_port import (
+    on_random_ip_submission as trigger_random_ip_submission,
+)
 from software.core.task import ExecutionConfig, ExecutionState
 
 
@@ -25,12 +27,6 @@ class RunStopPolicy:
         self.config = config
         self.state = state
         self.runtime_bridge = runtime_bridge
-
-    def wait_if_paused(self, stop_signal: Optional[StopSignalLike]) -> None:
-        try:
-            runtime_wait_if_paused(self.runtime_bridge, stop_signal)
-        except Exception:
-            logging.info("暂停等待失败", exc_info=True)
 
     def failure_threshold(self) -> int:
         base_threshold = max(1, int(self.config.fail_threshold or 1))

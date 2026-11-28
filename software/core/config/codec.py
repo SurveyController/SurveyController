@@ -5,34 +5,35 @@ import logging
 from dataclasses import asdict, fields
 from typing import Any, Dict, List, Optional, Tuple
 
+from surveycore.core.psychometrics.psychometric import normalize_target_alpha
+from surveycore.core.questions.consistency import normalize_rule_dict, sanitize_answer_rules
+from surveycore.core.questions.utils import serialize_random_int_range, validate_option_fill_texts
 from surveycore.core.reverse_fill import (
     REVERSE_FILL_FORMAT_AUTO,
     REVERSE_FILL_FORMAT_WJX_SCORE,
     REVERSE_FILL_FORMAT_WJX_SEQUENCE,
     REVERSE_FILL_FORMAT_WJX_TEXT,
 )
-from software.core.config.answer_datetime_window import normalize_answer_datetime_window
-from software.core.config.schema import CONFIG_SCHEMA_VERSION, RuntimeConfig
-from surveycore.core.psychometrics.psychometric import normalize_target_alpha
-from surveycore.core.questions.consistency import normalize_rule_dict, sanitize_answer_rules
-from surveycore.core.questions.utils import serialize_random_int_range, validate_option_fill_texts
-from software.providers.common import (
-    SURVEY_PROVIDER_WJX,
-    detect_survey_provider,
-    ensure_questions_provider_fields,
-    normalize_survey_provider,
-)
+from surveycore.core.user_agent import UserAgentProfile
 from surveycore.providers.contracts import (
     SurveyQuestionMeta,
     clone_survey_question_metas,
     ensure_survey_question_metas,
     serialize_survey_question_metas,
 )
-from software.logging.log_utils import log_suppressed_exception
+
+from software.core.config.answer_datetime_window import normalize_answer_datetime_window
+from software.core.config.schema import CONFIG_SCHEMA_VERSION, RuntimeConfig
 from software.core.config.user_agents import (
     select_user_agent_from_ratios,
 )
-from surveycore.core.user_agent import UserAgentProfile
+from software.logging.log_utils import log_suppressed_exception
+from software.providers.common import (
+    SURVEY_PROVIDER_WJX,
+    detect_survey_provider,
+    ensure_questions_provider_fields,
+    normalize_survey_provider,
+)
 
 _TEXT_RANDOM_MODES = {"none", "name", "mobile", "id_card", "integer"}
 _REVERSE_FILL_FORMATS = {
@@ -58,7 +59,6 @@ __all__ = [
     "deserialize_runtime_config",
 ]
 
-_CONFIG_CORRUPTED_MESSAGE = "该配置文件损坏，请输入问卷链接/二维码重新配置"
 
 _QUESTION_ENTRY_FIELDS = {
     "question_type",
@@ -475,13 +475,9 @@ def build_runtime_config_snapshot(
     )
     snapshot.question_entries = clone_question_entries(entry_source)
     snapshot.questions_info = clone_questions_info(info_source, default_provider=default_provider)
-    for source_item, snapshot_item in zip(info_source or [], snapshot.questions_info, strict=False):
-        stable_id = str(getattr(source_item, "question_id", "") or "").strip()
-        if stable_id:
-            setattr(snapshot_item, "question_id", stable_id)
-    snapshot.answer_rules = copy.deepcopy(list(getattr(snapshot, "answer_rules", []) or []))
-    snapshot.dimension_groups = copy.deepcopy(list(getattr(snapshot, "dimension_groups", []) or []))
-    snapshot.random_ua_ratios = copy.deepcopy(dict(getattr(snapshot, "random_ua_ratios", {}) or {}))
+    snapshot.answer_rules = list(snapshot.answer_rules or [])
+    snapshot.dimension_groups = list(snapshot.dimension_groups or [])
+    snapshot.random_ua_ratios = dict(snapshot.random_ua_ratios or {})
     return snapshot
 
 
@@ -490,12 +486,6 @@ def normalize_runtime_config_payload(raw: Dict[str, Any]) -> RuntimeConfig:
     def _as_int(value: Any, default: int = 0) -> int:
         try:
             return int(value)
-        except Exception:
-            return default
-
-    def _as_float(value: Any, default: float = 0.0) -> float:
-        try:
-            return float(value)
         except Exception:
             return default
 

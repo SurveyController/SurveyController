@@ -1,17 +1,14 @@
 from typing import Any, Dict, List, Tuple
 
-from PySide6.QtGui import QFont
-from software.ui.helpers.theme_style import apply_font
-
 from PySide6.QtCore import (
     QByteArray,
     QEasingCurve,
     QPropertyAnimation,
-    QTimer,
     Qt,
+    QTimer,
 )
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QSizePolicy, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
@@ -19,18 +16,20 @@ from qfluentwidgets import (
     LineEdit,
     SegmentedWidget,
 )
-
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
+
+from software.ui.helpers.theme_style import apply_font
 from software.ui.widgets.no_wheel import NoWheelSlider
 
+from .constants import ANSWER_WEIGHT_MAX, ANSWER_WEIGHT_MIN
 from .psycho_config import (
     BIAS_PRESET_CHOICES,
     PSYCHO_SUPPORTED_TYPES,
     build_bias_weights,
 )
+from .utils import _apply_label_color, _bind_slider_input, _shorten_text
 from .wizard_sections_common import (
-    WizardSectionsCommonMixin,
     _TEXT_RANDOM_ID_CARD,
     _TEXT_RANDOM_ID_CARD_TOKEN,
     _TEXT_RANDOM_INTEGER,
@@ -39,13 +38,11 @@ from .wizard_sections_common import (
     _TEXT_RANDOM_NAME,
     _TEXT_RANDOM_NAME_TOKEN,
     _TEXT_RANDOM_NONE,
-    _apply_ai_label_state_style,
+    WizardSectionsCommonMixin,
 )
 from .wizard_sections_location import WizardSectionsLocationMixin
 from .wizard_sections_slider import WizardSectionsSliderMixin
 from .wizard_sections_text import WizardSectionsTextMixin
-from .utils import _apply_label_color, _bind_slider_input, _shorten_text
-from .constants import ANSWER_WEIGHT_MAX, ANSWER_WEIGHT_MIN
 
 
 class WizardSectionsMixin(
@@ -103,7 +100,6 @@ class WizardSectionsMixin(
         option_texts: List[str],
         row_texts: List[str],
     ) -> None:
-        self._has_content = True
         info_rows = self._get_entry_info(idx).get("rows", 0)
         try:
             info_rows = int(info_rows or 0)
@@ -315,7 +311,6 @@ class WizardSectionsMixin(
         card_layout: QVBoxLayout,
         option_texts: List[str],
     ) -> None:
-        self._has_content = True
         status_row = QHBoxLayout()
         status_row.setContentsMargins(0, 2, 0, 2)
         status_row.setSpacing(8)
@@ -368,5 +363,4 @@ __all__ = [
     "_TEXT_RANDOM_NAME",
     "_TEXT_RANDOM_NAME_TOKEN",
     "_TEXT_RANDOM_NONE",
-    "_apply_ai_label_state_style",
 ]

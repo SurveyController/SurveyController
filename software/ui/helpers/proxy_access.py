@@ -1,5 +1,4 @@
 from software.network.proxy.api import (
-    format_status_payload,
     test_custom_proxy_api,
 )
 from software.network.proxy.areas import (
@@ -19,9 +18,9 @@ from software.network.proxy.policy.source import (
 )
 from software.network.proxy.session import (
     RandomIPAuthError,
+    ensure_authenticated_session_async,
     format_quota_value,
     format_random_ip_error,
-    ensure_authenticated_session_async,
     get_session_snapshot,
     has_authenticated_session,
     has_unknown_local_quota,
@@ -38,7 +37,6 @@ __all__ = [
     "format_quota_value",
     "format_random_ip_error",
     "ensure_authenticated_session_async",
-    "format_status_payload",
     "get_proxy_minute_by_answer_seconds",
     "get_proxy_settings",
     "get_quota_cost_by_minute",

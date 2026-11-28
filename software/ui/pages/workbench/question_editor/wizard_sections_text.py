@@ -1,8 +1,6 @@
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-from software.ui.helpers.theme_style import apply_font
-
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
@@ -11,11 +9,12 @@ from qfluentwidgets import (
     LineEdit,
     PushButton,
 )
-
-from software.app.config import DEFAULT_FILL_TEXT
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.utils import try_parse_random_int_range
 from surveycore.providers.contracts import SurveyQuestionMeta
+
+from software.app.config import DEFAULT_FILL_TEXT
+from software.ui.helpers.theme_style import apply_font
 
 from .fill_mode_selector import (
     FILL_MODE_AI,
@@ -41,7 +40,6 @@ _MODE_PLACEHOLDERS = {
 
 class WizardSectionsTextMixin:
     if TYPE_CHECKING:
-        _has_content: bool
         text_container_map: Dict[int, QWidget]
         text_add_btn_map: Dict[int, PushButton]
         text_random_mode_map: Dict[int, str]
@@ -68,7 +66,6 @@ class WizardSectionsTextMixin:
         card: CardWidget,
         card_layout: QVBoxLayout,
     ) -> None:
-        self._has_content = True
 
         info_entry = self._get_entry_info(idx)
         text_input_count = info_entry.get("text_inputs", 0)

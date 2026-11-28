@@ -37,8 +37,6 @@ if TYPE_CHECKING:
         def _is_proxy_in_cooldown_locked(
             self, proxy_address: str, *, now_ts: Optional[float] = None
         ) -> bool: ...
-        def active_proxy_addresses_locked(self, *, exclude_thread_name: str = "") -> set[str]: ...
-        def successful_proxy_addresses_locked(self) -> set[str]: ...
         def notify_runtime_change(self) -> None: ...
         def _runtime_change_sequence(self) -> int: ...
         def _ensure_runtime_async_event(self) -> asyncio.Event: ...
@@ -74,12 +72,6 @@ class ProxyRuntimeMixin:
         for address in expired:
             self.proxy_cooldown_until_by_address.pop(address, None)
 
-    def purge_expired_proxy_cooldowns(
-        self: "_ProxyRuntimeHost", *, now_ts: Optional[float] = None
-    ) -> None:
-        with self.lock:
-            self._purge_expired_proxy_cooldowns_locked(now_ts=now_ts)
-
     def _is_proxy_in_cooldown_locked(
         self: "_ProxyRuntimeHost",
         proxy_address: str,
@@ -92,18 +84,6 @@ class ProxyRuntimeMixin:
         self._purge_expired_proxy_cooldowns_locked(now_ts=now_ts)
         current = float(now_ts if now_ts is not None else time.time())
         return float(self.proxy_cooldown_until_by_address.get(normalized, 0.0) or 0.0) > current
-
-    def is_proxy_in_cooldown(
-        self: "_ProxyRuntimeHost",
-        proxy_address: str,
-        *,
-        now_ts: Optional[float] = None,
-    ) -> bool:
-        normalized = str(proxy_address or "").strip()
-        if not normalized:
-            return False
-        with self.lock:
-            return self._is_proxy_in_cooldown_locked(normalized, now_ts=now_ts)
 
     def mark_proxy_in_cooldown(
         self: "_ProxyRuntimeHost",
@@ -125,16 +105,9 @@ class ProxyRuntimeMixin:
             self.proxy_cooldown_until_by_address[normalized] = max(previous_until, cooldown_until)
         self.notify_runtime_change()
 
-    def active_proxy_addresses_locked(
-        self: "_ProxyRuntimeHost",
-        *,
-        exclude_thread_name: str = "",
-    ) -> set[str]:
-        excluded = str(exclude_thread_name or "").strip()
+    def active_proxy_addresses_locked(self: "_ProxyRuntimeHost") -> set[str]:
         active = set()
-        for thread_name, lease in self.proxy_in_use_by_thread.items():
-            if excluded and str(thread_name or "").strip() == excluded:
-                continue
+        for lease in self.proxy_in_use_by_thread.values():
             address = str(getattr(lease, "address", "") or "").strip()
             if address:
                 active.add(address)
@@ -147,42 +120,6 @@ class ProxyRuntimeMixin:
             if str(address or "").strip()
         }
 
-    def snapshot_active_proxy_addresses(
-        self: "_ProxyRuntimeHost",
-        *,
-        exclude_thread_name: str = "",
-    ) -> set[str]:
-        with self.lock:
-            return self.active_proxy_addresses_locked(exclude_thread_name=exclude_thread_name)
-
-    def snapshot_successful_proxy_addresses(self: "_ProxyRuntimeHost") -> set[str]:
-        with self.lock:
-            return self.successful_proxy_addresses_locked()
-
-    def snapshot_blocked_proxy_addresses(
-        self: "_ProxyRuntimeHost",
-        *,
-        exclude_thread_name: str = "",
-    ) -> set[str]:
-        with self.lock:
-            blocked = self.active_proxy_addresses_locked(exclude_thread_name=exclude_thread_name)
-            blocked.update(self.successful_proxy_addresses_locked())
-            return blocked
-
-    def is_proxy_address_in_use(
-        self: "_ProxyRuntimeHost",
-        proxy_address: str,
-        *,
-        exclude_thread_name: str = "",
-    ) -> bool:
-        normalized = str(proxy_address or "").strip()
-        if not normalized:
-            return False
-        with self.lock:
-            return normalized in self.active_proxy_addresses_locked(
-                exclude_thread_name=exclude_thread_name
-            )
-
     def mark_successful_proxy_address(self: "_ProxyRuntimeHost", proxy_address: str) -> bool:
         normalized = str(proxy_address or "").strip()
         if not normalized:
@@ -194,13 +131,6 @@ class ProxyRuntimeMixin:
         if changed:
             self.notify_runtime_change()
         return changed
-
-    def is_successful_proxy_address(self: "_ProxyRuntimeHost", proxy_address: str) -> bool:
-        normalized = str(proxy_address or "").strip()
-        if not normalized:
-            return False
-        with self.lock:
-            return normalized in self.successful_proxy_addresses_locked()
 
     def notify_runtime_change(self: "_ProxyRuntimeHost") -> None:
         with self._runtime_condition:

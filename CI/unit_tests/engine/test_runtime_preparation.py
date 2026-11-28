@@ -1,11 +1,15 @@
 from __future__ import annotations
-from collections import deque
+
 import threading
-import pytest
+from collections import deque
 from unittest.mock import patch
+
+import pytest
 from surveycore.core.questions.config import QuestionEntry
-from software.core.config.schema import RuntimeConfig
 from surveycore.core.reverse_fill.schema import ReverseFillSpec
+from surveycore.wjx.provider.http_runtime import _submitdata_answer
+
+from software.core.config.schema import RuntimeConfig
 from software.core.engine.runtime_preparation import (
     PreparedExecutionArtifacts,
     RuntimePreparationError,
@@ -13,7 +17,6 @@ from software.core.engine.runtime_preparation import (
 )
 from software.core.task import ExecutionState
 from wjx.provider import answering_builders as wjx_builders
-from wjx.provider import http_runtime as wjx_http
 
 
 class _FakeHttpResponse:
@@ -128,7 +131,7 @@ class RuntimePreparationTests:
         assert action is not None
         assert action.kind == "text"
         assert action.text_values == ("甲‐乙",)
-        assert wjx_http._submitdata_answer(action) == "甲‐乙"
+        assert _submitdata_answer(action) == "甲‐乙"
 
     def test_prepare_execution_artifacts_rejects_zero_multilevel_weights(self) -> None:
         config = RuntimeConfig()

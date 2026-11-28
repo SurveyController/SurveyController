@@ -21,7 +21,6 @@ class RunFeedbackState:
     completion_notified: bool = False
     show_end_toast_after_run: bool = False
     last_progress: int = 0
-    last_pause_reason: str = ""
 
 
 def init_run_feedback_state(owner: Any) -> None:
@@ -30,7 +29,6 @@ def init_run_feedback_state(owner: Any) -> None:
     owner._completion_notified = False
     owner._show_end_toast_after_run = False
     owner._last_progress = 0
-    owner._last_pause_reason = ""
 
 
 def _state(owner: Any) -> RunFeedbackState:
@@ -130,12 +128,3 @@ def get_last_progress(owner: Any) -> int:
 def set_last_progress(owner: Any, value: int) -> None:
     _state(owner).last_progress = int(value or 0)
     owner._last_progress = int(value or 0)
-
-
-def get_last_pause_reason(owner: Any) -> str:
-    return str(_state(owner).last_pause_reason or "")
-
-
-def set_last_pause_reason(owner: Any, value: str) -> None:
-    _state(owner).last_pause_reason = str(value or "")
-    owner._last_pause_reason = str(value or "")

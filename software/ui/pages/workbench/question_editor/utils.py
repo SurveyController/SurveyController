@@ -2,18 +2,17 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QIntValidator
-from PySide6.QtWidgets import QLabel, QSizePolicy
+from PySide6.QtWidgets import QLabel
 from qfluentwidgets import LineEdit
-
 from surveycore.core.questions.config import QuestionEntry
+from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_meta
+
+from software.application.run_plan import question_id
 from software.providers.common import (
     SURVEY_PROVIDER_WJX,
     normalize_survey_provider,
 )
-from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_meta
-from software.application.run_plan import question_id
 from software.ui.helpers.theme_style import apply_text_color
 from software.ui.widgets.no_wheel import NoWheelSlider
 
@@ -29,14 +28,6 @@ def _shorten_text(text: str, limit: int = 80) -> str:
 
 def _apply_label_color(label: QLabel, light: str, dark: str) -> None:
     apply_text_color(label, light, dark)
-
-
-def _configure_wrapped_text_label(label: QLabel, width: int) -> None:
-
-    label.setWordWrap(True)
-    label.setFixedWidth(width)
-    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-    label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
 
 
 def _bind_slider_input(slider: NoWheelSlider, edit: LineEdit) -> None:
@@ -87,29 +78,6 @@ def _normalize_question_num(raw: Any) -> Optional[int]:
         return int(raw)
     except Exception:
         return None
-
-
-def resolve_display_question_num(info: Any, fallback: Any = None) -> Optional[int]:
-    display_num = None
-    try:
-        display_num = (
-            info.get("display_num") if hasattr(info, "get") else getattr(info, "display_num", None)
-        )
-    except Exception:
-        display_num = None
-    normalized = _normalize_question_num(display_num)
-    if normalized is not None:
-        return normalized
-
-    raw_num = None
-    try:
-        raw_num = info.get("num") if hasattr(info, "get") else getattr(info, "num", None)
-    except Exception:
-        raw_num = None
-    normalized = _normalize_question_num(raw_num)
-    if normalized is not None:
-        return normalized
-    return _normalize_question_num(fallback)
 
 
 def resolve_config_question_num(info: Any, fallback: Any = None) -> Optional[int]:
@@ -220,7 +188,7 @@ def _align_legacy_entry_info(
         info_index = len(selectable_info)
         selectable_info.append(item)
 
-        stable_id_map.setdefault(question_id(item, index=info_index), []).append(info_index)
+        stable_id_map.setdefault(question_id(item), []).append(info_index)
 
         provider_key = _normalize_provider_key(item.provider, item.provider_question_id)
         if provider_key:
@@ -263,7 +231,7 @@ def _align_legacy_entry_info(
             matched_info = _take_first(provider_map.get(provider_key))
 
         if matched_info is None:
-            matched_info = _take_first(stable_id_map.get(question_id(entry, index=idx)))
+            matched_info = _take_first(stable_id_map.get(question_id(entry)))
 
         if matched_info is None:
             question_num = _normalize_question_num(entry.question_num)

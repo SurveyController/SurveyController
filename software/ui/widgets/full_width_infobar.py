@@ -44,10 +44,6 @@ class FullWidthInfoBar(InfoBar):
         self.contentLabel.setVisible(bool(self.content))
         self.updateGeometry()
 
-    def setTitle(self, title):
-        self.title = str(title or "")
-        self._adjustText()
-
     def setContent(self, content):
         self.content = str(content or "")
         self._adjustText()

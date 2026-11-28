@@ -40,12 +40,9 @@ class RunLifecycleCoordinator:
         stop_signal = service.stop_event
         service._init_gate_stop_event = stop_signal
         service.runtime_port = RunRuntimePort(
-            stop_signal=stop_signal,
-            notify_random_ip_loading=service.notify_random_ip_loading,
             handle_random_ip_submission=service.handle_random_ip_submission,
             lifecycle=service._state_store.lifecycle,
         )
-        service.runtime_port.set_random_ip_enabled(bool(config.random_ip_enabled))
         service._execution_state = None
         service._paused_state = False
         service._stopping = False
@@ -149,7 +146,6 @@ class RunLifecycleCoordinator:
             logging.debug("停止时恢复 async-first 内核暂停状态失败", exc_info=True)
         service._stopping = True
         service._paused_state = False
-        service._stopped_by_stop_run = True
         service._state_store.apply_runtime_patch(
             {"phase": "stopping", "running": True, "paused": False, "stopping": True},
             emit=not service._closing,

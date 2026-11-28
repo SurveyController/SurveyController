@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import pytest
-
-from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
+
+from software.core.task import ExecutionConfig, ExecutionState
 from wjx.provider import http_runtime as wjx_http
 
 
@@ -60,7 +60,8 @@ async def test_wjx_http_runtime_builds_only_visible_questions_after_logic(monkey
 
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
 
-    actions = await wjx_http._build_actions(config, state, psycho_plan=None, stop_signal=None)
+    plan = await wjx_http._build_action_plan(config, state, psycho_plan=None, stop_signal=None)
+    actions = plan.actions
 
     assert built_questions == [1, 3]
     assert [action.question_num for action in actions] == [1, 3]
@@ -116,7 +117,8 @@ async def test_wjx_http_runtime_skips_jump_hidden_questions(monkeypatch) -> None
 
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
 
-    actions = await wjx_http._build_actions(config, state, psycho_plan=None, stop_signal=None)
+    plan = await wjx_http._build_action_plan(config, state, psycho_plan=None, stop_signal=None)
+    actions = plan.actions
 
     assert built_questions == [1, 3]
     assert [action.question_num for action in actions] == [1, 3]
@@ -152,7 +154,8 @@ async def test_wjx_http_runtime_stops_building_answers_after_termination_rule(mo
 
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
 
-    actions = await wjx_http._build_actions(config, state, psycho_plan=None, stop_signal=None)
+    plan = await wjx_http._build_action_plan(config, state, psycho_plan=None, stop_signal=None)
+    actions = plan.actions
 
     assert [action.question_num for action in actions] == [1]
 
@@ -183,7 +186,7 @@ async def test_wjx_http_runtime_blocks_unparsed_jump_logic(monkeypatch) -> None:
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
 
     with pytest.raises(RuntimeError, match="第1题逻辑规则未完整解析"):
-        await wjx_http._build_actions(config, state, psycho_plan=None, stop_signal=None)
+        await wjx_http._build_action_plan(config, state, psycho_plan=None, stop_signal=None)
 
 
 @pytest.mark.asyncio
@@ -212,7 +215,7 @@ async def test_wjx_http_runtime_blocks_unparsed_display_logic(monkeypatch) -> No
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
 
     with pytest.raises(RuntimeError, match="第2题逻辑规则未完整解析"):
-        await wjx_http._build_actions(config, state, psycho_plan=None, stop_signal=None)
+        await wjx_http._build_action_plan(config, state, psycho_plan=None, stop_signal=None)
 
 
 @pytest.mark.asyncio
@@ -263,7 +266,8 @@ async def test_wjx_http_runtime_requires_all_distinct_display_sources(monkeypatc
 
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
 
-    actions = await wjx_http._build_actions(config, state, psycho_plan=None, stop_signal=None)
+    plan = await wjx_http._build_action_plan(config, state, psycho_plan=None, stop_signal=None)
+    actions = plan.actions
 
     assert built_questions == [1, 2]
     assert [action.question_num for action in actions] == [1, 2]

@@ -143,9 +143,6 @@ class DashboardExecutionPanel(QWidget):
 
         self._session_grid = ExecutionSessionGrid(sessions_section)
         self.sessions_container = self._session_grid.container
-        self.sessions_layout = self._session_grid.layout
-        self._session_rows = self._session_grid.rows
-        self._session_order = self._session_grid.order
         sessions_section_layout.addWidget(self.sessions_container)
 
         container_layout.addWidget(sessions_section)
@@ -326,11 +323,9 @@ class DashboardExecutionPanel(QWidget):
 
     def update_thread_progress(self, payload: dict[str, Any]) -> None:
         self._session_grid.update(payload, default_paused=self._paused)
-        self._session_order = self._session_grid.order
 
     def _clear_session_rows(self) -> None:
         self._session_grid.clear()
-        self._session_order = self._session_grid.order
 
 
 __all__ = [

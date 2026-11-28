@@ -3,9 +3,8 @@ from __future__ import annotations
 import pytest
 
 import software.core.engine.async_runtime_loop as runtime_loop
-from software.core.task import ExecutionConfig, ExecutionState
-
 from CI.unit_tests.engine.async_runtime_loop_fakes import _build_runner
+from software.core.task import ExecutionConfig, ExecutionState
 
 
 class AsyncRuntimeLoopControlTests:
@@ -22,13 +21,6 @@ class AsyncRuntimeLoopControlTests:
         runner, _state, _ctx, _scheduler = _build_runner(config=config, state=state)
 
         assert await runner._should_stop_loop() is True
-
-    @pytest.mark.asyncio
-    async def test_sleep_or_stop_handles_zero_delay_and_timeout(self) -> None:
-        runner, _state, _ctx, _scheduler = _build_runner()
-
-        assert await runner._sleep_or_stop(0) is False
-        assert await runner._sleep_or_stop(0.001) is False
 
     @pytest.mark.asyncio
     async def test_resolve_dispatch_delay_seconds_covers_zero_fixed_and_random(

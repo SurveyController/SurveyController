@@ -2,27 +2,22 @@ import json
 import logging
 import re
 import threading
-from urllib.parse import parse_qsl, urlsplit
 from typing import Any, List, Optional, Set
+from urllib.parse import parse_qsl, urlsplit
 
 import software.network.http as http_client
 from software.core.task import ProxyLease
-from software.network.proxy.session.auth import extract_proxy_async, format_random_ip_error
-from software.network.proxy.session.models import RandomIPAuthError
-from software.network.http.defaults import DEFAULT_HTTP_HEADERS
+from software.logging.log_utils import (
+    log_popup_error,
+    log_suppressed_exception,
+)
 from software.network.config import (
     PROXY_MAX_PROXIES,
     PROXY_POOL_QUALITY,
     PROXY_SOURCE_CUSTOM,
     PROXY_SOURCE_DEFAULT,
-    PROXY_STATUS_TIMEOUT_SECONDS,
-    STATUS_ENDPOINT,
 )
-from software.logging.log_utils import (
-    log_popup_error,
-    log_suppressed_exception,
-)
-
+from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.proxy.policy.source import (
     PROXY_SOURCE_BENEFIT,
     PROXY_UPSTREAM_BENEFIT,
@@ -38,13 +33,14 @@ from software.network.proxy.policy.source import (
     is_custom_proxy_source,
     is_official_proxy_source,
 )
-
 from software.network.proxy.pool.pool import (
     _build_default_proxy_lease,
     _build_default_proxy_leases_from_batch,
     _build_proxy_lease,
     _mask_proxy_for_log,
 )
+from software.network.proxy.session.auth import extract_proxy_async, format_random_ip_error
+from software.network.proxy.session.models import RandomIPAuthError
 
 _IP_PORT_RE = re.compile(
     r"(?:https?://)?"
@@ -94,37 +90,6 @@ class AreaProxyQualityError(RuntimeError):
 
 class ProxyApiFatalError(RuntimeError):
     pass
-
-
-def get_status() -> Any:
-    response = http_client.get(
-        STATUS_ENDPOINT,
-        timeout=PROXY_STATUS_TIMEOUT_SECONDS,
-        headers=DEFAULT_HTTP_HEADERS,
-    )
-    response.raise_for_status()
-    return response.json()
-
-
-def _format_status_payload(payload: Any) -> tuple[str, str]:
-    if not isinstance(payload, dict):
-        return "未知：返回数据格式异常", "#666666"
-    online = payload.get("online", None)
-    message = str(payload.get("message") or "").strip()
-    if not message:
-        message = (
-            "系统正常运行中"
-            if online is True
-            else ("系统当前不在线" if online is False else "状态未知")
-        )
-    color = "#228B22" if online is True else ("#cc0000" if online is False else "#666666")
-    prefix = "在线" if online is True else ("离线" if online is False else "未知")
-    return f"{prefix}：{message}", color
-
-
-def format_status_payload(payload: Any) -> tuple[str, str]:
-
-    return _format_status_payload(payload)
 
 
 def _normalize_expected_proxy_count(expected_count: Any) -> int:
@@ -503,7 +468,5 @@ __all__ = [
     "AreaProxyQualityError",
     "ProxyApiFatalError",
     "fetch_proxy_batch_async",
-    "format_status_payload",
-    "get_status",
     "test_custom_proxy_api",
 ]

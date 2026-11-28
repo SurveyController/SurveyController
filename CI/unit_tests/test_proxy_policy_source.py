@@ -29,8 +29,6 @@ class ProxyPolicySourceTests:
         assert proxy_source.is_official_proxy_source(proxy_source.PROXY_SOURCE_DEFAULT)
         assert proxy_source.is_official_proxy_source(proxy_source.PROXY_SOURCE_BENEFIT)
         assert not proxy_source.is_official_proxy_source(proxy_source.PROXY_SOURCE_CUSTOM)
-        assert proxy_source.source_supports_quota_session(proxy_source.PROXY_SOURCE_DEFAULT)
-        assert proxy_source.source_uses_custom_api_override(proxy_source.PROXY_SOURCE_CUSTOM)
 
     def test_get_proxy_upstream_uses_benefit_mapping(self) -> None:
         assert (

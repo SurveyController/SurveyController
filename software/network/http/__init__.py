@@ -1,3 +1,12 @@
+from software.network.http.async_client import (
+    get as aget,
+)
+from software.network.http.async_client import (
+    post as apost,
+)
+from software.network.http.async_client import (
+    request as arequest,
+)
 from software.network.http.client import (
     ConnectionError,
     ConnectTimeout,
@@ -9,19 +18,10 @@ from software.network.http.client import (
     Timeout,
     TransportError,
     close,
-    delete,
     get,
     post,
     prewarm,
-    put,
     request,
-)
-from software.network.http.async_client import (
-    delete as adelete,
-    get as aget,
-    post as apost,
-    put as aput,
-    request as arequest,
 )
 
 __all__ = [
@@ -42,8 +42,4 @@ __all__ = [
     "aget",
     "post",
     "apost",
-    "put",
-    "aput",
-    "delete",
-    "adelete",
 ]

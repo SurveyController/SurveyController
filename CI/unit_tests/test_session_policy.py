@@ -1,8 +1,10 @@
 from __future__ import annotations
+
 import asyncio
-from collections import deque
 import time
+from collections import deque
 from unittest.mock import patch
+
 from software.core.task import ExecutionConfig, ExecutionState, ProxyLease
 from software.network import session_policy
 
@@ -310,7 +312,8 @@ class SessionPolicyTests:
         session_policy._mark_proxy_temporarily_bad(
             ctx, "http://1.1.1.1:8000", cooldown_seconds=180.0
         )
-        assert ctx.is_proxy_in_cooldown("http://1.1.1.1:8000")
+        with ctx.lock:
+            assert ctx._is_proxy_in_cooldown_locked("http://1.1.1.1:8000")
         assert list(ctx.config.proxy_ip_pool) == []
 
     def test_expired_proxy_cooldown_allows_proxy_back_into_pool(self) -> None:
@@ -324,7 +327,8 @@ class SessionPolicyTests:
         ):
             selected = session_policy._pop_available_proxy_lease_locked(ctx)
         assert selected == lease
-        assert not ctx.is_proxy_in_cooldown(lease.address)
+        with ctx.lock:
+            assert not ctx._is_proxy_in_cooldown_locked(lease.address)
 
     def test_select_user_agent_returns_none_when_disabled(self) -> None:
         ctx = ExecutionState(config=ExecutionConfig(random_user_agent_enabled=False))

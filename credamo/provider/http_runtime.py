@@ -5,74 +5,80 @@ import logging
 import time
 from typing import Any, Mapping
 
-from surveycore.credamo.provider.http_runtime import (
-    CredamoSubmitResult as CredamoSubmitResult,
-    _CIPHER as _CIPHER,
-    _CredamoAnswerInit as _CredamoAnswerInit,
-    _DEFAULT_ORIGIN as _DEFAULT_ORIGIN,
-    _RANDOM_CHARS as _RANDOM_CHARS,
-    _RESOLUTION as _RESOLUTION,
-    _answer_page_url as _answer_page_url,
-    _answer_payload_items as _answer_payload_items,
-    _as_mapping_list as _as_mapping_list,
-    _build_signature_headers as _build_signature_headers,
-    _build_submit_body as _build_submit_body,
-    _choice_answer as _choice_answer,
-    _choice_index_by_text as _choice_index_by_text,
-    _choice_payload as _choice_payload,
-    _config_entry_for_question as _config_entry_for_question,
-    _enrich_question_meta as _enrich_question_meta,
-    _ensure_api_ok as _ensure_api_ok,
-    _forced_index_from_config as _forced_index_from_config,
-    _id_from_mapping as _id_from_mapping,
-    _iter_raw_questions as _iter_raw_questions,
-    _matrix_answer as _matrix_answer,
-    _new_time_code as _new_time_code,
-    _noauth_short_url as _noauth_short_url,
-    _normalize_id as _normalize_id,
-    _normalized_choice_text as _normalized_choice_text,
-    _order_answer as _order_answer,
-    _origin_from_url as _origin_from_url,
-    _question_answer as _question_answer,
-    _question_items as _question_items,
-    _random_token as _random_token,
-    _raw_option_count as _raw_option_count,
-    _raw_provider_type as _raw_provider_type,
-    _raw_question_num as _raw_question_num,
-    _raw_question_type as _raw_question_type,
-    _raw_questions_by_num as _raw_questions_by_num,
-    _raw_row_count as _raw_row_count,
-    _raw_selector as _raw_selector,
-    _resolve_httpx_proxy as _resolve_httpx_proxy,
-    _sample_answer_start_time_ms as _sample_answer_start_time_ms,
-    _sample_duration_seconds as _sample_duration_seconds,
-    _scale_answer as _scale_answer,
-    _selected_choice_index as _selected_choice_index,
-    _selected_item as _selected_item,
-    _sha1_upper as _sha1_upper,
-    _short_url_from_url as _short_url_from_url,
-    _sort_value as _sort_value,
-    _text_answer as _text_answer,
-    classify_credamo_api_payload as classify_credamo_api_payload,
-)
-
 import httpx
-from software.core.config.user_agents import DEFAULT_USER_AGENT
-from software.core.config.codec import UserAgentProfile
 from surveycore.core.persona.context import record_answer
 from surveycore.core.questions.distribution import record_pending_distribution_choice
-from software.core.task import ExecutionConfig, ExecutionState
+from surveycore.credamo.provider.answering_builders import build_answer_action
+from surveycore.credamo.provider.http_runtime import (
+    _RESOLUTION as _RESOLUTION,
+)
+from surveycore.credamo.provider.http_runtime import (
+    CredamoSubmitResult as CredamoSubmitResult,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _answer_page_url as _answer_page_url,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _build_signature_headers as _build_signature_headers,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _build_submit_body as _build_submit_body,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _config_entry_for_question as _config_entry_for_question,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _CredamoAnswerInit as _CredamoAnswerInit,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _ensure_api_ok as _ensure_api_ok,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _iter_raw_questions as _iter_raw_questions,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _new_time_code as _new_time_code,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _noauth_short_url as _noauth_short_url,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _origin_from_url as _origin_from_url,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _question_items as _question_items,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _raw_questions_by_num as _raw_questions_by_num,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _resolve_httpx_proxy as _resolve_httpx_proxy,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _sample_answer_start_time_ms as _sample_answer_start_time_ms,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _sample_duration_seconds as _sample_duration_seconds,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _short_url_from_url as _short_url_from_url,
+)
+from surveycore.credamo.provider.http_runtime import (
+    classify_credamo_api_payload as classify_credamo_api_payload,
+)
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.answering.recording import record_answer_action
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.http_logic import build_http_logic_plan
 from surveycore.providers.http_progress import update_http_submit_step
-from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
+
+from software.core.config.codec import UserAgentProfile
+from software.core.config.user_agents import DEFAULT_USER_AGENT
+from software.core.task import ExecutionConfig, ExecutionState
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.http.submission import post_submission
+from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
 from software.providers.contracts import ProviderSubmissionRejectedError
-
-from surveycore.credamo.provider.answering_builders import build_answer_action
 
 _CREDAMO_REQUEST_TIMEOUT_SECONDS = 30
 

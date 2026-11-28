@@ -29,10 +29,10 @@ from software.ui.helpers.theme_style import (
     apply_transparent_surface,
 )
 from software.ui.pages.workbench.runtime_panel.ai import RuntimeAISection
-from software.ui.pages.workbench.runtime_panel.cards import (
+from software.ui.pages.workbench.runtime_panel.datetime_window_card import (
     AnswerDateTimeWindowSettingCard,
-    DurationTimePicker,
 )
+from software.ui.pages.workbench.runtime_panel.duration_cards import DurationTimePicker
 from software.ui.pages.workbench.runtime_panel.random_ip_card import RandomIPSettingCard
 from software.ui.widgets.no_wheel import NoWheelSpinBox
 from software.ui.widgets.ratio_slider import RatioSlider

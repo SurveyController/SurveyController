@@ -116,9 +116,3 @@ class DashboardPage(
             duration=duration,
             show_progress=show_progress,
         )
-
-    @staticmethod
-    def _infobar_none_position():
-        from qfluentwidgets import InfoBarPosition
-
-        return InfoBarPosition.NONE

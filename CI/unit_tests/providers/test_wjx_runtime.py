@@ -3,13 +3,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
-from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
-from wjx.provider import http_runtime as wjx_http
 
 from CI.unit_tests.providers.http_runtime_fakes import _FakeResponse
+from software.core.task import ExecutionConfig, ExecutionState
+from wjx.provider import http_runtime as wjx_http
 
 
 @pytest.mark.asyncio
@@ -258,7 +257,7 @@ async def test_wjx_http_runtime_passes_slot_label_to_reverse_fill_builder(monkey
 
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
 
-    actions = await wjx_http._build_actions(
+    plan = await wjx_http._build_action_plan(
         config,
         state,
         psycho_plan=None,
@@ -266,7 +265,7 @@ async def test_wjx_http_runtime_passes_slot_label_to_reverse_fill_builder(monkey
         thread_name="Slot-2",
     )
 
-    assert [action.question_num for action in actions] == [1]
+    assert [action.question_num for action in plan.actions] == [1]
     assert seen_thread_names == ["Slot-2"]
 
 

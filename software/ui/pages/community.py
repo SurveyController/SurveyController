@@ -1,30 +1,30 @@
 import os
 import webbrowser
 
-from PySide6.QtCore import Qt, QSize, QUrl
-from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
-from PySide6.QtGui import QPixmap, QPainter, QPainterPath, QDesktopServices
+from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
     QHBoxLayout,
     QSizePolicy,
+    QVBoxLayout,
+    QWidget,
 )
 from qfluentwidgets import (
-    ScrollArea,
-    SubtitleLabel,
     BodyLabel,
     CaptionLabel,
     ElevatedCardWidget,
-    PushButton,
     FluentIcon,
-    StrongBodyLabel,
     IconWidget,
     ImageLabel,
+    PushButton,
+    ScrollArea,
+    StrongBodyLabel,
+    SubtitleLabel,
 )
 
 from software.app.project_links import REPOSITORY_URL
 from software.app.runtime_paths import get_assets_directory
+from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
 from software.ui.widgets.adaptive_flow_layout import AdaptiveFlowLayout
 
 
@@ -33,7 +33,6 @@ class CommunityPage(ScrollArea):
         super().__init__(parent)
         self.view = QWidget(self)
         self.content_widget = QWidget(self.view)
-        self._qq_pixmap = None
         self._qq_qr_path = ""
         self.qq_preview_btn = None
 
@@ -211,7 +210,6 @@ class CommunityPage(ScrollArea):
             if path:
                 pixmap = QPixmap(path)
                 if not pixmap.isNull():
-                    self._qq_pixmap = pixmap
                     scaled = pixmap.scaled(
                         144,
                         144,
@@ -239,7 +237,6 @@ class CommunityPage(ScrollArea):
 
     def _set_missing_qr_state(self, *, disable_button: bool = True) -> None:
 
-        self._qq_pixmap = None
         if disable_button:
             self._qq_qr_path = ""
         self.qq_qr_label.setText("二维码")

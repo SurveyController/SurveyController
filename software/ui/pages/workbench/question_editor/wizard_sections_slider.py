@@ -1,16 +1,14 @@
 from typing import TYPE_CHECKING, Any, Dict, List, cast
 
-from software.ui.helpers.theme_style import apply_font
-
 from PySide6.QtCore import (
     QByteArray,
     QEasingCurve,
     QPropertyAnimation,
-    QTimer,
     Qt,
+    QTimer,
 )
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QSizePolicy, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
@@ -19,11 +17,13 @@ from qfluentwidgets import (
     PlainTextEdit,
     SegmentedWidget,
 )
-
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
+
+from software.ui.helpers.theme_style import apply_font
 from software.ui.widgets.no_wheel import NoWheelSlider
 
+from .constants import ANSWER_WEIGHT_MAX, ANSWER_WEIGHT_MIN, MULTIPLE_OPTION_WEIGHT_MAX
 from .fill_mode_selector import (
     FILL_MODE_AI,
     FILL_MODE_ID_CARD,
@@ -38,14 +38,12 @@ from .psycho_config import (
     build_bias_weights,
     entry_supports_psycho_presets,
 )
-from .constants import ANSWER_WEIGHT_MAX, ANSWER_WEIGHT_MIN, MULTIPLE_OPTION_WEIGHT_MAX
 from .utils import _apply_label_color, _bind_slider_input
 from .wizard_sections_common import _TEXT_RANDOM_NONE
 
 
 class WizardSectionsSliderMixin:
     if TYPE_CHECKING:
-        _has_content: bool
         entries: List[QuestionEntry]
         bias_preset_map: Dict[int, Any]
         slider_map: Dict[int, List[NoWheelSlider]]
@@ -91,7 +89,6 @@ class WizardSectionsSliderMixin:
         card_layout: QVBoxLayout,
         option_texts: List[str],
     ) -> None:
-        self._has_content = True
         slider_min, slider_max = (0, 100)
         if entry.question_type == "slider":
             slider_min, slider_max = self._resolve_slider_bounds(idx, entry)

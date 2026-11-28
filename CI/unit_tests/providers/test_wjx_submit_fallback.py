@@ -12,7 +12,7 @@ from surveycore.providers.errors import SurveyProviderUnavailableAtRuntimeError
 
 from software.core.task import ExecutionConfig, ExecutionState
 from software.network.http import submission
-from software.network.session_policy import SubmitProxyLease
+from software.providers.contracts import SubmitProxyLease
 from wjx.provider import http_runtime
 
 _HTTPS_SUBMIT_URL = "https://v.wjx.cn/joinnew/processjq.ashx"

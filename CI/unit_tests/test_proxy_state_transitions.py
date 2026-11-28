@@ -87,7 +87,8 @@ async def test_official_permanent_error_stops_instead_of_retrying(
     assert official_proxy.stop_event.is_set()
     assert official_proxy.get_terminal_stop_snapshot()[0] == "proxy_api_error"
     assert official_proxy.proxy_waiting_threads == 0
-    assert official_proxy.snapshot_active_proxy_addresses() == set()
+    with official_proxy.lock:
+        assert official_proxy.active_proxy_addresses_locked() == set()
     assert not session_policy.is_proxy_fetch_in_progress(official_proxy)
 
 
@@ -122,7 +123,8 @@ async def test_transient_official_error_can_recover(official_proxy, monkeypatch)
     assert not official_proxy.stop_event.is_set()
     assert official_proxy.get_terminal_stop_snapshot()[0] == ""
     session_policy.release_submit_proxy(official_proxy, "Slot-1", lease.address)
-    assert official_proxy.snapshot_active_proxy_addresses() == set()
+    with official_proxy.lock:
+        assert official_proxy.active_proxy_addresses_locked() == set()
 
 
 @pytest.mark.asyncio
@@ -169,7 +171,8 @@ async def test_fatal_error_releases_fetch_lock_and_concurrent_waiters(official_p
     assert results[1].address is None
     assert attempts == 1
     assert official_proxy.proxy_waiting_threads == 0
-    assert official_proxy.snapshot_active_proxy_addresses() == set()
+    with official_proxy.lock:
+        assert official_proxy.active_proxy_addresses_locked() == set()
     assert not session_policy.is_proxy_fetch_in_progress(official_proxy)
 
 

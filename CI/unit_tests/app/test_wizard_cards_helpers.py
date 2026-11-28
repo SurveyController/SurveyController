@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 from qfluentwidgets import ComboBox, LineEdit
-
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
+
 from software.ui.pages.workbench.question_editor.constants import _get_entry_type_label
 from software.ui.pages.workbench.question_editor.location_options import AUTO_LOCATION_TEXT
 from software.ui.pages.workbench.question_editor.wizard_cards import WizardCardsMixin
@@ -101,12 +101,9 @@ class WizardCardsHelperTests:
             [1.0, 1.0],
         ]
         assert host._format_question_label(0) == "第11题"
-        assert host._format_compact_question_label(0) == "11."
         assert host._media_items_for(0, "title")[0]["scope"] == "title"
         assert host._display_text_for_option(0, 1, "") == "选项 2"
         assert host._display_text_for_row(0, 0, "") == "第 1 行"
-        assert host._inbound_summary_for(0) == "来自第1题"
-        assert host._outbound_summary_for(0) == "跳到第2题"
         assert host._resolve_slider_bounds(0, QuestionEntry("slider", [1], custom_weights=[8])) == (
             3,
             8,
@@ -157,7 +154,6 @@ class WizardCardsHelperTests:
         badges = host._build_header_badges(0, host.entries[0], host.info[0], parent)
 
         assert badges[0].text() == "地区题"
-        assert host._has_content is True
         assert 0 not in host.text_edit_map
         assert 0 not in host.text_add_btn_map
         assert all(edit.placeholderText() != "候选答案" for edit in card.findChildren(LineEdit))

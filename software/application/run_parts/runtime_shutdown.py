@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import logging
-import time
 import threading
-from typing import Any, Iterable, List, Optional, TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Any, Iterable, List, Optional
 
 if TYPE_CHECKING:
     from software.application.run_service import RunApplicationService
@@ -21,33 +21,6 @@ def collect_unique_threads(candidates: Iterable[Any]) -> List[threading.Thread]:
         seen.add(identifier)
         threads.append(candidate)
     return threads
-
-
-class RuntimeShutdownHelper:
-    def __init__(self, controller: Any) -> None:
-        self.controller = controller
-
-    def collect_threads(self) -> List[threading.Thread]:
-        controller = self.controller
-        engine_thread = getattr(getattr(controller, "_async_engine_client", None), "thread", None)
-        collect_random_ip_threads = getattr(
-            controller,
-            "collect_random_ip_background_threads",
-            lambda: [],
-        )
-        return collect_unique_threads(
-            [
-                getattr(controller, "_init_gate_thread", None),
-                *[
-                    thread
-                    for thread in list(getattr(controller, "worker_threads", []) or [])
-                    if thread is not engine_thread
-                ],
-                getattr(controller, "_monitor_thread", None),
-                getattr(controller, "_status_snapshot_monitor_thread", None),
-                *list(collect_random_ip_threads() or []),
-            ]
-        )
 
 
 def clear_finished_thread(value: Optional[threading.Thread]) -> Optional[threading.Thread]:
@@ -98,7 +71,16 @@ def wait_for_shutdown(service: RunApplicationService, timeout_seconds: float = 5
 
 
 def collect_shutdown_threads(service: RunApplicationService) -> List[threading.Thread]:
-    return RuntimeShutdownHelper(service).collect_threads()
+    engine_thread = service._async_engine_client.thread
+    return collect_unique_threads(
+        [
+            service._init_gate_thread,
+            *(thread for thread in service.worker_threads if thread is not engine_thread),
+            service._monitor_thread,
+            service._status_snapshot_monitor_thread,
+            *service.collect_random_ip_background_threads(),
+        ]
+    )
 
 
 def shutdown_for_close(service: RunApplicationService, timeout_seconds: float = 5.0) -> bool:

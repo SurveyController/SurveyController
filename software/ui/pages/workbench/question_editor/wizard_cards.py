@@ -1,10 +1,9 @@
 import copy
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, cast
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import QSizePolicy, QHBoxLayout, QVBoxLayout, QWidget
-from software.ui.helpers.theme_style import apply_font
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
@@ -14,23 +13,22 @@ from qfluentwidgets import (
     MessageBox,
     SubtitleLabel,
 )
-
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_meta
+
+from software.ui.helpers.theme_style import apply_font
 from software.ui.widgets.no_wheel import NoWheelSlider
 
 from .constants import (
     SLIDER_TARGET_MAX,
     _get_entry_type_label,
 )
-from .question_media_preview import MediaFetcher, QuestionMediaStrip
 from .multilevel_editor import MultilevelDropdownEditor
+from .question_media_preview import MediaFetcher, QuestionMediaStrip
 from .utils import _apply_label_color, resolve_config_question_num
 from .wizard_attached_select import build_attached_select_section
 from .wizard_validation import (
     validate_before_accept,
-    validate_non_zero_weights,
-    validate_random_integer_inputs,
 )
 
 
@@ -162,11 +160,6 @@ class WizardCardsMixin:
         qnum = resolve_config_question_num(info, idx + 1)
         return f"第{qnum or idx + 1}题"
 
-    def _format_compact_question_label(self, idx: int) -> str:
-        info = self._get_entry_info(idx)
-        qnum = resolve_config_question_num(info, idx + 1)
-        return f"{qnum or idx + 1}."
-
     def _media_items_for(
         self, idx: int, scope: str, index: int | None = None
     ) -> List[Dict[str, Any]]:
@@ -206,18 +199,6 @@ class WizardCardsMixin:
         if self._media_items_for(idx, "row", row_index):
             return f"第 {row_index + 1} 行"
         return f"第 {row_index + 1} 行"
-
-    def _inbound_summary_for(self, idx: int) -> str:
-        state = getattr(self, "_logic_tree_state", None)
-        if state is None:
-            return "始终显示"
-        return str(state.inbound_summary.get(idx) or "始终显示")
-
-    def _outbound_summary_for(self, idx: int) -> str:
-        state = getattr(self, "_logic_tree_state", None)
-        if state is None:
-            return "无"
-        return str(state.outbound_summary.get(idx) or "无")
 
     @staticmethod
     def _make_badge(text: str, light: str, dark: str, parent: QWidget) -> InfoBadge:
@@ -279,12 +260,6 @@ class WizardCardsMixin:
         widget = dialog.property("_focus_widget_after_validation_error")
         if isinstance(widget, QWidget):
             QTimer.singleShot(0, widget.setFocus)
-
-    def _validate_random_integer_inputs(self) -> bool:
-        return validate_random_integer_inputs(self)
-
-    def _validate_non_zero_weights(self) -> bool:
-        return validate_non_zero_weights(self)
 
     def accept(self) -> None:
         if not validate_before_accept(self):
@@ -387,7 +362,6 @@ class WizardCardsMixin:
         elif entry.question_type == "order":
             self._build_order_section(idx, card, card_layout, option_texts)
         elif entry.question_type == "multilevel_dropdown":
-            self._has_content = True
             editor = MultilevelDropdownEditor(entry, option_texts, card)
             self.multilevel_map[idx] = editor
             card_layout.addWidget(editor, 1)

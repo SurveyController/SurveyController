@@ -4,59 +4,55 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import replace
 from collections import OrderedDict
 from typing import Any, Mapping
 
+from surveycore.core.modes.duration_control import sample_answer_duration_seconds
+from surveycore.providers.answering import AnswerAction
+from surveycore.providers.contracts import SurveyQuestionMeta
+from surveycore.providers.errors import SubmissionVerificationRequiredError
+from surveycore.providers.http_logic import build_http_logic_plan
+from surveycore.providers.http_progress import update_http_submit_step
 from surveycore.tencent.provider.http_runtime import (
     QqSubmitResult as QqSubmitResult,
-    _QQ_FILLBLANK_TOKEN_RE as _QQ_FILLBLANK_TOKEN_RE,
-    _choice_question_answer as _choice_question_answer,
+)
+from surveycore.tencent.provider.http_runtime import (
     _extract_answer_session_state as _extract_answer_session_state,
-    _extract_option_blank_id as _extract_option_blank_id,
-    _match_existing_submit_question as _match_existing_submit_question,
-    _matrix_question_answer as _matrix_question_answer,
-    _meaningful_type_code as _meaningful_type_code,
-    _merge_submit_question_meta as _merge_submit_question_meta,
-    _normalize_match_text as _normalize_match_text,
+)
+from surveycore.tencent.provider.http_runtime import (
     _normalize_submit_questions as _normalize_submit_questions,
-    _option_answer as _option_answer,
-    _option_blank_answer as _option_blank_answer,
-    _option_items as _option_items,
+)
+from surveycore.tencent.provider.http_runtime import (
     _proxy_arg as _proxy_arg,
+)
+from surveycore.tencent.provider.http_runtime import (
     _question_answer as _question_answer,
-    _question_signature as _question_signature,
-    _question_types_compatible as _question_types_compatible,
+)
+from surveycore.tencent.provider.http_runtime import (
     _raise_qq_submit_failed as _raise_qq_submit_failed_legacy,
+)
+from surveycore.tencent.provider.http_runtime import (
     _raw_questions_by_id as _raw_questions_by_id,
-    _safe_int as _safe_int,
-    _score_question_answer as _score_question_answer,
+)
+from surveycore.tencent.provider.http_runtime import (
     _submit_response_answer_hash as _submit_response_answer_hash,
-    _text_question_answer as _text_question_answer,
+)
+from surveycore.tencent.provider.http_runtime import (
     classify_qq_submit_payload as classify_qq_submit_payload,
 )
 
 import software.network.http as http_client
-from software.core.config.user_agents import DEFAULT_USER_AGENT
 from software.core.ai.batch_runtime import (
     assert_no_ai_placeholders_in_actions,
-    is_pending_ai_answer,
     prefill_ai_answers_for_questions,
+    record_ai_aware_answer_action,
 )
 from software.core.config.codec import UserAgentProfile
-from surveycore.core.modes.duration_control import sample_answer_duration_seconds
-from surveycore.core.persona.context import record_answer
-from surveycore.core.questions.distribution import record_pending_distribution_choice
+from software.core.config.user_agents import DEFAULT_USER_AGENT
 from software.core.task import ExecutionConfig, ExecutionState
-from surveycore.providers.answering import AnswerAction
-from surveycore.providers.answering.recording import record_answer_action
-from surveycore.providers.http_logic import build_http_logic_plan
-from surveycore.providers.http_progress import update_http_submit_step
-from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.http.submission import post_submission
-from surveycore.providers.contracts import SurveyQuestionMeta
-from surveycore.providers.errors import SubmissionVerificationRequiredError
+from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
 from software.providers.contracts import ProviderSubmissionRejectedError
 from tencent.provider.answering_builders import build_answer_action
 from tencent.provider.parser import (
@@ -81,20 +77,6 @@ def _headers(page_url: str, user_agent: str | None = None) -> dict[str, str]:
     headers = _build_qq_api_headers(page_url)
     headers["User-Agent"] = str(user_agent or "").strip() or DEFAULT_USER_AGENT
     return headers
-
-
-def _record_action(ctx: ExecutionState, action: AnswerAction, thread_name: str = "") -> None:
-    values = list(action.text_values or ()) + [value for _, value in action.option_fill_texts]
-    if any(is_pending_ai_answer(value) for value in values):
-        action = replace(action, pending_distribution_choices=())
-    record_answer_action(
-        ctx,
-        action,
-        record_answer_fn=record_answer,
-        record_pending_distribution_choice_fn=record_pending_distribution_choice,
-        default_fill_text="",
-        thread_name=thread_name,
-    )
 
 
 async def _fetch_submit_source(
@@ -215,7 +197,7 @@ async def brush_qq_http(
                 allow_ai_placeholder=True,
             )
             if action is not None:
-                _record_action(ctx, action, thread_name)
+                record_ai_aware_answer_action(ctx, action, thread_name)
             return action
 
         plan = await build_http_logic_plan(
@@ -233,7 +215,7 @@ async def brush_qq_http(
         for action in actions:
             before = original_actions.get(int(action.question_num or 0))
             if before is not None and action != before:
-                _record_action(ctx, action, thread_name)
+                record_ai_aware_answer_action(ctx, action, thread_name)
         assert_no_ai_placeholders_in_actions(actions, provider_label="腾讯问卷")
         action_by_question_id = {
             str(action.question_id or "").strip(): action

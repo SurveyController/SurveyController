@@ -311,35 +311,9 @@ async def post(url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse
     return cast(httpx.Response | _AsyncStreamResponse, await request("POST", url, **kwargs))
 
 
-@overload
-async def put(url: str, *, stream: Literal[True], **kwargs: Any) -> _AsyncStreamResponse: ...
-
-
-@overload
-async def put(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-
-
-async def put(url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse:
-    return cast(httpx.Response | _AsyncStreamResponse, await request("PUT", url, **kwargs))
-
-
-@overload
-async def delete(url: str, *, stream: Literal[True], **kwargs: Any) -> _AsyncStreamResponse: ...
-
-
-@overload
-async def delete(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-
-
-async def delete(url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse:
-    return cast(httpx.Response | _AsyncStreamResponse, await request("DELETE", url, **kwargs))
-
-
 __all__ = [
     "async_client_scope",
-    "delete",
     "get",
     "post",
-    "put",
     "request",
 ]

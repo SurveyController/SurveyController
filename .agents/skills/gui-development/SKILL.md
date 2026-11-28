@@ -114,7 +114,6 @@ description: 面向 SurveyController 桌面端的 GUI 开发与界面修复技�
 7. 主页相关改动要区分页面装配和导航懒加载：
    - 工作台由 `WorkbenchPresenter` 在主窗口启动时装配。
    - `DashboardPage` 内部的 `home_view`（第一步）、内嵌题目向导（第二步）、`DashboardRunSetupPanel`（第三步）和 `DashboardExecutionPanel`（第四步）负责主页四步流程，通过 `HorizontalSlideStackedWidget` 切换。
-   - `RuntimePage` 是共享运行配置承载对象，当前隐藏侧边栏入口；不要把它当成独立导航页重新接回去。
    - 日志、社区、关于、捐赠和设置页仍通过 `MainWindowLazyPagesMixin` 按需加载。
 8. 不要吞异常，用户至少要看到清楚的错误反馈，日志里也要能追。
 9. 修改后做基本 smoke test，确保应用能启动并能进入相关页面。

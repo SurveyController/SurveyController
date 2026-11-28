@@ -2,18 +2,18 @@ from pathlib import Path
 
 import pytest
 from openpyxl import Workbook
-
-from software.core.reverse_fill.validation import build_reverse_fill_spec
+from surveycore.core.questions.schema import QuestionEntry
 from surveycore.core.reverse_fill.schema import (
     ReverseFillAnswer,
     ReverseFillSampleRow,
     ReverseFillSpec,
 )
 from surveycore.providers.contracts import SurveyQuestionMeta
-from surveycore.core.questions.schema import QuestionEntry
+from surveycore.wjx.provider.http_runtime import _submitdata_answer
+
+from software.core.reverse_fill.validation import build_reverse_fill_spec
 from software.core.task import ExecutionConfig, ExecutionState
 from wjx.provider.answering_builders import build_answer_action
-from wjx.provider.http_runtime import _submitdata_answer
 
 
 @pytest.fixture(params=["sequence", "text"])

@@ -8,8 +8,8 @@ import time
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal
-
 from surveycore.core.reverse_fill.schema import ReverseFillSpec
+
 from software.core.reverse_fill.validation import (
     ReverseFillValidationCancelled,
     build_reverse_fill_spec,
@@ -118,7 +118,6 @@ def _start_preview(page: Any, ticket: int, payload: dict[str, Any]) -> None:
         page._preview_cancellation.finish()
         preview_ready(page, ticket, None, str(exc), False)
         return
-    page._preview_future = future
     future.add_done_callback(lambda done: _publish_preview_result(dispatcher, ticket, done))
 
 
@@ -149,7 +148,6 @@ def preview_ready(
     cancelled: bool,
 ) -> None:
     page._preview_in_flight = False
-    page._preview_future = None
     page._preview_cancellation.finish()
     if ticket == page._preview_generation:
         source_path = str(getattr(page, "_source_path", "") or "").strip()

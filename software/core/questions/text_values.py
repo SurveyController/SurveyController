@@ -1,14 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, Optional, Sequence
+from typing import Any, Iterable, Optional, Sequence
 
-from software.core.text_constants import DEFAULT_FILL_TEXT
-from software.core.ai.runtime import (
-    AIRuntimeError,
-    agenerate_ai_answer,
-    build_ai_option_fill_prompt,
-)
-from software.core.task import ExecutionState
 from surveycore.core.questions.text_values import resolve_text_values_from_config
 from surveycore.core.questions.utils import (
     OPTION_FILL_AI_TOKEN,
@@ -17,6 +10,14 @@ from surveycore.core.questions.utils import (
 )
 from surveycore.models import OptionFillText
 
+from software.core.ai.runtime import (
+    AIRuntimeError,
+    agenerate_ai_answer,
+    build_ai_option_fill_prompt,
+)
+from software.core.task import ExecutionState
+from software.core.text_constants import DEFAULT_FILL_TEXT
+
 
 def has_ai_option_fill_text(fill_entries: Sequence[OptionFillText] | None) -> bool:
     return any(
@@ -24,6 +25,15 @@ def has_ai_option_fill_text(fill_entries: Sequence[OptionFillText] | None) -> bo
         for value in fill_entries or ()
         if value is not None
         for candidate in (value if isinstance(value, list) else (value,))
+    )
+
+
+def has_ai_fill_entries(entries: Iterable[Any]) -> bool:
+    return any(
+        getattr(entry, "ai_enabled", False)
+        or any(getattr(entry, "multi_text_blank_ai_flags", None) or ())
+        or has_ai_option_fill_text(getattr(entry, "option_fill_texts", None))
+        for entry in entries
     )
 
 

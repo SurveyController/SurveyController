@@ -5,9 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 import software.core.engine.async_proxy_session as proxy_session
-from software.core.task import ExecutionConfig, ExecutionState
-
 from CI.unit_tests.engine.async_runtime_loop_fakes import _build_runner
+from software.core.task import ExecutionConfig, ExecutionState
 
 
 class AsyncRuntimeProxySessionTests:
@@ -40,4 +39,5 @@ class AsyncRuntimeProxySessionTests:
 
         assert (proxy, ua) == (None, "UA")
         assert calls == []
-        assert state.snapshot_active_proxy_addresses() == set()
+        with state.lock:
+            assert state.active_proxy_addresses_locked() == set()

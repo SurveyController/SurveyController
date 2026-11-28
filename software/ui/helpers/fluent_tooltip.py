@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Iterable, Optional
+from typing import Optional
 
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import ToolTipFilter, ToolTipPosition
@@ -57,25 +57,7 @@ def install_tooltip_filter(
     return tooltip_filter
 
 
-def install_tooltip_filters(
-    widgets: Iterable[Optional[QWidget]],
-    *,
-    position: ToolTipPosition = ToolTipPosition.TOP,
-    show_delay: int = 300,
-    show_on_disabled: bool = True,
-) -> None:
-
-    for widget in widgets:
-        install_tooltip_filter(
-            widget,
-            position=position,
-            show_delay=show_delay,
-            show_on_disabled=show_on_disabled,
-        )
-
-
 __all__ = [
     "FluentToolTipFilter",
     "install_tooltip_filter",
-    "install_tooltip_filters",
 ]

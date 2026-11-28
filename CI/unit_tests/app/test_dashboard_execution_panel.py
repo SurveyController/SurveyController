@@ -67,13 +67,15 @@ def test_execution_panel_displays_submission_and_session_progress(qtbot) -> None
     assert panel.summary_label.text() == "1 / 4 份"
     assert panel.overall_status_label.text() == "执行中"
 
-    assert {row["name"].text(): row["status"].text() for row in panel._session_rows.values()} == {
+    assert {
+        row["name"].text(): row["status"].text() for row in panel._session_grid.rows.values()
+    } == {
         "会话 1": "构造答案",
         "会话 2": "正在提交",
         "会话 3": "失败重试",
         "会话 4": "网络请求失败",
     }
-    assert panel._session_rows["Slot-1"]["pct"].text() == "50%"
+    assert panel._session_grid.rows["Slot-1"]["pct"].text() == "50%"
 
 
 def test_execution_panel_dispatches_pause_resume_and_stop_controls(qtbot) -> None:

@@ -66,7 +66,6 @@ description: 面向 SurveyController 仓库的目录结构重构与模块拆分�
 - `requirements.txt` 当前不存在，依赖以 `pyproject.toml` 和 `uv.lock` 为准。
 - GUI 代码优先留在 `software/ui/`，不要把业务实现塞进页面文件。
 - 工作台页面由 `software/ui/pages/workbench/presenter.py` 统一装配；概览主页的内部步骤位于 `dashboard/`，不要通过主窗口懒加载机制装配工作台。
-- `RuntimePage` 仍可作为工作台内部共享配置承载对象，但当前不注册为侧边栏导航项。
 - 平台解析和 HTTP 提交逻辑优先留在各自 `*/provider/`。
 - 纯 HTTP 链路已经固化，`software/providers/registry.py` 明确禁用浏览器填答兜底。别把这坨屎又搬回来。
 - 改顶层目录时，同步更新 `AGENTS.md` 和 `CONTRIBUTING.md`。

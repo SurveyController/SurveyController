@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import copy
 import json
 import re
-import copy
 from functools import lru_cache
 from importlib import resources
 from typing import Any, List
@@ -48,10 +48,6 @@ def _normalize_location_name(value: Any, *, suffixes: tuple[str, ...]) -> str:
 
 def _normalize_province_display_name(value: Any) -> str:
     return _normalize_location_name(value, suffixes=_PROVINCE_SUFFIXES)
-
-
-def _normalize_city_display_name(value: Any) -> str:
-    return _normalize_location_name(value, suffixes=_CITY_SUFFIXES)
 
 
 def _normalize_area_display_name(value: Any) -> str:
@@ -136,7 +132,3 @@ def _load_location_provinces_cached() -> tuple[dict[str, Any], ...]:
 
 def load_location_provinces() -> List[dict[str, Any]]:
     return copy.deepcopy(list(_load_location_provinces_cached()))
-
-
-def simplify_location_name(value: Any) -> str:
-    return _normalize_province_display_name(value)

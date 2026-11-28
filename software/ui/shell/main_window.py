@@ -5,7 +5,7 @@ import os
 import sys
 from concurrent.futures import Future
 from types import SimpleNamespace
-from typing import List, cast
+from typing import cast
 
 from PySide6.QtCore import QEvent, QTimer, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
@@ -89,7 +89,6 @@ class MainWindow(
         self._skip_save_on_close = False
         self._async_dialog_refs = []
         self._quota_redeem_dialog = None
-        self._quota_redeem_dialog_active = False
         self._quota_redeem_waiters: list[Future[bool]] = []
         self._startup_update_check_timer = None
         self._startup_update_check_completed = False
@@ -326,12 +325,8 @@ class MainWindow(
         self.controller.on_ip_counter = self._on_random_ip_counter_update
 
     def _register_popups(self):
-        def handler(kind: str, title: str, message: str):
-            if kind == "confirm":
-                self.request_confirm_dialog(title, message)
-                return False
-            self._toast(message, "error" if kind == "error" else kind, 3000)
-            return kind != "error"
+        def handler(_kind: str, _title: str, message: str):
+            self._toast(message, "error", 3000)
 
         register_popup_handler(handler)
 
@@ -385,15 +380,11 @@ class MainWindow(
 
         dialog = QuotaRedeemDialog(self, submit_async_task=self.controller.submit_ui_task)
         self._quota_redeem_dialog = dialog
-        self._quota_redeem_dialog_active = True
         self._quota_redeem_waiters.append(result)
         dialog.finished.connect(self._on_quota_redeem_interaction_finished)
         dialog.destroyed.connect(self._on_quota_redeem_interaction_destroyed)
         self._open_async_dialog(dialog, result)
         return result
-
-    def _open_quota_redeem_dialog(self) -> Future[bool]:
-        return self._open_quota_redeem_dialog_async()
 
     def _on_quota_redeem_interaction_finished(self, code: int) -> None:
         accepted = code == QDialog.DialogCode.Accepted
@@ -404,7 +395,6 @@ class MainWindow(
                 waiter.set_result(accepted)
         self._quota_redeem_waiters.clear()
         self._quota_redeem_dialog = None
-        self._quota_redeem_dialog_active = False
 
     def _on_quota_redeem_interaction_destroyed(self, *_args) -> None:
         for waiter in self._quota_redeem_waiters:
@@ -412,23 +402,6 @@ class MainWindow(
                 waiter.set_result(False)
         self._quota_redeem_waiters.clear()
         self._quota_redeem_dialog = None
-        self._quota_redeem_dialog_active = False
-
-    def _open_reverse_fill_wizard(self, issue_question_nums: List[int]) -> None:
-        self.workbench.open_reverse_fill_wizard(issue_question_nums)
-
-    def _open_parse_wizard_after_parse(
-        self,
-        info: List[dict],
-        parsed_title: str,
-        *,
-        issue_question_nums: List[int] | None = None,
-    ) -> None:
-        self.workbench.open_parse_wizard_after_parse(
-            info,
-            parsed_title,
-            issue_question_nums=issue_question_nums,
-        )
 
 
 def create_window() -> MainWindow:

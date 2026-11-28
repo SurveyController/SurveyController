@@ -3,10 +3,9 @@ from __future__ import annotations
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any, Callable, cast
 
-from PySide6.QtCore import QObject, QThread, QTimer, Qt
+from PySide6.QtCore import QObject, Qt, QThread, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import QApplication
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QApplication, QDialog
 from qfluentwidgets import MessageBox
 
 from software.app.config import (
@@ -70,9 +69,6 @@ class MainWindowDialogsMixin:
             and not self._is_window_activated()
         )
 
-    def _should_show_task_result_windows_notification(self) -> bool:
-        return self._should_show_task_result_system_notification()
-
     def show_task_result_system_notification(self, title: str, message: str) -> None:
         if not self._should_show_task_result_system_notification():
             return
@@ -93,9 +89,6 @@ class MainWindowDialogsMixin:
             QSystemTrayIcon.MessageIcon.Information,
             5000,
         )
-
-    def show_task_result_windows_notification(self, title: str, message: str) -> None:
-        self.show_task_result_system_notification(title, message)
 
     def _open_async_dialog(self, dialog: QDialog, result: Future[bool]) -> None:
         self._async_dialog_refs.append(dialog)

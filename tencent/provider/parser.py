@@ -5,19 +5,24 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from surveycore.tencent.provider.parser import (
+    _QQ_HTTP_LOCALES,
     QQ_PROVIDER_TYPE_TO_INTERNAL,
     QQ_SUPPORTED_PROVIDER_TYPES,
-    _QQ_HTTP_LOCALES,
     _build_qq_parse_result,
-    _build_qq_survey_page_url as _build_qq_survey_page_url,
-    _ensure_qq_api_ok as _ensure_qq_api_ok,
-    _extract_qq_identifiers as _extract_qq_identifiers,
     _is_qq_login_required_error,
     _is_qq_login_required_response,
     _is_qq_login_required_url,
     _raise_if_qq_login_required,
     _raise_qq_login_required,
-    _standardize_qq_questions as _standardize_qq_questions,
+)
+from surveycore.tencent.provider.parser import (
+    _build_qq_survey_page_url as _build_qq_survey_page_url,
+)
+from surveycore.tencent.provider.parser import (
+    _ensure_qq_api_ok as _ensure_qq_api_ok,
+)
+from surveycore.tencent.provider.parser import (
+    _extract_qq_identifiers as _extract_qq_identifiers,
 )
 
 import software.network.http as http_client

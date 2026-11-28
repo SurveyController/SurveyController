@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import logging
 from typing import Any, Optional
 
 from surveycore.core.engine.stop_signal import StopSignalLike
+from surveycore.providers.http_logic import get_http_logic_fallback_reason
+
 from software.core.task import ExecutionConfig, ExecutionState
 from software.providers.common import (
     SURVEY_PROVIDER_CREDAMO,
@@ -11,9 +12,7 @@ from software.providers.common import (
     SURVEY_PROVIDER_WJX,
     normalize_survey_provider,
 )
-from software.providers.contracts import ProviderFailure
 from software.providers.registry import fill_survey_http
-from surveycore.providers.http_logic import get_http_logic_fallback_reason
 
 HTTP_RUNTIME_PROVIDERS = {
     SURVEY_PROVIDER_WJX,
@@ -28,17 +27,10 @@ class AsyncHttpSubmitter:
         self.state = state
         self.slot_label = slot_label
 
-    def uses_http_runtime(self) -> bool:
-        provider = normalize_survey_provider(self.config.survey_provider)
-        if not bool(str(self.config.url or "").strip()) or provider not in HTTP_RUNTIME_PROVIDERS:
-            return False
-        questions = list((self.config.questions_metadata or {}).values())
-        return not bool(get_http_logic_fallback_reason(questions))
-
     def resolve_block_reason(self) -> str:
         provider = normalize_survey_provider(self.config.survey_provider)
         if provider not in HTTP_RUNTIME_PROVIDERS:
-            return ""
+            return "当前问卷不支持纯 HTTP 提交"
         url = str(self.config.url or "").strip()
         if not url:
             return "问卷链接为空，无法进入纯 HTTP 提交"
@@ -69,24 +61,9 @@ class AsyncHttpSubmitter:
             submit_proxy_lease_factory=submit_proxy_lease_factory,
         )
         if result.failure is not None:
-            _record_provider_failure(result.failure, operation="提交")
+            result.failure.record("提交")
             raise result.failure.exception
         return result.submitted
-
-
-def _record_provider_failure(failure: ProviderFailure, *, operation: str) -> None:
-    category = failure.category.value
-    logging.error(
-        "Provider[%s] %s失败 category=%s error=%s %s",
-        failure.provider,
-        operation,
-        category,
-        type(failure.exception).__name__,
-        failure.message,
-    )
-    add_note = getattr(failure.exception, "add_note", None)
-    if callable(add_note):
-        add_note(f"provider={failure.provider}; category={category}")
 
 
 __all__ = ["AsyncHttpSubmitter", "HTTP_RUNTIME_PROVIDERS"]

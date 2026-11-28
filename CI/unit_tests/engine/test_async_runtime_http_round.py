@@ -4,13 +4,12 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-
-import software.core.engine.async_runtime_loop as runtime_loop
-import software.core.engine.async_round_resources as round_resources
-from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.providers.contracts import SurveyQuestionMeta
 
+import software.core.engine.async_round_resources as round_resources
+import software.core.engine.async_runtime_loop as runtime_loop
 from CI.unit_tests.engine.async_runtime_loop_fakes import _build_runner
+from software.core.task import ExecutionConfig, ExecutionState
 
 
 class AsyncRuntimeHttpRoundTests:
@@ -42,7 +41,7 @@ class AsyncRuntimeHttpRoundTests:
         assert ctx.stop_event.is_set()
 
     @pytest.mark.asyncio
-    async def test_uses_http_runtime_respects_logic_parse_status(self) -> None:
+    async def test_http_runtime_block_reason_respects_logic_parse_status(self) -> None:
         config = ExecutionConfig(url="https://www.wjx.cn/vm/demo.aspx", survey_provider="wjx")
         config.questions_metadata = {
             1: SurveyQuestionMeta(
@@ -56,7 +55,7 @@ class AsyncRuntimeHttpRoundTests:
         }
         runner, _state, _ctx, _scheduler = _build_runner(config=config)
 
-        assert runner._uses_http_runtime() is True
+        assert runner.http_submitter.resolve_block_reason() == ""
 
         config.questions_metadata = {
             1: SurveyQuestionMeta(
@@ -68,8 +67,7 @@ class AsyncRuntimeHttpRoundTests:
             2: SurveyQuestionMeta(num=2, title="Q2"),
         }
 
-        assert runner._uses_http_runtime() is False
-        assert "第1题" in runner._resolve_http_runtime_block_reason()
+        assert "第1题" in runner.http_submitter.resolve_block_reason()
 
     @pytest.mark.asyncio
     async def test_run_blocks_unsupported_http_logic_without_fallback(self) -> None:

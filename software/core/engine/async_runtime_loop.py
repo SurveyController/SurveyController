@@ -5,43 +5,46 @@ import logging
 import random
 from typing import Any, Optional
 
-from software.core.ai.runtime import AIRuntimeError
 from surveycore.core.engine.async_events import AsyncRunContext, ThreadEventProxy
-from software.core.engine.async_http_submitter import AsyncHttpSubmitter
-from software.core.engine.async_proxy_session import AsyncProxySession
-from software.core.engine.async_round_resources import (
-    AsyncRoundResources,
-    JOINT_PRE_ANSWER_ATTEMPT_REQUEUE_DELAY_SECONDS,
-    JOINT_PRE_ANSWER_TIMEOUT,
-)
 from surveycore.core.engine.async_scheduler import AsyncScheduler
-from software.core.engine.failure_reason import FailureReason
-from software.core.engine.run_stop_policy import RunStopPolicy
-from software.core.engine.submission_attempt import AttemptState, SubmissionAttempt
-from software.application.run_phases import ProgressKind
-from software.core.engine.runtime_control_port import RuntimeControlPort
-from software.core.engine.runtime_error_handlers import (
-    handle_ai_runtime_error as _handle_ai_runtime_error_impl,
-)
-from software.core.engine.runtime_error_handlers import handle_submission_verification_error
-from software.core.engine.runtime_error_handlers import handle_survey_provider_unavailable_error
-from software.core.task import ExecutionConfig, ExecutionState
-from software.providers.contracts import ProviderSubmissionRejectedError
 from surveycore.providers.errors import (
     SubmissionVerificationRequiredError,
     SurveyProviderUnavailableAtRuntimeError,
 )
+from surveycore.providers.http_progress import update_http_submit_step
+
 import software.network.http as http_client
+from software.application.run_phases import ProgressKind
+from software.core.ai.runtime import AIRuntimeError
+from software.core.engine.async_http_submitter import AsyncHttpSubmitter
+from software.core.engine.async_proxy_session import AsyncProxySession
+from software.core.engine.async_round_resources import (
+    JOINT_PRE_ANSWER_ATTEMPT_REQUEUE_DELAY_SECONDS,
+    JOINT_PRE_ANSWER_TIMEOUT,
+    AsyncRoundResources,
+)
+from software.core.engine.failure_reason import FailureReason
+from software.core.engine.run_stop_policy import RunStopPolicy
+from software.core.engine.runtime_control_port import RuntimeControlPort
+from software.core.engine.runtime_error_handlers import (
+    handle_ai_runtime_error as _handle_ai_runtime_error_impl,
+)
+from software.core.engine.runtime_error_handlers import (
+    handle_submission_verification_error,
+    handle_survey_provider_unavailable_error,
+)
+from software.core.engine.submission_attempt import AttemptState, SubmissionAttempt
+from software.core.task import ExecutionConfig, ExecutionState
 from software.network.http.submission import SubmissionConnectionError
+from software.network.proxy.api import ProxyApiFatalError
 from software.network.session_policy import (
+    SubmitProxyUnavailableError,
     _discard_unresponsive_proxy,
     _mark_proxy_temporarily_bad,
-    SubmitProxyUnavailableError,
     acquire_submit_proxy,
     release_submit_proxy,
 )
-from software.network.proxy.api import ProxyApiFatalError
-from surveycore.providers.http_progress import update_http_submit_step
+from software.providers.contracts import ProviderSubmissionRejectedError
 
 _NETWORK_RETRY_DELAY_SECONDS = 1.0
 _UNKNOWN_SUBMISSION_STOP_THRESHOLD = 5
@@ -67,14 +70,7 @@ class AsyncSlotRunner:
         self.runtime_bridge = runtime_bridge
         self.stop_proxy = ThreadEventProxy(run_context.stop_event, loop=asyncio.get_running_loop())
         self.stop_policy = RunStopPolicy(config, state, runtime_bridge)
-        self.proxy_session = AsyncProxySession(
-            config=config,
-            state=state,
-            slot_label=self.slot_label,
-            stop_signal=self.stop_proxy,
-            runtime_bridge=runtime_bridge,
-            update_step=self._update_step,
-        )
+        self.proxy_session = AsyncProxySession(state=state)
         self.round_resources = AsyncRoundResources(
             config=config,
             state=state,
@@ -89,7 +85,6 @@ class AsyncSlotRunner:
             state=state,
             slot_label=self.slot_label,
         )
-        self._joint_pre_answer_timed_out = False
 
     def _update_status(self, status_text: str, *, running: bool = True) -> None:
         try:
@@ -126,16 +121,6 @@ class AsyncSlotRunner:
             self.stop_policy.trigger_target_reached_stop(self.stop_proxy)
             return True
         return False
-
-    async def _sleep_or_stop(self, seconds: float) -> bool:
-        delay = max(0.0, float(seconds or 0.0))
-        if delay <= 0:
-            return self.run_context.stop_requested()
-        try:
-            await asyncio.wait_for(self.run_context.stop_event.wait(), timeout=delay)
-            return True
-        except asyncio.TimeoutError:
-            return self.run_context.stop_requested()
 
     async def _acquire_dispatch_token(self) -> int | None:
         acquire_task = asyncio.create_task(self.scheduler.acquire())
@@ -262,12 +247,6 @@ class AsyncSlotRunner:
             state=self.state,
         )
 
-    def _uses_http_runtime(self) -> bool:
-        return self.http_submitter.uses_http_runtime()
-
-    def _resolve_http_runtime_block_reason(self) -> str:
-        return self.http_submitter.resolve_block_reason()
-
     def _block_http_runtime(self, reason: str) -> None:
         message = str(reason or "").strip() or "当前问卷不支持纯 HTTP 提交"
         logging.error("会话[%s]已阻止纯 HTTP 提交：%s", self.slot_label, message)
@@ -335,19 +314,6 @@ class AsyncSlotRunner:
         )
 
     async def _run_http_runtime(self) -> None:
-        block_reason = self._resolve_http_runtime_block_reason()
-        if block_reason:
-            self._block_http_runtime(block_reason)
-            try:
-                self.state.release_joint_sample(self.slot_label)
-                self.state.release_reverse_fill_sample(self.slot_label, requeue=True)
-                self.state.mark_thread_finished(
-                    self.slot_label, status_text=self._resolve_finished_status_text()
-                )
-            except Exception:
-                logging.info("阻止纯 HTTP 提交后的收尾状态更新失败", exc_info=True)
-            return
-
         self._update_status("HTTP 会话启动", running=True)
         while True:
             if await self._should_stop_loop():
@@ -359,7 +325,6 @@ class AsyncSlotRunner:
             dispatch_delay_seconds = 0.0
             attempt = SubmissionAttempt()
             try:
-                self._joint_pre_answer_timed_out = False
                 await self._update_http_step("准备请求")
                 if not await self._prepare_round_context():
                     should_requeue_dispatch = False
@@ -516,8 +481,9 @@ class AsyncSlotRunner:
 
     async def run(self) -> None:
         try:
-            if not self._uses_http_runtime():
-                self._block_http_runtime(self._resolve_http_runtime_block_reason())
+            block_reason = self.http_submitter.resolve_block_reason()
+            if block_reason:
+                self._block_http_runtime(block_reason)
                 return
             await self._run_http_runtime()
         finally:

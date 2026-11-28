@@ -9,8 +9,14 @@ from PySide6.QtCore import QObject, Signal, Slot
 from software.app.bootstrap import ApplicationDependencies, create_application_dependencies
 from software.app.question_media_adapter import fetch_question_media as fetch_question_media_bytes
 from software.application.events import ApplicationEvent
-from software.application.models import RuntimeSnapshot, SurveySnapshot
 from software.application.interactions import InteractionBroker, InteractionRequest
+from software.application.models import RuntimeSnapshot, SurveySnapshot
+from software.application.ports import ProxyOperationsPort
+from software.application.run_service import RunApplicationService
+from software.application.run_state_store import RunStateStore
+from software.application.survey_parse_service import SurveyParseService
+from software.core.config.codec import build_runtime_config_snapshot
+from software.core.config.schema import RuntimeConfig
 from software.ui.controller.presentation import (
     RuntimeViewDict,
     interaction_view,
@@ -18,12 +24,6 @@ from software.ui.controller.presentation import (
     runtime_view,
     survey_view,
 )
-from software.application.ports import ProxyOperationsPort
-from software.application.run_service import RunApplicationService
-from software.application.run_state_store import RunStateStore
-from software.application.survey_parse_service import SurveyParseService
-from software.core.config.codec import build_runtime_config_snapshot
-from software.core.config.schema import RuntimeConfig
 from software.ui.controller.ui_dispatcher import UiCallbackDispatcher
 
 
@@ -143,25 +143,9 @@ class RunController(QObject):
     def get_survey_snapshot(self) -> SurveySnapshot:
         return survey_view(self._state_store.get_survey_snapshot())
 
-    def get_runtime_ui_state(self) -> dict[str, Any]:
-        return dict(self.get_runtime_snapshot().get("settings") or {})
-
-    def update_runtime_settings(self, *, emit: bool = True, **updates: Any) -> dict[str, Any]:
-        state = self._state_store.update_runtime_settings(
-            emit=emit,
-            lock_threads=self._command_service.threads_update_locked(),
-            **updates,
-        )
-        self._command_service.sync_runtime_settings(state)
-        return state
-
-    def set_runtime_ui_state(self, emit: bool = True, **updates: Any) -> dict[str, Any]:
-        return self.update_runtime_settings(emit=emit, **updates)
-
     def hydrate_from_config(self, cfg: RuntimeConfig) -> RuntimeConfig:
         self.config = cfg
         self._parse_service.hydrate_from_config(cfg)
-        self._command_service.sync_runtime_settings(self.get_runtime_snapshot().get("settings", {}))
         return cfg
 
     def replace_question_entries(self, entries: Any, questions_info: Any = None) -> SurveySnapshot:
@@ -169,12 +153,6 @@ class RunController(QObject):
             entries,
             questions_info=questions_info,
         )
-
-    def write_runtime_settings_to_config(self, config: RuntimeConfig) -> RuntimeConfig:
-        return self._state_store.write_runtime_settings_to_config(config)
-
-    def write_to_config(self, config: RuntimeConfig) -> RuntimeConfig:
-        return self.write_runtime_settings_to_config(config)
 
     def parse_survey(self, url: str) -> None:
         self._parse_service.parse_survey(url)
@@ -185,15 +163,6 @@ class RunController(QObject):
         coro_factory: Callable[[], Coroutine[Any, Any, Any]],
     ) -> Future[Any]:
         return self._async_engine_client.submit_ui_task(task_name, coro_factory)
-
-    def submit_random_ip_health_check(self) -> Future[dict[str, str]]:
-        return cast(
-            Future[dict[str, str]],
-            self.submit_ui_task(
-                "random-ip-health-check",
-                self.dependencies.random_ip_health.check,
-            ),
-        )
 
     def fetch_question_media(self, source_url: str) -> Future[bytes]:
         return cast(

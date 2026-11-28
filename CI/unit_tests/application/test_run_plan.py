@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import pytest
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
-from software.application.run_plan import compile_run_plan, question_id
+from software.application.run_plan import prepare_run_config, question_id
 from software.core.config.schema import RuntimeConfig
 
 
@@ -29,13 +30,12 @@ def test_run_plan_compiles_detached_config_and_question_ids() -> None:
         questions_info=[SurveyQuestionMeta(num=1, title="满意度", provider_question_id="q1")],
     )
 
-    plan = compile_run_plan(config)
-    first_copy = plan.config
-    first_copy.question_entries[0].probabilities[0] = 0
+    prepared = prepare_run_config(config)
+    assert prepared.question_entries[0].question_id == "wjx:1:q1"
+    prepared.question_entries[0].probabilities[0] = 0
 
     assert config.question_entries[0].probabilities == [1]
-    assert plan.question_ids[0].endswith(":q1")
-    assert plan.config.question_entries[0].probabilities == [1]
+    assert prepare_run_config(config).question_entries[0].probabilities == [1]
 
 
 def test_run_plan_keeps_metadata_identity_when_entries_are_a_subset() -> None:
@@ -49,10 +49,28 @@ def test_run_plan_keeps_metadata_identity_when_entries_are_a_subset() -> None:
     config.questions_info[0].question_id = "question-2"
     config.questions_info[1].question_id = "question-8"
 
-    plan = compile_run_plan(config)
+    prepared = prepare_run_config(config)
 
-    assert plan.question_ids == ("question-8",)
-    assert [question.question_id for question in plan.config.questions_info] == [
+    assert prepared.question_entries[0].question_id == "question-8"
+    assert [question.question_id for question in prepared.questions_info] == [
         "question-2",
         "question-8",
     ]
+
+
+def test_run_config_rejects_duplicate_question_ids() -> None:
+    entry = QuestionEntry(question_type="single", probabilities=[1], question_num=1)
+    config = RuntimeConfig(question_entries=[entry, entry])
+
+    with pytest.raises(ValueError, match="重复的题目 ID"):
+        prepare_run_config(config)
+
+
+def test_run_config_preserves_normalization_and_runtime_credentials() -> None:
+    config = RuntimeConfig(proxy_source=" CUSTOM ", ai_api_key="local-test-key")
+
+    prepared = prepare_run_config(config)
+
+    assert prepared.proxy_source == "custom"
+    assert prepared.ai_api_key == "local-test-key"
+    assert config.proxy_source == " CUSTOM "

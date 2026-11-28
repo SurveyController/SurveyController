@@ -1,27 +1,22 @@
 import asyncio
+import logging
 from collections import deque
 from collections.abc import Iterable
-from dataclasses import dataclass
 from typing import Optional
-import logging
 
 from surveycore.core.engine.stop_signal import StopSignalLike
+from surveycore.core.user_agent import UserAgentProfile
+
+from software.core.config.user_agents import select_user_agent_from_ratios
 from software.core.task import ExecutionState, ProxyLease
 from software.network.config import PROXY_MAX_PROXIES
-from software.network.proxy.pool import coerce_proxy_lease, mask_proxy_for_log
-from software.network.proxy.api import ProxyApiFatalError, fetch_proxy_batch_async
 from software.network.proxy import get_proxy_required_ttl_seconds, proxy_lease_has_sufficient_ttl
-from software.core.config.user_agents import select_user_agent_from_ratios
-from surveycore.core.user_agent import UserAgentProfile
+from software.network.proxy.api import ProxyApiFatalError, fetch_proxy_batch_async
+from software.network.proxy.pool import coerce_proxy_lease, mask_proxy_for_log
+from software.providers.contracts import SubmitProxyLease
 
 _PROXY_WAIT_POLL_SECONDS = 0.3
 _BAD_PROXY_COOLDOWN_SECONDS = 180.0
-
-
-@dataclass(frozen=True)
-class SubmitProxyLease:
-    address: Optional[str]
-    expire_ts: float = 0.0
 
 
 class SubmitProxyUnavailableError(RuntimeError):
@@ -50,16 +45,8 @@ def release_proxy_fetch_lock(ctx: ExecutionState) -> None:
         ctx.proxy_fetch_async_lock.release()
 
 
-def _active_proxy_addresses_locked(
-    ctx: ExecutionState, *, exclude_thread_name: str = ""
-) -> set[str]:
-    return ctx.active_proxy_addresses_locked(exclude_thread_name=exclude_thread_name)
-
-
-def _blocked_proxy_addresses_locked(
-    ctx: ExecutionState, *, exclude_thread_name: str = ""
-) -> set[str]:
-    blocked = _active_proxy_addresses_locked(ctx, exclude_thread_name=exclude_thread_name)
+def _blocked_proxy_addresses_locked(ctx: ExecutionState) -> set[str]:
+    blocked = ctx.active_proxy_addresses_locked()
     blocked.update(ctx.successful_proxy_addresses_locked())
     return blocked
 
@@ -97,20 +84,10 @@ def _mark_proxy_temporarily_bad(
     )
 
 
-def _cooldown_proxy_addresses_locked(ctx: ExecutionState) -> set[str]:
-    ctx._purge_expired_proxy_cooldowns_locked()
-    return {
-        str(address or "").strip()
-        for address, cooldown_until in ctx.proxy_cooldown_until_by_address.items()
-        if str(address or "").strip() and float(cooldown_until or 0.0) > 0.0
-    }
-
-
 def _purge_unusable_proxy_pool_locked(
     ctx: ExecutionState,
     *,
     required_ttl: Optional[int] = None,
-    blocked_addresses: Optional[set[str]] = None,
 ) -> set[str]:
     ctx._purge_expired_proxy_cooldowns_locked()
     required_ttl_seconds = (
@@ -156,7 +133,6 @@ def _pop_available_proxy_lease_locked(ctx: ExecutionState) -> Optional[ProxyLeas
     _purge_unusable_proxy_pool_locked(
         ctx,
         required_ttl=required_ttl,
-        blocked_addresses=blocked_addresses,
     )
     pool = _ensure_proxy_pool_deque_locked(ctx)
     while pool:
@@ -185,7 +161,6 @@ def _merge_fetched_proxy_leases_locked(
     existing = _purge_unusable_proxy_pool_locked(
         ctx,
         required_ttl=required_ttl,
-        blocked_addresses=blocked_addresses,
     )
     existing.update(blocked_addresses)
     pool = _ensure_proxy_pool_deque_locked(ctx)
@@ -251,15 +226,6 @@ def _should_stop_proxy_wait(
     if stop_signal is not None and stop_signal.is_set():
         return True
     return bool(getattr(ctx, "stop_event", None) and ctx.stop_event.is_set())
-
-
-def _wait_for_next_proxy_cycle(
-    ctx: ExecutionState,
-    stop_signal: Optional[StopSignalLike],
-    *,
-    timeout: float = _PROXY_WAIT_POLL_SECONDS,
-) -> bool:
-    return ctx.wait_for_runtime_change(stop_signal=stop_signal, timeout=timeout)
 
 
 async def _wait_for_next_proxy_cycle_async(

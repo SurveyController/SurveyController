@@ -1,13 +1,15 @@
 from __future__ import annotations
-from collections import deque
 
 import asyncio
 import threading
+from collections import deque
 from concurrent.futures import Future
 from threading import Event
 from types import SimpleNamespace
 
 import pytest
+from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
+from surveycore.providers.errors import SurveyPausedError
 
 from CI.unit_tests.application.fakes import FakeEngine, FakePreferences, FakeRepository, Harness
 from software.application.configuration import ConfigurationService
@@ -25,8 +27,6 @@ from software.providers.contracts import (
     ProviderFailure,
     ProviderParseResult,
 )
-from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
-from surveycore.providers.errors import SurveyPausedError
 
 
 def test_configuration_and_preferences_use_injected_ports():
@@ -422,7 +422,7 @@ def test_parse_filters_descriptions_and_updates_provider(provider, url):
     assert len(snapshot["questions_info"]) == 1
     assert snapshot["questions_info"][0].title == "Q1"
     assert len(snapshot["question_entries"]) == 1
-    assert state.runtime_settings()["survey_provider"] == provider
+    assert state.get_runtime_snapshot()["settings"]["survey_provider"] == provider
     engine.parse_future = Future()
     service.parse_survey(url)
     engine.parse_future.set_exception(SurveyPausedError("暂停中"))

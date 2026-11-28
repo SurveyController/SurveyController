@@ -43,7 +43,6 @@ class RuntimeSnapshot(TypedDict, total=False):
     paused: bool
     pause_reason: str
     pause_reason_code: str
-    pause_reason_code: str
     stopping: bool
     progress: RuntimeProgress
     threads: RuntimeThreads

@@ -139,9 +139,6 @@ class WorkbenchPresenter:
         self.controller.refresh_random_ip_counter()
         return cfg
 
-    def build_current_config(self) -> RuntimeConfig:
-        return self.state.snapshot()
-
     def build_current_config_snapshot(self) -> RuntimeConfig:
         return build_runtime_config_snapshot(self.state.snapshot())
 

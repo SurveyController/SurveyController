@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
-from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.core.user_agent import UserAgentProfile
 from surveycore.providers.contracts import SurveyDefinition
+
+from software.core.task import ExecutionConfig, ExecutionState
 
 
 class ProviderErrorCategory(StrEnum):
@@ -31,6 +33,18 @@ class ProviderFailure:
     category: ProviderErrorCategory
     message: str
     exception: Exception
+
+    def record(self, operation: str) -> None:
+        category = self.category.value
+        logging.error(
+            "Provider[%s] %s失败 category=%s error=%s %s",
+            self.provider,
+            operation,
+            category,
+            type(self.exception).__name__,
+            self.message,
+        )
+        self.exception.add_note(f"provider={self.provider}; category={category}")
 
 
 @dataclass(frozen=True)
@@ -56,12 +70,12 @@ class ProviderSubmissionResult:
 
 
 @dataclass(frozen=True)
-class ProviderProxyLease:
+class SubmitProxyLease:
     address: str | None
     expire_ts: float = 0.0
 
 
-SubmitProxyLeaseFactory = Callable[[], Awaitable[ProviderProxyLease]]
+SubmitProxyLeaseFactory = Callable[[], Awaitable[SubmitProxyLease]]
 
 
 class ProviderAdapter(Protocol):
@@ -89,8 +103,8 @@ __all__ = [
     "ProviderErrorCategory",
     "ProviderFailure",
     "ProviderParseResult",
-    "ProviderProxyLease",
     "ProviderSubmissionRejectedError",
     "ProviderSubmissionResult",
+    "SubmitProxyLease",
     "SubmitProxyLeaseFactory",
 ]

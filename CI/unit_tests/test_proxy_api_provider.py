@@ -31,17 +31,6 @@ class _Response:
 
 
 class ProxyApiProviderTests:
-    def test_status_payload_formats_online_offline_and_unknown_states(self) -> None:
-        assert provider.format_status_payload({"online": True}) == (
-            "在线：系统正常运行中",
-            "#228B22",
-        )
-        assert provider.format_status_payload({"online": False, "message": "维护中"}) == (
-            "离线：维护中",
-            "#cc0000",
-        )
-        assert provider.format_status_payload([]) == ("未知：返回数据格式异常", "#666666")
-
     def test_parse_proxy_payload_deduplicates_nested_proxy_addresses(self) -> None:
         text = """
         {

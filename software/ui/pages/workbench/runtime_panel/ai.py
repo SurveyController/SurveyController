@@ -1,8 +1,6 @@
-from typing import Any, Optional, cast
 import logging
-from software.logging.log_utils import log_suppressed_exception
-
 from concurrent.futures import Future
+from typing import Any, Optional, cast
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
@@ -10,10 +8,10 @@ from qfluentwidgets import (
     ComboBox,
     ExpandGroupSettingCard,
     FluentIcon,
+    HyperlinkButton,
     IndeterminateProgressRing,
     InfoBarIcon,
     InfoBarPosition,
-    HyperlinkButton,
     LineEdit,
     PasswordLineEdit,
     PlainTextEdit,
@@ -22,11 +20,12 @@ from qfluentwidgets import (
     SettingCardGroup,
 )
 
-from software.ui.widgets.full_width_infobar import FullWidthInfoBar
-from software.ui.helpers.message_bar import InfoBar
-from software.ui.workers.ai_test_worker import ai_test_result
 from software.application.ports import AiSettingsPort
 from software.core.config.schema import RuntimeConfig
+from software.logging.log_utils import log_suppressed_exception
+from software.ui.helpers.message_bar import InfoBar
+from software.ui.widgets.full_width_infobar import FullWidthInfoBar
+from software.ui.workers.ai_test_worker import ai_test_result
 
 
 class AIPromptSettingCard(ExpandGroupSettingCard):
@@ -238,9 +237,6 @@ class RuntimeAISection(QObject):
             self.group,
         )
         self.group.addSettingCard(self.ai_prompt_card)
-
-    def bind_to_layout(self, layout):
-        layout.addWidget(self.group)
 
     def _bind_events(self):
         self.ai_provider_combo.currentIndexChanged.connect(self._on_ai_provider_changed)

@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
-from software.ui.pages.workbench.question_editor import utils as editor_utils
+
 from software.ui.pages.workbench.question_editor import location_options
+from software.ui.pages.workbench.question_editor import utils as editor_utils
 
 
 class QuestionEditorUtilsTests:
-    def test_text_helpers_and_display_question_num(self) -> None:
+    def test_text_helpers_and_normalize_question_num(self) -> None:
         assert editor_utils._shorten_text("", 4) == ""
         assert editor_utils._shorten_text("abc", 4) == "abc"
         assert editor_utils._shorten_text("abcdef", 4) == "abc…"
@@ -19,10 +17,6 @@ class QuestionEditorUtilsTests:
         assert editor_utils._normalize_question_num(None) is None
         assert editor_utils._normalize_question_num("x") is None
 
-        assert editor_utils.resolve_display_question_num({"display_num": "9"}, fallback=1) == 9
-        assert editor_utils.resolve_display_question_num({"num": "7"}, fallback=1) == 7
-        assert editor_utils.resolve_display_question_num(SimpleNamespace(num="5"), fallback=1) == 5
-        assert editor_utils.resolve_display_question_num({}, fallback="3") == 3
         assert (
             editor_utils.resolve_config_question_num({"num": "7", "display_num": "1"}, fallback=1)
             == 7

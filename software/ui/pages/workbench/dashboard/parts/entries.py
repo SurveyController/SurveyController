@@ -4,9 +4,9 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from PySide6.QtWidgets import QDialog
 from shiboken6 import isValid
-
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
+
 from software.ui.pages.workbench.question_editor.wizard_dialog import (
     QuestionWizardBase,
     QuestionWizardDialog,
@@ -222,7 +222,7 @@ class DashboardEntriesMixin:
         is_back: bool = False,
     ) -> None:
         if not entries:
-            self._toast("请先解析问卷或手动添加题目", "warning")
+            self._toast("请先解析问卷或载入配置", "warning")
             if callable(on_finished):
                 on_finished(False)
             return
@@ -280,7 +280,7 @@ class DashboardEntriesMixin:
         survey_title: Optional[str] = None,
     ) -> bool:
         if not entries:
-            self._toast("请先解析问卷或手动添加题目", "warning")
+            self._toast("请先解析问卷或载入配置", "warning")
             return False
         title = survey_title if survey_title is not None else self._survey_title
         reliability_mode_enabled = (

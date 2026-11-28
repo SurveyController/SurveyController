@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from openpyxl import Workbook
-
 from surveycore.core.questions.default_builder import build_default_question_entries
 from surveycore.core.questions.distribution import (
     record_pending_distribution_choice,
@@ -191,9 +190,11 @@ def test_library_answers_commit_shared_samples_and_keep_application_proxy_state(
     assert state.joint_committed_sample_indexes == {0, 1}
     assert state.reverse_fill_runtime is not None
     assert state.reverse_fill_runtime.committed_row_numbers == {1, 2}
-    assert state.snapshot_active_proxy_addresses() == {lease.address}
+    with state.lock:
+        assert state.active_proxy_addresses_locked() == {lease.address}
     assert state.release_proxy_in_use(worker) == lease
-    assert state.snapshot_active_proxy_addresses() == set()
+    with state.lock:
+        assert state.active_proxy_addresses_locked() == set()
     assert state.get_terminal_stop_snapshot()[0] == "target_reached"
     with pytest.raises(AttributeError, match="state.config.proxy_source"):
         state.proxy_source = "default"

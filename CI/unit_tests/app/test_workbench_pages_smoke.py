@@ -306,7 +306,7 @@ def test_workbench_config_projects_random_ip_state_to_all_pages(monkeypatch, qtb
     presenter.apply_config(RuntimeConfig(random_ip_enabled=True))
 
     assert presenter.dashboard.run_setup_panel.random_ip_switch.isChecked()
-    assert presenter.reverse_fill_page.random_ip_cb.isChecked()
+    assert presenter.reverse_fill_page.workspace_panel.random_ip_switch.isChecked()
     assert controller.random_ip_toggle_requests == []
 
     controller.state["random_ip_enabled"] = False
@@ -314,7 +314,7 @@ def test_workbench_config_projects_random_ip_state_to_all_pages(monkeypatch, qtb
     qtbot.waitUntil(
         lambda: (
             not presenter.dashboard.run_setup_panel.random_ip_switch.isChecked()
-            and not presenter.reverse_fill_page.random_ip_cb.isChecked()
+            and not presenter.reverse_fill_page.workspace_panel.random_ip_switch.isChecked()
         )
     )
     assert presenter.state.snapshot().random_ip_enabled is False
@@ -350,7 +350,7 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     assert not card.switchButton.isEnabled()
     assert not card.loadingRing.isHidden()
     assert card.loadingRing.property("surveycontroller_active")
-    qtbot.waitUntil(lambda: not reverse_page.random_ip_cb.isEnabled())
+    qtbot.waitUntil(lambda: not reverse_page.workspace_panel.random_ip_switch.isEnabled())
 
     quota_state["loading_message"] = "正在同步服务端额度"
     controller.runtimeSnapshotChanged.emit(snapshot())
@@ -360,12 +360,17 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     controller.state["random_ip_enabled"] = enable_succeeded
     quota_state.update(loading=False, loading_message="")
     controller.runtimeSnapshotChanged.emit(snapshot())
-    qtbot.waitUntil(lambda: card.switchButton.isEnabled() and reverse_page.random_ip_cb.isEnabled())
+    qtbot.waitUntil(
+        lambda: (
+            card.switchButton.isEnabled()
+            and reverse_page.workspace_panel.random_ip_switch.isEnabled()
+        )
+    )
 
     assert card.loadingRing.isHidden()
     assert not card.loadingRing.property("surveycontroller_active")
     assert card.switchButton.isChecked() is enable_succeeded
-    assert reverse_page.random_ip_cb.isChecked() is enable_succeeded
+    assert reverse_page.workspace_panel.random_ip_switch.isChecked() is enable_succeeded
     assert controller.random_ip_toggle_requests == [True]
 
 

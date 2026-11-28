@@ -1,17 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import replace
-
 import concurrent.futures
 import logging
+from dataclasses import replace
 from typing import Any, Callable
 
-from software.application.events import ApplicationEvent
-from software.application.ports import RuntimeEnginePort
-from software.application.run_state_store import RunStateStore
-from software.core.config.schema import RuntimeConfig
-from software.providers.common import is_supported_survey_url, normalize_survey_parse_url
-from software.providers.contracts import ProviderFailure, ProviderParseResult
 from surveycore.core.questions.config import build_default_question_entries
 from surveycore.providers.contracts import SurveyDefinition
 from surveycore.providers.errors import (
@@ -20,6 +13,13 @@ from surveycore.providers.errors import (
     SurveyPausedError,
     SurveyStoppedError,
 )
+
+from software.application.events import ApplicationEvent
+from software.application.ports import RuntimeEnginePort
+from software.application.run_state_store import RunStateStore
+from software.core.config.schema import RuntimeConfig
+from software.providers.common import is_supported_survey_url, normalize_survey_parse_url
+from software.providers.contracts import ProviderParseResult
 
 
 class SurveyParseService:
@@ -147,7 +147,7 @@ class SurveyParseService:
             try:
                 result = done_future.result()
                 if result.failure is not None:
-                    _record_provider_failure(result.failure)
+                    result.failure.record("解析")
                     raise result.failure.exception
                 if result.definition is None:
                     raise RuntimeError("Provider 返回了空的解析结果")
@@ -196,19 +196,6 @@ class SurveyParseService:
 
     def replace_question_entries(self, entries: Any, *, questions_info: Any = None) -> None:
         self._state_store.replace_question_entries(entries, questions_info=questions_info)
-
-
-def _record_provider_failure(failure: ProviderFailure) -> None:
-    category = failure.category.value
-    logging.error(
-        "Provider[%s] 解析失败 category=%s: %s",
-        failure.provider,
-        category,
-        failure.message,
-    )
-    add_note = getattr(failure.exception, "add_note", None)
-    if callable(add_note):
-        add_note(f"provider={failure.provider}; category={category}")
 
 
 __all__ = ["SurveyParseService"]

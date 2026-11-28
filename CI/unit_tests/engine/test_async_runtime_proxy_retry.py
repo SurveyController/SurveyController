@@ -3,15 +3,14 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-import pytest
 import httpx
-
-import software.core.engine.async_runtime_loop as runtime_loop
-from software.core.engine.failure_reason import FailureReason
-from software.core.task import ExecutionConfig, ProxyLease
+import pytest
 from surveycore.providers.errors import SubmissionVerificationRequiredError
 
+import software.core.engine.async_runtime_loop as runtime_loop
 from CI.unit_tests.engine.async_runtime_loop_fakes import _build_runner
+from software.core.engine.failure_reason import FailureReason
+from software.core.task import ExecutionConfig, ProxyLease
 
 
 class AsyncRuntimeProxyRetryTests:
@@ -32,7 +31,8 @@ class AsyncRuntimeProxyRetryTests:
         pre_submit_active: list[set[str]] = []
 
         async def fake_prepare():
-            pre_submit_active.append(state.snapshot_active_proxy_addresses())
+            with state.lock:
+                pre_submit_active.append(state.active_proxy_addresses_locked())
             return True
 
         async def fake_submit(**kwargs):
@@ -52,7 +52,8 @@ class AsyncRuntimeProxyRetryTests:
         assert pre_submit_active == [set()]
         assert submit_calls[0]["proxy_address"] is None
         assert submit_calls[0]["lease"].address == "http://1.1.1.1:80"
-        assert state.snapshot_active_proxy_addresses() == set()
+        with state.lock:
+            assert state.active_proxy_addresses_locked() == set()
         assert scheduler.release_calls[0]["requeue"] is True
 
     @pytest.mark.asyncio
@@ -129,7 +130,8 @@ class AsyncRuntimeProxyRetryTests:
 
         assert not ctx.stop_event.is_set()
         assert scheduler.release_calls[0]["requeue"] is True
-        assert state.is_proxy_in_cooldown("http://1.1.1.1:80")
+        with state.lock:
+            assert state._is_proxy_in_cooldown_locked("http://1.1.1.1:80")
         assert (
             runner.stop_policy.failure_calls[0]["failure_reason"]
             == FailureReason.SUBMISSION_VERIFICATION_REQUIRED
@@ -164,6 +166,7 @@ class AsyncRuntimeProxyRetryTests:
             is False
         )
 
-        assert not state.is_proxy_in_cooldown(proxy_address)
+        with state.lock:
+            assert not state._is_proxy_in_cooldown_locked(proxy_address)
         assert discarded == ([proxy_address] if error_class is httpx.ConnectTimeout else [])
         assert runner.stop_policy.failure_calls[0]["status_text"] == "代理连接失败，等待重试"

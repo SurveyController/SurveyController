@@ -5,62 +5,10 @@ import random
 import ssl
 import time
 import uuid
-from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from surveycore.wjx.provider.http_runtime import (
-    WJX_PROXY_SUBMISSION_VERIFICATION_MESSAGE as WJX_PROXY_SUBMISSION_VERIFICATION_MESSAGE,
-    WJX_SUBMISSION_VERIFICATION_MESSAGE as WJX_SUBMISSION_VERIFICATION_MESSAGE,
-    WjxChannelProfile as WjxChannelProfile,
-    WjxSubmitResult as WjxSubmitResult,
-    _WJX_DEFAULT_SCENE_ID as _WJX_DEFAULT_SCENE_ID,
-    _WJX_SPECIAL_CHAR_REPLACEMENTS as _WJX_SPECIAL_CHAR_REPLACEMENTS,
-    _WJX_SUBMISSION_VERIFICATION_MARKERS as _WJX_SUBMISSION_VERIFICATION_MARKERS,
-    _WJX_SUBMISSION_VERIFICATION_TEXT as _WJX_SUBMISSION_VERIFICATION_TEXT,
-    _build_jqsign as _build_jqsign,
-    _escape_wjx_submit_text as _escape_wjx_submit_text,
-    _extract_wjx_scene_id as _extract_wjx_scene_id,
-    _format_selected_indices as _format_selected_indices,
-    _format_wjx_starttime as _format_wjx_starttime,
-    _is_wechat_user_agent as _is_wechat_user_agent,
-    _proxy_arg as _proxy_arg,
-    _question_error_label as _question_error_label,
-    _question_items as _question_items,
-    _raise_submit_rejected as _raise_submit_rejected_legacy,
-    _resolve_wjx_channel_profile as _resolve_wjx_channel_profile,
-    _resolve_wjx_submit_start_seconds as _resolve_wjx_submit_start_seconds,
-    _resolve_wjx_submit_timing as _resolve_wjx_submit_timing,
-    _sample_ktimes as _sample_ktimes,
-    _shortid_from_url as _shortid_from_url,
-    _skipped_submitdata_answer as _skipped_submitdata_answer,
-    _submit_domain as _submit_domain,
-    _submitdata_answer as _submitdata_answer,
-    _submitdata_from_actions as _submitdata_from_actions,
-    _extract_empty_gapfill_question_numbers as _extract_empty_gapfill_question_numbers,
-    classify_wjx_submit_response as classify_wjx_submit_response,
-    is_wjx_submission_verification_response as is_wjx_submission_verification_response,
-)
-
-import software.network.http as http_client
-from software.core.config.user_agents import DEFAULT_USER_AGENT, USER_AGENT_PRESETS
-from software.core.ai.batch_runtime import (
-    assert_no_ai_placeholders_in_actions,
-    is_pending_ai_answer,
-    prefill_ai_answers_for_questions,
-)
-from software.core.config.codec import UserAgentProfile
-from surveycore.core.persona.context import record_answer
-from surveycore.core.questions.distribution import record_pending_distribution_choice
-from software.core.task import ExecutionConfig, ExecutionState
-from software.network.proxy.pool import mask_proxy_for_log
-from software.network.http.defaults import DEFAULT_HTTP_HEADERS
-from software.network.http.submission import SubmissionConnectionError, post_submission
-from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
 from surveycore.providers.answering import AnswerAction
-from surveycore.providers.answering.recording import record_answer_action
-from surveycore.providers.http_logic import HttpLogicPlan, build_http_logic_plan
-from surveycore.providers.http_progress import update_http_submit_step
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.errors import (
     SubmissionVerificationRequiredError,
@@ -70,6 +18,67 @@ from surveycore.providers.errors import (
     SurveyProviderUnavailableAtRuntimeError,
     SurveyStoppedError,
 )
+from surveycore.providers.http_logic import HttpLogicPlan, build_http_logic_plan
+from surveycore.providers.http_progress import update_http_submit_step
+from surveycore.wjx.provider.http_runtime import (
+    WjxSubmitResult as WjxSubmitResult,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _build_jqsign as _build_jqsign,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _extract_empty_gapfill_question_numbers as _extract_empty_gapfill_question_numbers,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _extract_wjx_scene_id as _extract_wjx_scene_id,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _format_wjx_starttime as _format_wjx_starttime,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _proxy_arg as _proxy_arg,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _question_items as _question_items,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _raise_submit_rejected as _raise_submit_rejected_legacy,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _resolve_wjx_channel_profile as _resolve_wjx_channel_profile,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _resolve_wjx_submit_timing as _resolve_wjx_submit_timing,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _sample_ktimes as _sample_ktimes,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _shortid_from_url as _shortid_from_url,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _submit_domain as _submit_domain,
+)
+from surveycore.wjx.provider.http_runtime import (
+    _submitdata_from_actions as _submitdata_from_actions,
+)
+from surveycore.wjx.provider.http_runtime import (
+    classify_wjx_submit_response as classify_wjx_submit_response,
+)
+
+import software.network.http as http_client
+from software.core.ai.batch_runtime import (
+    assert_no_ai_placeholders_in_actions,
+    prefill_ai_answers_for_questions,
+    record_ai_aware_answer_action,
+)
+from software.core.config.codec import UserAgentProfile
+from software.core.config.user_agents import DEFAULT_USER_AGENT, USER_AGENT_PRESETS
+from software.core.task import ExecutionConfig, ExecutionState
+from software.network.http.defaults import DEFAULT_HTTP_HEADERS
+from software.network.http.submission import SubmissionConnectionError, post_submission
+from software.network.proxy.pool import mask_proxy_for_log
+from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
 from software.providers.contracts import ProviderSubmissionRejectedError
 from wjx.provider.answering_builders import build_answer_action
 from wjx.provider.parser import _parse_wjx_html, _raise_wjx_page_state_errors
@@ -117,20 +126,6 @@ def _has_tls_certificate_error(exc: BaseException) -> bool:
     return False
 
 
-def _record_action(ctx: ExecutionState, action: AnswerAction, thread_name: str = "") -> None:
-    values = list(action.text_values or ()) + [value for _, value in action.option_fill_texts]
-    if any(is_pending_ai_answer(value) for value in values):
-        action = replace(action, pending_distribution_choices=())
-    record_answer_action(
-        ctx,
-        action,
-        record_answer_fn=record_answer,
-        record_pending_distribution_choice_fn=record_pending_distribution_choice,
-        default_fill_text="",
-        thread_name=thread_name,
-    )
-
-
 async def _load_wjx_page(url: str, *, headers: dict[str, str], proxies: Any) -> str:
     response = await http_client.aget(
         url, timeout=_WJX_PAGE_LOAD_TIMEOUT_SECONDS, headers=headers, proxies=proxies
@@ -147,24 +142,6 @@ async def _load_wjx_page(url: str, *, headers: dict[str, str], proxies: Any) -> 
         raise SurveyProviderUnavailableAtRuntimeError(str(exc)) from exc
     _parse_wjx_html(response.text)
     return str(response.text or "")
-
-
-async def _build_actions(
-    config: ExecutionConfig,
-    ctx: ExecutionState,
-    *,
-    psycho_plan: Any,
-    stop_signal: Any,
-    thread_name: str = "",
-) -> list[AnswerAction]:
-    plan = await _build_action_plan(
-        config,
-        ctx,
-        psycho_plan=psycho_plan,
-        stop_signal=stop_signal,
-        thread_name=thread_name,
-    )
-    return list(plan.actions)
 
 
 async def _build_action_plan(
@@ -196,7 +173,7 @@ async def _build_action_plan(
             allow_ai_placeholder=True,
         )
         if action is not None:
-            _record_action(ctx, action, thread_name)
+            record_ai_aware_answer_action(ctx, action, thread_name)
         return action
 
     plan = await build_http_logic_plan(
@@ -214,7 +191,7 @@ async def _build_action_plan(
     for action in actions:
         before = original_actions.get(int(action.question_num or 0))
         if before is not None and action != before:
-            _record_action(ctx, action, thread_name)
+            record_ai_aware_answer_action(ctx, action, thread_name)
     return HttpLogicPlan(
         actions=tuple(actions),
         skipped_question_nums=plan.skipped_question_nums,
@@ -378,9 +355,7 @@ async def brush_wjx_http(
 
 
 __all__ = [
-    "WJX_SUBMISSION_VERIFICATION_MESSAGE",
     "WjxSubmitResult",
     "brush_wjx_http",
     "classify_wjx_submit_response",
-    "is_wjx_submission_verification_response",
 ]

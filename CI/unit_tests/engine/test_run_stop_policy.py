@@ -1,8 +1,11 @@
 from __future__ import annotations
+
 import threading
+
+from surveycore.core.reverse_fill.schema import ReverseFillSampleRow, ReverseFillSpec
+
 from software.core.engine.failure_reason import FailureReason
 from software.core.engine.run_stop_policy import RunStopPolicy
-from surveycore.core.reverse_fill.schema import ReverseFillSampleRow, ReverseFillSpec
 from software.core.task import ExecutionConfig, ExecutionState
 
 
@@ -144,7 +147,7 @@ class RunStopPolicyTests:
         state = ExecutionState(config=config, cur_fail=2)
         state.joint_reserved_sample_by_thread["Worker-1"] = 0
         state.distribution_pending_by_thread["Worker-1"] = [("q:1", 1, 3)]
-        gui = make_gui_mock("handle_random_ip_submission")
+        gui = make_gui_mock("on_random_ip_submission")
         policy = RunStopPolicy(config, state, gui)
         stop_signal = threading.Event()
         should_stop = policy.record_success(stop_signal, thread_name="Worker-1")
@@ -156,13 +159,13 @@ class RunStopPolicyTests:
         assert state.distribution_runtime_stats["q:1"]["total"] == 1
         assert stop_signal.is_set()
         assert state.get_terminal_stop_snapshot()[0] == "target_reached"
-        gui.handle_random_ip_submission.assert_called_once_with(stop_signal)
+        gui.on_random_ip_submission.assert_called_once_with(stop_signal)
 
     def test_record_success_commits_reverse_fill_row(self, make_gui_mock) -> None:
         state = self._build_reverse_fill_state()
         config = state.config
         state.acquire_reverse_fill_sample("Worker-1")
-        gui = make_gui_mock("handle_random_ip_submission")
+        gui = make_gui_mock("on_random_ip_submission")
         policy = RunStopPolicy(config, state, gui)
         stop_signal = threading.Event()
         should_stop = policy.record_success(stop_signal, thread_name="Worker-1")

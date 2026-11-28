@@ -117,24 +117,3 @@ class RuntimeSettingsState:
         if not (preserve_threads or lock_threads):
             updates["threads"] = getattr(config, "threads", 1)
         return self.update(**updates)
-
-    def write_to_config(self, config: RuntimeConfig) -> RuntimeConfig:
-        state = {**self.DEFAULTS, **self.get()}
-        config.target = max(1, int(state["target"] or 1))
-        config.threads = max(1, int(state["threads"] or 1))
-        config.random_ip_enabled = bool(state["random_ip_enabled"])
-        config.survey_provider = str(state["survey_provider"] or "wjx")
-        config.proxy_source = str(state["proxy_source"] or "default")
-        config.submit_interval = self.normalize_value(
-            "submit_interval",
-            state["submit_interval"],
-        )
-        config.answer_duration = self.normalize_value(
-            "answer_duration",
-            state["answer_duration"],
-        )
-        config.answer_datetime_window = self.normalize_value(
-            "answer_datetime_window",
-            state["answer_datetime_window"],
-        )
-        return config

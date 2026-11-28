@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import QDate, QDateTime, QTime, Qt, Signal
+from PySide6.QtCore import QDate, QDateTime, Qt, QTime, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
@@ -32,7 +32,6 @@ class AnswerDateTimeWindowSettingCard(OptionsSettingCard):
     def __init__(self, icon, title, content, max_seconds: Optional[int] = 30 * 60, parent=None):
         self.max_seconds = None if max_seconds is None else max(0, int(max_seconds))
         self._datetime_window = ("", "")
-        self._enabled_for_provider = False
         self._base_content = str(content or "")
         config_item = OptionsConfigItem(
             "RuntimeAnswerDateTimeWindow",
@@ -262,14 +261,14 @@ class AnswerDateTimeWindowSettingCard(OptionsSettingCard):
         if self._datetime_window != previous:
             self.datetimeWindowChanged.emit(self._datetime_window)
 
-    def set_provider(self, provider: str) -> None:
+    def set_provider(self, provider: str) -> bool:
         enabled = supports_answer_datetime_window(provider)
-        self._enabled_for_provider = enabled
         set_widget_enabled_with_opacity(self._input_container, enabled)
         if enabled:
             self._set_card_content(self._base_content)
-            return
-        self._set_card_content(f"{self._base_content}（仅见数可用）")
+        else:
+            self._set_card_content(f"{self._base_content}（仅见数可用）")
+        return enabled
 
     def _set_card_content(self, content: str) -> None:
         label = getattr(self, "contentLabel", None)

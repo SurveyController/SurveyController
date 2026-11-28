@@ -3,16 +3,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
-from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.core.questions.default_builder import build_default_question_entries
 from surveycore.core.questions.normalization import configure_probabilities
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta, build_survey_definition
-from tencent.provider import http_runtime as qq_http
-from tencent.provider.parser import _standardize_qq_questions
+from surveycore.tencent.provider.parser import _standardize_qq_questions
 
 from CI.unit_tests.providers.http_runtime_fakes import _FakeResponse
+from software.core.task import ExecutionConfig, ExecutionState
+from tencent.provider import http_runtime as qq_http
 
 
 @pytest.mark.asyncio

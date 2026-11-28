@@ -1,13 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QLayout
-
-
-def color_with_alpha(color: QColor, alpha: int) -> QColor:
-    copied = QColor(color)
-    copied.setAlpha(max(0, min(255, int(alpha))))
-    return copied
 
 
 def clear_layout(layout: QLayout) -> None:

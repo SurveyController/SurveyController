@@ -1,23 +1,18 @@
-from datetime import datetime, timezone
 import logging
 import time
-from urllib.parse import urlsplit
+from datetime import datetime, timezone
 from typing import Any, List, Optional, Tuple
+from urllib.parse import urlsplit
 
-import software.network.http as http_client
 from software.core.task import ProxyLease
+from software.logging.log_utils import log_suppressed_exception
 from software.network.config import (
-    PROXY_HEALTH_CHECK_TIMEOUT,
-    PROXY_HEALTH_CHECK_URL,
     PROXY_SOURCE_DEFAULT,
     PROXY_TTL_GRACE_SECONDS,
 )
-from software.logging.log_utils import log_suppressed_exception
 from software.network.proxy.policy.source import (
     _to_non_negative_int,
     get_proxy_minute_by_answer_seconds,
-    get_proxy_source,
-    is_official_proxy_source,
 )
 from software.providers.common import (
     SURVEY_PROVIDER_CREDAMO,
@@ -210,54 +205,6 @@ def _build_default_proxy_leases_from_batch(
     return leases
 
 
-def _proxy_is_responsive(proxy_address: str, skip_for_default: bool = True) -> bool:
-    masked_proxy = _mask_proxy_for_log(proxy_address)
-    if skip_for_default and is_official_proxy_source(get_proxy_source()):
-        return True
-    proxy_address = _normalize_proxy_address(proxy_address) or ""
-    if not proxy_address:
-        return False
-    proxies = {"http": proxy_address, "https": proxy_address}
-    try:
-        start = time.perf_counter()
-        response = http_client.get(
-            PROXY_HEALTH_CHECK_URL, proxies=proxies, timeout=PROXY_HEALTH_CHECK_TIMEOUT
-        )
-        elapsed = time.perf_counter() - start
-    except Exception as exc:
-        logging.info(f"代理 {masked_proxy} 验证失败: {exc}")
-        return False
-    if response.status_code >= 400:
-        logging.warning(f"代理 {masked_proxy} 返回状态码 {response.status_code}")
-        return False
-    logging.info(f"代理 {masked_proxy} 验证通过，耗时 {elapsed:.2f}s")
-    return True
-
-
-async def _proxy_is_responsive_async(proxy_address: str, skip_for_default: bool = True) -> bool:
-    masked_proxy = _mask_proxy_for_log(proxy_address)
-    if skip_for_default and is_official_proxy_source(get_proxy_source()):
-        return True
-    proxy_address = _normalize_proxy_address(proxy_address) or ""
-    if not proxy_address:
-        return False
-    proxies = {"http": proxy_address, "https": proxy_address}
-    try:
-        start = time.perf_counter()
-        response = await http_client.aget(
-            PROXY_HEALTH_CHECK_URL, proxies=proxies, timeout=PROXY_HEALTH_CHECK_TIMEOUT
-        )
-        elapsed = time.perf_counter() - start
-    except Exception as exc:
-        logging.info(f"代理 {masked_proxy} 验证失败: {exc}")
-        return False
-    if response.status_code >= 400:
-        logging.warning(f"代理 {masked_proxy} 返回状态码 {response.status_code}")
-        return False
-    logging.info(f"代理 {masked_proxy} 验证通过，耗时 {elapsed:.2f}s")
-    return True
-
-
 def normalize_proxy_address(proxy_address: Optional[str]) -> Optional[str]:
 
     return _normalize_proxy_address(proxy_address)
@@ -273,21 +220,9 @@ def coerce_proxy_lease(item: Any, *, source: str = "") -> Optional[ProxyLease]:
     return _coerce_proxy_lease(item, source=source)
 
 
-def is_proxy_responsive(proxy_address: str, *, skip_for_default: bool = True) -> bool:
-
-    return _proxy_is_responsive(proxy_address, skip_for_default=skip_for_default)
-
-
-async def is_proxy_responsive_async(proxy_address: str, *, skip_for_default: bool = True) -> bool:
-
-    return await _proxy_is_responsive_async(proxy_address, skip_for_default=skip_for_default)
-
-
 __all__ = [
     "coerce_proxy_lease",
     "get_proxy_required_ttl_seconds",
-    "is_proxy_responsive",
-    "is_proxy_responsive_async",
     "mask_proxy_for_log",
     "normalize_proxy_address",
     "proxy_lease_has_sufficient_ttl",

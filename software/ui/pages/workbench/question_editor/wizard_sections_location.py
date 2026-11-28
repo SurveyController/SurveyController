@@ -5,22 +5,21 @@ from typing import TYPE_CHECKING, Any, Dict, List
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, ComboBox
-from software.ui.helpers.theme_style import apply_font
-
 from surveycore.core.questions.config import QuestionEntry
+
+from software.ui.helpers.theme_style import apply_font
 
 from .location_options import (
     AUTO_LOCATION_TEXT,
-    load_location_provinces,
     _normalize_area_display_name,
     _normalize_province_display_name,
+    load_location_provinces,
 )
 from .utils import _apply_label_color
 
 
 class WizardSectionsLocationMixin:
     if TYPE_CHECKING:
-        _has_content: bool
         location_combo_map: Dict[int, List[Any]]
 
     def _build_location_section(
@@ -30,7 +29,6 @@ class WizardSectionsLocationMixin:
         card: CardWidget,
         card_layout: QVBoxLayout,
     ) -> None:
-        self._has_content = True
         saved_parts = [
             str(item or "").strip() for item in list(getattr(entry, "location_parts", []) or [])[:3]
         ]
