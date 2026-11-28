@@ -112,7 +112,7 @@ class WjxReverseFillTests:
         assert load_wjx_excel_export(score_path).detected_format == REVERSE_FILL_FORMAT_WJX_SCORE
         assert load_wjx_excel_export(text_path).detected_format == REVERSE_FILL_FORMAT_WJX_TEXT
 
-    def test_build_reverse_fill_spec_parses_supported_v1_answers(self) -> None:
+    def test_build_reverse_fill_spec_parses_supported_answers(self) -> None:
         workbook_path = self._track(
             _write_workbook(
                 [

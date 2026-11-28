@@ -8,8 +8,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog
 
 from software.logging.action_logger import log_action
 from software.providers.common import (
-    SURVEY_PROVIDER_CREDAMO,
-    SURVEY_PROVIDER_QQ,
+    SURVEY_PROVIDER_WJX,
     detect_survey_provider,
     is_supported_survey_url,
     is_wjx_survey_url,
@@ -28,21 +27,24 @@ from software.ui.pages.workbench.shared.run_feedback import (
 
 
 def bind_reverse_fill_events(page: Any) -> None:
-    page.qr_btn.clicked.connect(page._on_qr_clicked)
-    page.url_edit.returnPressed.connect(page._on_parse_clicked)
-    page.parse_btn.clicked.connect(page._on_parse_clicked)
-    page.url_edit.textChanged.connect(page._on_url_text_changed)
-    page.file_edit.editingFinished.connect(page._refresh_preview)
-    page.cancel_preview_btn.clicked.connect(page._cancel_preview)
-    page.reverse_fill_threads_spin.valueChanged.connect(page._on_reverse_fill_threads_changed)
-    page.random_ip_cb.toggled.connect(page._on_random_ip_toggled)
-    page.browse_btn.clicked.connect(page._browse_excel_file)
-    page.open_wizard_btn.clicked.connect(page._open_wizard)
+    page.entry_panel.qr_btn.clicked.connect(page._on_qr_clicked)
+    page.entry_panel.url_edit.returnPressed.connect(page._on_parse_clicked)
+    page.entry_panel.parse_btn.clicked.connect(page._on_parse_clicked)
+    page.entry_panel.url_edit.textChanged.connect(page._on_url_text_changed)
+    page.entry_panel.continueRequested.connect(page.open_workspace_step)
+
+    page.workspace_panel.backRequested.connect(page.return_to_entry_step)
+    page.workspace_panel.browseFileRequested.connect(page._browse_excel_file)
+    page.workspace_panel.cancelPreviewRequested.connect(page._cancel_preview)
+    page.workspace_panel.openWizardRequested.connect(page._open_wizard)
+    page.workspace_panel.startRequested.connect(page._on_start_clicked)
+    page.workspace_panel.threadsChanged.connect(page._on_reverse_fill_threads_changed)
+    page.workspace_panel.randomIpToggled.connect(page._on_random_ip_toggled)
+    page.workspace_panel.formatChanged.connect(page._on_format_changed)
+    page.workspace_panel.startRowChanged.connect(page._on_start_row_changed)
+
     clipboard = QApplication.clipboard()
     clipboard.dataChanged.connect(page._on_clipboard_changed)
-    page.start_btn.clicked.connect(page._on_start_clicked)
-    page.resume_btn.clicked.connect(page._on_resume_clicked)
-    page.stop_btn.clicked.connect(page.controller.stop_run)
 
 
 def prepare_reverse_fill_start_target(page: Any) -> bool:
@@ -55,6 +57,9 @@ def prepare_reverse_fill_start_target(page: Any) -> bool:
     if spec is None:
         message = page._last_error or "反填数据还没预检成功，暂时不能启动"
         page._toast(message, "error", duration=3200)
+        return False
+    if int(getattr(spec, "blocking_issue_count", 0) or 0) > 0:
+        page._toast("存在阻塞项，请先处理异常后再开始执行", "warning", duration=3200)
         return False
     effective_target = max(0, int(getattr(spec, "target_num", 0) or 0))
     if effective_target <= 0:
@@ -103,14 +108,14 @@ def on_start_clicked(page: Any) -> None:
     should_reset = bool(coordinator.is_completed_run())
     started = bool(coordinator.start_reverse_fill())
     if started and should_reset:
-        page.progress_bar.setValue(0)
-        page.progress_pct.setText("0%")
+        if hasattr(page, "reset_run_progress"):
+            page.reset_run_progress(int(getattr(page._last_spec, "target_num", 0) or 0))
         set_last_progress(page, 0)
         set_completion_notified(page, False)
 
 
 def browse_excel_file(page: Any) -> None:
-    source_path = page.file_edit.text().strip()
+    source_path = str(getattr(page, "_source_path", "") or "").strip()
     start_dir = os.path.dirname(source_path) if source_path else ""
     path, _ = QFileDialog.getOpenFileName(
         page,
@@ -126,7 +131,20 @@ def browse_excel_file(page: Any) -> None:
 def on_reverse_fill_threads_changed(page: Any, value: int) -> None:
     page._reverse_fill_threads_value = max(1, int(value or 1))
     page.configurationChanged.emit({"reverse_fill_threads": page._reverse_fill_threads_value})
-    page._refresh_preview()
+
+
+def on_format_changed(page: Any, fmt: str) -> None:
+    page._selected_format_value = str(fmt or "auto")
+    page.configurationChanged.emit({"reverse_fill_format": page._selected_format_value})
+    if str(getattr(page, "_source_path", "") or "").strip():
+        page._refresh_preview()
+
+
+def on_start_row_changed(page: Any, value: int) -> None:
+    page._start_row_value = max(1, int(value or 1))
+    page.configurationChanged.emit({"reverse_fill_start_row": page._start_row_value})
+    if str(getattr(page, "_source_path", "") or "").strip():
+        page._refresh_preview()
 
 
 def mime_has_excel_file(event: Any) -> bool:
@@ -152,11 +170,14 @@ def apply_excel_source_path(page: Any, file_path: str) -> None:
     if not is_supported_excel_path(normalized):
         page._toast("请选择 .xlsx 表格文件", "warning", duration=2600)
         return
-    page.file_edit.setText(normalized)
+    page._source_path = normalized
     page.configurationChanged.emit(
         {"reverse_fill_source_path": normalized, "reverse_fill_enabled": True}
     )
     page._refresh_preview()
+    if callable(getattr(page, "_context_ready", None)) and page._context_ready():
+        if hasattr(page, "open_workspace_step"):
+            page.open_workspace_step()
 
 
 def on_parse_clicked(page: Any) -> None:
@@ -171,11 +192,11 @@ def on_parse_clicked(page: Any) -> None:
             duration=3000,
         )
         return
-    provider = detect_survey_provider(url)
-    if not (provider in {SURVEY_PROVIDER_QQ, SURVEY_PROVIDER_CREDAMO} or is_wjx_survey_url(url)):
-        page._toast("链接不是可解析的公开问卷", "error", duration=3000)
+    if not is_wjx_survey_url(url):
+        page._toast("Excel 反填目前仅支持问卷星公开问卷链接", "error", duration=3000)
         return
 
+    provider = detect_survey_provider(url)
     page._parse_requested_from_reverse_fill = True
     page.surveyUrlChanged.emit(url)
     page._toast("正在解析问卷结构...", "info", duration=-1, show_progress=True)
@@ -214,18 +235,19 @@ def on_survey_parsed(page: Any, info: list, title: str) -> None:
         default=page._survey_provider or "",
     )
     page._refresh_preview()
+    if page._survey_provider == SURVEY_PROVIDER_WJX and hasattr(page, "open_workspace_step"):
+        page.open_workspace_step()
     if unsupported_count > 0:
-        message = f"问卷已解析，发现 {unsupported_count} 道反填不能直接覆盖的题型"
         page._toast(
-            message,
+            f"问卷已解析，发现 {unsupported_count} 道反填不能直接覆盖的题型",
             "warning",
             duration=3600,
         )
         return
     page._toast(
-        "问卷已解析，可以继续选择 Excel 做反填预检",
+        "问卷已解析，请选择 Excel 文件开始校验",
         "success",
-        duration=2600,
+        duration=2400,
     )
 
 
@@ -252,17 +274,14 @@ def on_survey_parse_failed(page: Any, error_msg: str) -> None:
 
 def open_wizard(page: Any) -> None:
     if not callable(page._open_wizard_handler):
-        page._toast(
-            "目前无法直接导航至系统向导。您需优先在仪表盘主页完成问卷解析方可继续。",
-            "warning",
-        )
+        page._toast("请先完成问卷解析后再打开配置向导", "warning")
         return
     issue_question_nums = [int(num) for num in page._issue_question_nums if int(num) > 0]
     if not issue_question_nums:
-        page._toast("当前没有需要处理的异常题目。", "warning")
+        page._toast("当前没有需要处理的异常题目", "warning")
         return
     try:
         page._open_wizard_handler(issue_question_nums)
     except Exception as exc:
-        logging.info("打开配置向导异常崩溃", exc_info=True)
-        page._toast(f"触发配置交互向导意外阻断：{exc}", "error")
+        logging.info("打开配置向导失败", exc_info=True)
+        page._toast(f"打开配置向导失败：{exc}", "error")

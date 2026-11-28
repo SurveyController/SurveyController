@@ -131,13 +131,25 @@ class WorkbenchRunCoordinator:
 
         if self.is_completed_run():
             if self.reverse_fill_page is not None:
-                self.reverse_fill_page.progress_bar.setValue(0)
-                self.reverse_fill_page.progress_pct.setText("0%")
-                self.reverse_fill_page.status_label.setText(
-                    f"已提交 0/{cfg.target} 份 | 提交连续失败 0 次"
-                )
+                if hasattr(self.reverse_fill_page, "reset_run_progress"):
+                    self.reverse_fill_page.reset_run_progress(cfg.target)
+                else:
+                    progress_bar = getattr(self.reverse_fill_page, "progress_bar", None)
+                    progress_pct = getattr(self.reverse_fill_page, "progress_pct", None)
+                    status_label = getattr(self.reverse_fill_page, "status_label", None)
+                    if progress_bar is not None:
+                        progress_bar.setValue(0)
+                    if progress_pct is not None:
+                        progress_pct.setText("0%")
+                    if status_label is not None:
+                        status_label.setText(f"已提交 0/{cfg.target} 份 | 提交连续失败 0 次")
                 set_last_progress(self.reverse_fill_page, 0)
                 set_completion_notified(self.reverse_fill_page, False)
+
+        if enable_reverse_fill:
+            execution_panel = getattr(dashboard, "execution_panel", None)
+            if execution_panel is not None and hasattr(execution_panel, "reset_for_new_run"):
+                execution_panel.reset_for_new_run(cfg.target)
 
         self.controller.start_run(cfg)
         log_action(

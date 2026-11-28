@@ -110,3 +110,116 @@ class ReverseFillLogicTests:
         ]
 
         assert logic.iter_supported_drop_paths(urls) == [str(xlsx)]
+
+    def test_build_plan_items_and_summary_cover_normal_fallback_blocked_and_empty(self) -> None:
+        normal_spec = ReverseFillSpec(
+            source_path="demo.xlsx",
+            selected_format=REVERSE_FILL_FORMAT_AUTO,
+            detected_format=REVERSE_FILL_FORMAT_AUTO,
+            start_row=1,
+            total_samples=12,
+            available_samples=12,
+            target_num=12,
+            question_plans=[
+                ReverseFillQuestionPlan(
+                    question_num=1,
+                    title="满意度",
+                    question_type="single",
+                    status=REVERSE_FILL_STATUS_REVERSE,
+                    column_headers=["1、满意度"],
+                    detail="来源列：1、满意度",
+                )
+            ],
+            issues=[],
+        )
+        normal_items = logic.build_plan_items(normal_spec)
+        normal_summary = logic.build_spec_summary(normal_spec, normal_items)
+
+        assert len(normal_items) == 1
+        assert normal_items[0].question_label == "第 1 题 满意度"
+        assert normal_items[0].detail_text == "可正常反填"
+        assert normal_items[0].is_issue is False
+        assert normal_summary.ready_to_start is True
+        assert normal_summary.status_level == "success"
+        assert normal_summary.status_title == "校验通过"
+        assert "·" not in normal_summary.status_title
+
+        fallback_spec = ReverseFillSpec(
+            source_path="demo.xlsx",
+            selected_format=REVERSE_FILL_FORMAT_AUTO,
+            detected_format=REVERSE_FILL_FORMAT_AUTO,
+            start_row=1,
+            total_samples=8,
+            available_samples=8,
+            target_num=8,
+            question_plans=[
+                ReverseFillQuestionPlan(
+                    question_num=1,
+                    title="满意度",
+                    question_type="single",
+                    status=REVERSE_FILL_STATUS_REVERSE,
+                    column_headers=["Q1"],
+                ),
+                ReverseFillQuestionPlan(
+                    question_num=2,
+                    title="建议",
+                    question_type="text",
+                    status=REVERSE_FILL_STATUS_FALLBACK,
+                    column_headers=[],
+                    fallback_ready=True,
+                ),
+            ],
+            issues=[
+                ReverseFillIssue(2, "建议", "warn", "mapping_missing", "未找到列", "将使用常规配置")
+            ],
+        )
+        fallback_items = logic.build_plan_items(fallback_spec)
+        fallback_summary = logic.build_spec_summary(fallback_spec, fallback_items)
+
+        assert fallback_summary.ready_to_start is True
+        assert fallback_summary.fallback_count == 1
+        assert fallback_summary.issue_count == 1
+        assert fallback_summary.status_level == "warning"
+        assert "按常规配置回退" in fallback_summary.status_title
+        assert "·" not in fallback_summary.status_title
+
+        blocked_spec = ReverseFillSpec(
+            source_path="demo.xlsx",
+            selected_format=REVERSE_FILL_FORMAT_AUTO,
+            detected_format=REVERSE_FILL_FORMAT_AUTO,
+            start_row=1,
+            total_samples=5,
+            available_samples=5,
+            target_num=5,
+            question_plans=[
+                ReverseFillQuestionPlan(
+                    question_num=1,
+                    title="排序",
+                    question_type="order",
+                    status=REVERSE_FILL_STATUS_BLOCKED,
+                    column_headers=[],
+                )
+            ],
+            issues=[ReverseFillIssue(1, "排序", "block", "unsupported", "不支持反填", "请先处理")],
+        )
+        blocked_summary = logic.build_spec_summary(blocked_spec)
+        assert blocked_summary.ready_to_start is False
+        assert blocked_summary.blocking_count == 1
+        assert blocked_summary.status_level == "error"
+        assert blocked_summary.status_detail == "不支持反填"
+
+        empty_spec = ReverseFillSpec(
+            source_path="demo.xlsx",
+            selected_format=REVERSE_FILL_FORMAT_AUTO,
+            detected_format=REVERSE_FILL_FORMAT_AUTO,
+            start_row=10,
+            total_samples=5,
+            available_samples=0,
+            target_num=0,
+            question_plans=[],
+            issues=[],
+        )
+        empty_summary = logic.build_spec_summary(empty_spec)
+        assert empty_summary.ready_to_start is False
+        assert empty_summary.status_level == "warning"
+        assert empty_summary.status_title == "没有可用样本"

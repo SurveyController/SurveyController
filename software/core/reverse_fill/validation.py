@@ -208,7 +208,7 @@ def build_reverse_fill_spec(
     _check_cancelled(cancellation_check)
     provider = normalize_survey_provider(survey_provider, default=SURVEY_PROVIDER_WJX)
     if provider != SURVEY_PROVIDER_WJX:
-        raise ValueError("反填 V1 目前只支持问卷星")
+        raise ValueError("反填目前只支持问卷星")
     if not questions_info:
         raise ValueError("当前还没有解析出问卷题目，无法校验反填")
 
@@ -334,7 +334,7 @@ def build_reverse_fill_spec(
             continue
 
         if not supports_reverse_fill_runtime(question_type, info):
-            reason = "当前题型或题目结构不在反填 V1 支持范围内"
+            reason = "当前题型或题目结构暂不支持反填"
             issues.append(
                 _question_issue(
                     question_num=question_num,
@@ -389,7 +389,7 @@ def build_reverse_fill_spec(
 
         ordered_columns = columns
         if question_type in {"single", "dropdown", "scale", "score", "text"} and len(columns) != 1:
-            reason = "这道题在 Excel 中对应了多列，V1 无法确认唯一答案列"
+            reason = "这道题在 Excel 中对应了多列，无法确认唯一答案列"
             issues.append(
                 _question_issue(
                     question_num=question_num,
@@ -544,11 +544,11 @@ def build_reverse_fill_spec(
                 reason = "多选题的选项列、0/1 标记或选择数量与问卷要求不匹配"
             elif question_type in {"single", "dropdown", "scale", "score", "matrix"}:
                 if export.selected_format == REVERSE_FILL_FORMAT_WJX_SEQUENCE:
-                    reason = "这道题在样本中出现了超范围序号或 V1 不支持的复合值"
+                    reason = "这道题在样本中出现了超范围序号或不支持的复合值"
                 else:
-                    reason = "这道题在样本中出现了无法匹配选项的值或 V1 不支持的复合值"
+                    reason = "这道题在样本中出现了无法匹配选项的值或不支持的复合值"
             else:
-                reason = "这道题在样本中出现了 V1 无法稳定回放的值"
+                reason = "这道题在样本中出现了无法稳定回放的值"
             issues.append(
                 _question_issue(
                     question_num=question_num,

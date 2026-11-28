@@ -272,26 +272,28 @@ def test_reverse_fill_page_builds_and_updates_config(monkeypatch, qtbot, tmp_pat
         [QuestionEntry("single", [1, 1], question_num=1)],
         survey_provider="wjx",
     )
-    page.file_edit.setText(str(xlsx))
-    page._last_spec = SimpleNamespace(target_num=3)
+    page._run_coordinator = SimpleNamespace(has_question_entries=lambda: True)
+    page._source_path = str(xlsx)
 
     changes: list[dict] = []
     page.configurationChanged.connect(changes.append)
     page._apply_excel_source_path(str(xlsx))
     page._on_reverse_fill_threads_changed(3)
+    page._last_spec = SimpleNamespace(target_num=3, blocking_issue_count=0)
+    page._sync_start_button_state()
     page.on_run_state_changed(True)
     page.update_status("正在初始化", 0, 3)
     page.update_status("运行中", 2, 3)
     page.on_run_state_changed(False)
 
-    assert page.parse_btn.text() == "解析"
+    assert page.parse_btn.text() == "解析问卷"
     assert controller.parse_calls == ["https://www.wjx.cn/vm/demo.aspx"]
     assert changes[0] == {
         "reverse_fill_source_path": str(xlsx),
         "reverse_fill_enabled": True,
     }
     assert changes[-1] == {"reverse_fill_threads": 3}
-    assert page.stop_btn.isEnabled() is False
+    assert page.start_btn.isEnabled() is True
 
 
 def test_workbench_config_projects_random_ip_state_to_all_pages(monkeypatch, qtbot) -> None:
@@ -382,7 +384,7 @@ def test_workbench_user_edits_reach_saved_and_run_config(monkeypatch, qtbot, tmp
     source.write_bytes(b"placeholder")
     source_path = str(source)
     presenter.reverse_fill_page._apply_excel_source_path(source_path)
-    presenter.reverse_fill_page.reverse_fill_threads_spin.setValue(2)
+    presenter.reverse_fill_page.threads_card.slider.setValue(2)
     panel.ai_section.ai_model_edit.setText("draft-model")
     panel.ai_section.ai_model_edit.editingFinished.emit()
 

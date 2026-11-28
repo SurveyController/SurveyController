@@ -50,6 +50,7 @@ class MainWindowLazyPagesMixin:
             FluentIcon.SYNC,
             "反填",
             position=NavigationItemPosition.TOP,
+            isTransparent=True,
         )
         self.navigationInterface.addItem(
             routeKey="logs",

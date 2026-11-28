@@ -25,22 +25,6 @@ class _Signal:
         self.values.append(value)
 
 
-class _ProgressBar:
-    def __init__(self) -> None:
-        self.values: list[int] = []
-
-    def setValue(self, value: int) -> None:
-        self.values.append(value)
-
-
-class _Label:
-    def __init__(self) -> None:
-        self.values: list[str] = []
-
-    def setText(self, value: str) -> None:
-        self.values.append(value)
-
-
 def _make_page() -> SimpleNamespace:
     return SimpleNamespace(
         _last_spec=None,
@@ -48,18 +32,21 @@ def _make_page() -> SimpleNamespace:
         _parsed_url="https://www.wjx.cn/vm/test.aspx",
         _survey_provider="",
         _survey_title="",
+        _source_path="",
         _parse_requested_from_reverse_fill=False,
         _reverse_fill_threads_value=1,
+        _selected_format_value="auto",
+        _start_row_value=1,
         _issue_question_nums=[],
         _open_wizard_handler=None,
         _toast=MagicMock(),
         _refresh_preview=MagicMock(),
+        _context_ready=MagicMock(return_value=True),
+        open_workspace_step=MagicMock(),
+        reset_run_progress=MagicMock(),
         surveyUrlChanged=_Signal(),
         configurationChanged=_Signal(),
         url_edit=_Edit("https://www.wjx.cn/vm/test.aspx"),
-        file_edit=_Edit(""),
-        progress_bar=_ProgressBar(),
-        progress_pct=_Label(),
         controller=SimpleNamespace(parse_survey=MagicMock(), survey_provider="wjx"),
     )
 
@@ -74,6 +61,13 @@ class ReverseFillActionsTests:
         page._refresh_preview.assert_not_called()
         page._toast.assert_called_once()
 
+    def test_prepare_start_target_blocks_when_blocking_issues_exist(self) -> None:
+        page = _make_page()
+        page._last_spec = SimpleNamespace(target_num=5, blocking_issue_count=1)
+
+        assert actions.prepare_reverse_fill_start_target(page) is False
+        page._toast.assert_called_once()
+
     def test_prepare_start_target_and_start_clicked_cover_reset_flow(self) -> None:
         coordinator = SimpleNamespace(
             set_reverse_fill_target=MagicMock(),
@@ -81,7 +75,7 @@ class ReverseFillActionsTests:
             start_reverse_fill=MagicMock(return_value=True),
         )
         page = _make_page()
-        page._last_spec = SimpleNamespace(target_num=3)
+        page._last_spec = SimpleNamespace(target_num=3, blocking_issue_count=0)
         page._run_coordinator = coordinator
 
         with (
@@ -92,13 +86,12 @@ class ReverseFillActionsTests:
             actions.on_start_clicked(page)
 
         coordinator.set_reverse_fill_target.assert_called_with(3)
-        assert page.progress_bar.values == [0]
-        assert page.progress_pct.values == ["0%"]
+        page.reset_run_progress.assert_called_once_with(3)
         set_progress.assert_called_once_with(page, 0)
         set_notified.assert_called_once_with(page, False)
 
         bad_page = _make_page()
-        bad_page._last_spec = SimpleNamespace(target_num=0)
+        bad_page._last_spec = SimpleNamespace(target_num=0, blocking_issue_count=0)
         assert actions.prepare_reverse_fill_start_target(bad_page) is False
         bad_page._toast.assert_called()
 
@@ -109,11 +102,7 @@ class ReverseFillActionsTests:
 
         with (
             patch.object(actions, "is_supported_survey_url", return_value=True),
-            patch.object(
-                actions,
-                "is_wjx_survey_url",
-                return_value=True,
-            ),
+            patch.object(actions, "is_wjx_survey_url", return_value=True),
         ):
             assert actions.validate_reverse_fill_start_url(page) is True
 
@@ -122,21 +111,26 @@ class ReverseFillActionsTests:
             assert actions.validate_reverse_fill_start_url(page) is False
 
         actions.apply_excel_source_path(page, str(xlsx_path))
-        assert page.file_edit.text() == str(xlsx_path)
-        page._refresh_preview.assert_called()
+        assert page._source_path == str(xlsx_path)
+        page._refresh_preview.assert_called_once()
+        page.open_workspace_step.assert_called_once()
 
         page._refresh_preview.reset_mock()
         actions.apply_excel_source_path(page, str(tmp_path / "bad.txt"))
         page._toast.assert_called()
 
+        page.url_edit.setText("https://wj.qq.com/s2/123/abc/")
+        with (
+            patch.object(actions, "is_supported_survey_url", return_value=True),
+            patch.object(actions, "is_wjx_survey_url", return_value=False),
+        ):
+            actions.on_parse_clicked(page)
+        page.controller.parse_survey.assert_not_called()
+
         page.url_edit.setText("https://wjx.cn/test")
         with (
             patch.object(actions, "is_supported_survey_url", return_value=True),
-            patch.object(
-                actions,
-                "detect_survey_provider",
-                return_value="wjx",
-            ),
+            patch.object(actions, "detect_survey_provider", return_value="wjx"),
             patch.object(actions, "is_wjx_survey_url", return_value=True),
             patch.object(actions, "log_action") as log_action,
         ):
@@ -145,6 +139,25 @@ class ReverseFillActionsTests:
         assert page.surveyUrlChanged.values == ["https://wjx.cn/test"]
         page.controller.parse_survey.assert_called_once_with("https://wjx.cn/test")
         log_action.assert_called_once()
+
+    def test_threads_format_and_start_row_change_handlers(self) -> None:
+        page = _make_page()
+        page._source_path = "D:/demo.xlsx"
+
+        actions.on_reverse_fill_threads_changed(page, 4)
+        assert page._reverse_fill_threads_value == 4
+        assert page.configurationChanged.values[-1] == {"reverse_fill_threads": 4}
+        page._refresh_preview.assert_not_called()
+
+        actions.on_format_changed(page, "wjx_sequence")
+        assert page._selected_format_value == "wjx_sequence"
+        assert page.configurationChanged.values[-1] == {"reverse_fill_format": "wjx_sequence"}
+        assert page._refresh_preview.call_count == 1
+
+        actions.on_start_row_changed(page, 3)
+        assert page._start_row_value == 3
+        assert page.configurationChanged.values[-1] == {"reverse_fill_start_row": 3}
+        assert page._refresh_preview.call_count == 2
 
     def test_parse_result_failure_and_open_wizard_cover_feedback_paths(self) -> None:
         page = _make_page()
@@ -162,6 +175,7 @@ class ReverseFillActionsTests:
         replace_progress.assert_called_once_with(page)
         assert page._survey_title == "标题"
         assert page._parsed_url == "https://wjx.cn/test"
+        page.open_workspace_step.assert_called_once()
         page._toast.assert_called()
 
         page._parse_requested_from_reverse_fill = True
