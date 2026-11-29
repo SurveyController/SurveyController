@@ -5,21 +5,18 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
-    QHBoxLayout,
     QFileDialog,
 )
 from PySide6.QtGui import QFont, QTextCursor
+from shiboken6 import isValid
 from qfluentwidgets import (
-    SubtitleLabel,
-    PushButton,
     InfoBarPosition,
-    FluentIcon as FIF,
     isDarkTheme,
     qconfig,
     PlainTextEdit,
 )
 from software.ui.helpers.message_bar import InfoBar
-from software.ui.helpers.theme_style import apply_log_terminal_style
+from software.ui.helpers.theme_style import apply_log_terminal_style, apply_transparent_surface
 from software.logging.log_utils import (
     LOG_BUFFER_HANDLER,
     export_full_log_to_file,
@@ -57,8 +54,9 @@ class _LogRefreshBridge(QObject):
 
 
 class LogPage(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, embedded: bool = True):
         super().__init__(parent)
+        self._embedded = bool(embedded)
         self._force_full_refresh = True
         self._last_seen_record = None
         self._stick_to_bottom = True
@@ -67,27 +65,18 @@ class LogPage(QWidget):
         self._refresh_bridge = _LogRefreshBridge(self)
         self._refresh_bridge.changed.connect(self._schedule_refresh)
         self._listener_id = LOG_BUFFER_HANDLER.add_listener(self._on_log_buffer_changed)
+        apply_transparent_surface(self)
         self._build_ui()
-        self._bind_events()
         self._load_last_session_logs()
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setInterval(max(1000, int(LOG_REFRESH_INTERVAL_MS or 0)))
         self._refresh_timer.timeout.connect(self.refresh_logs)
+        self.destroyed.connect(self.stop_monitoring)
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
-
-        layout.addWidget(SubtitleLabel("日志", self))
-
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
-
-        self.save_btn = PushButton("导出到文件", self, FIF.SAVE)
-        toolbar.addWidget(self.save_btn)
-        toolbar.addStretch(1)
-        layout.addLayout(toolbar)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
 
         self.log_view = PlainTextEdit(self)
         self.log_view.setReadOnly(True)
@@ -120,9 +109,6 @@ class LogPage(QWidget):
 
         layout.addWidget(self.log_view, 1)
 
-    def _bind_events(self):
-        self.save_btn.clicked.connect(self.save_logs)
-
     def showEvent(self, event):
         super().showEvent(event)
         if not self._refresh_timer.isActive():
@@ -134,17 +120,28 @@ class LogPage(QWidget):
         if self._refresh_timer.isActive():
             self._refresh_timer.stop()
 
-    def closeEvent(self, event):
+    def stop_monitoring(self):
         try:
-            LOG_BUFFER_HANDLER.remove_listener(self._listener_id)
-            self._listener_id = 0
+            if self._refresh_timer.isActive():
+                self._refresh_timer.stop()
+        except Exception as exc:
+            log_suppressed_exception("LogPage.stop_monitoring timer", exc, level=logging.WARNING)
+        try:
+            if self._listener_id:
+                LOG_BUFFER_HANDLER.remove_listener(self._listener_id)
+                self._listener_id = 0
         except Exception as exc:
             log_suppressed_exception(
-                "LogPage.closeEvent remove_listener", exc, level=logging.WARNING
+                "LogPage.stop_monitoring remove_listener", exc, level=logging.WARNING
             )
+
+    def closeEvent(self, event):
+        self.stop_monitoring()
         super().closeEvent(event)
 
     def _on_log_buffer_changed(self, _version: int) -> None:
+        if not isValid(self) or not isValid(self._refresh_bridge):
+            return
         self._refresh_bridge.changed.emit(int(_version or 0))
 
     def _schedule_refresh(self, _version: int) -> None:

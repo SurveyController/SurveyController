@@ -61,9 +61,18 @@ if TYPE_CHECKING:
 class ReverseFillPage(SurveyClipboardMixin, QWidget):
     surveyUrlChanged = Signal(str)
     configurationChanged = Signal(dict)
+    readinessChanged = Signal(bool, int)
+    proceedRequested = Signal(int)
 
-    def __init__(self, controller: "RunController", parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        controller: "RunController",
+        parent: QWidget | None = None,
+        *,
+        embedded: bool = False,
+    ) -> None:
         super().__init__(parent)
+        self._embedded = bool(embedded)
         self.controller = controller
         self._questions_info: list[SurveyQuestionMeta] = []
         self._question_entries: list[Any] = []
@@ -120,11 +129,13 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         root_layout.addWidget(self.main_stack, 1)
 
         self.entry_panel = ReverseFillEntryPanel(self.main_stack)
-        self.workspace_panel = ReverseFillWorkspacePanel(self.main_stack)
+        self.workspace_panel = ReverseFillWorkspacePanel(self.main_stack, embedded=self._embedded)
 
         self.main_stack.addWidget(self.entry_panel)
         self.main_stack.addWidget(self.workspace_panel)
-        self.main_stack.setCurrentWidget(self.entry_panel)
+        self.main_stack.setCurrentWidget(
+            self.workspace_panel if self._embedded else self.entry_panel
+        )
 
         self.link_card = self.entry_panel.entry_container
         self.url_edit = self.entry_panel.url_edit
@@ -335,6 +346,28 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
             self.workspace_panel.footer_hint_label.setText("没有可提交的有效样本行")
         else:
             self.workspace_panel.footer_hint_label.setText(f"准备就绪，将提交 {target_num} 份问卷")
+        self.readinessChanged.emit(bool(enabled), int(target_num if enabled else 0))
+
+    def is_ready_for_run(self) -> bool:
+        spec = self._last_spec
+        blocking_count = (
+            int(getattr(spec, "blocking_issue_count", 0) or 0) if spec is not None else 0
+        )
+        target_num = int(getattr(spec, "target_num", 0) or 0) if spec is not None else 0
+        return (
+            not self._preview_in_flight
+            and spec is not None
+            and blocking_count == 0
+            and target_num > 0
+            and self._has_question_entries()
+            and self._has_excel_source_path()
+        )
+
+    def current_target_num(self) -> int:
+        spec = self._last_spec
+        if spec is None:
+            return 0
+        return max(0, int(getattr(spec, "target_num", 0) or 0))
 
     def reset_run_progress(self, target: int = 0) -> None:
         _ = target
@@ -381,6 +414,18 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         set_show_end_toast_after_run(self, False)
 
     def _on_start_clicked(self) -> None:
+        if self._embedded:
+            from software.ui.pages.workbench.reverse_fill.actions import (
+                prepare_reverse_fill_start_target,
+                validate_reverse_fill_start_url,
+            )
+
+            if not validate_reverse_fill_start_url(self):
+                return
+            if not prepare_reverse_fill_start_target(self):
+                return
+            self.proceedRequested.emit(self.current_target_num())
+            return
         on_start_clicked(self)
 
     def _on_resume_clicked(self) -> None:

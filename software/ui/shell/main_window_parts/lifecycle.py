@@ -30,13 +30,11 @@ class MainWindowLifecycleMixin:
 
     if TYPE_CHECKING:
         _boot_splash: Any
-        _log_page: Any
         _random_ip_quota_auto_sync_timer: Any
         _skip_save_on_close: bool
         _base_window_title: str
         workbench: Any
         workbench_state: Any
-        strategy_page: Any
         controller: Any
 
         def close(self) -> bool: ...
@@ -76,10 +74,11 @@ class MainWindowLifecycleMixin:
             log_suppressed_exception("closeEvent: self._boot_splash.cleanup()", exc)
 
         try:
-            if self._log_page and hasattr(self._log_page, "_refresh_timer"):
-                self._log_page._refresh_timer.stop()
+            execution_panel = getattr(self.dashboard, "execution_panel", None)
+            if execution_panel is not None and hasattr(execution_panel, "cleanup"):
+                execution_panel.cleanup()
         except Exception as exc:
-            log_suppressed_exception("closeEvent: self._log_page._refresh_timer.stop()", exc)
+            log_suppressed_exception("closeEvent: execution_panel.cleanup()", exc)
 
         try:
             self._stop_update_check_worker()

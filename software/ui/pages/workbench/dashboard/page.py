@@ -1,9 +1,10 @@
 from typing import Any
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QWidget
 
 from software.core.config.schema import RuntimeConfig
+from software.providers.common import SURVEY_PROVIDER_WJX, normalize_survey_provider
 from software.ui.controller.run_controller import RunController
 from software.ui.pages.workbench.dashboard.event_binding import bind_dashboard_events
 from software.ui.pages.workbench.dashboard.feedback import dashboard_toast
@@ -34,8 +35,21 @@ class DashboardPage(
     DashboardEntriesMixin,
     QWidget,
 ):
+    stepChanged = Signal(str)
+    fillModeChanged = Signal(str)
+
     run_setup_panel: Any
     execution_panel: Any
+    reverse_fill_page: Any = None
+    question_step_host: Any
+    strategy_step_host: Any
+    mode_segmented: Any
+    question_search_slot: Any
+    question_mode_stack: Any
+    reverse_fill_host: Any
+    config_list_action: Any
+    load_cfg_action: Any
+    save_cfg_action: Any
 
     def __init__(
         self,
@@ -49,6 +63,7 @@ class DashboardPage(
         self.controller = controller
         self.workbench_state = workbench_state
         self.strategy_page = strategy_page
+        self.reverse_fill_page = None
         self.run_coordinator = None
         self._open_wizard_after_parse = False
         self._progress_infobar = None
@@ -57,9 +72,73 @@ class DashboardPage(
         self._is_closing = False
         self._clipboard_parse_ticket = 0
         self._inline_wizard = None
+        self._current_step = "import"
+        self._fill_mode = "standard"
+        self._has_executed_once = False
         self._build_ui()
         self.config_drawer = ConfigDrawer(self, self._load_config_from_path)
         self._bind_events()
+
+    def attach_reverse_fill_page(self, page: Any) -> None:
+        self.reverse_fill_page = page
+        if page is None:
+            return
+        host_layout = self.reverse_fill_host.layout()
+        if host_layout is not None:
+            page.setParent(self.reverse_fill_host)
+            if host_layout.indexOf(page) < 0:
+                host_layout.addWidget(page, 1)
+        if hasattr(page, "proceedRequested"):
+            page.proceedRequested.connect(self._on_reverse_fill_proceed)
+
+    def _on_reverse_fill_proceed(self, target_num: int) -> None:
+        self._fill_mode = "reverse_fill"
+        self.fillModeChanged.emit("reverse_fill")
+        cfg = self.workbench_state.snapshot()
+        self.open_run_setup_step(
+            cfg.survey_title or self._survey_title,
+            len(cfg.question_entries or []),
+            reverse_fill_target=target_num,
+        )
+
+    def current_fill_mode(self) -> str:
+        return self._fill_mode
+
+    def current_step(self) -> str:
+        return self._current_step
+
+    def set_fill_mode(self, mode: str, *, emit: bool = True) -> None:
+        target = "reverse_fill" if mode == "reverse_fill" else "standard"
+        if target == "reverse_fill":
+            provider = normalize_survey_provider(
+                self.workbench_state.snapshot().survey_provider, default=""
+            )
+            if provider != SURVEY_PROVIDER_WJX:
+                self._toast("Excel 反填仅支持问卷星问卷", "warning")
+                with QSignalBlocker(self.mode_segmented):
+                    self.mode_segmented.setCurrentItem("standard")
+                target = "standard"
+
+        self._fill_mode = target
+        with QSignalBlocker(self.mode_segmented):
+            self.mode_segmented.setCurrentItem(target)
+
+        if target == "reverse_fill":
+            self.question_mode_stack.setCurrentWidget(self.reverse_fill_host)
+            self.question_search_slot.hide()
+            if self.reverse_fill_page is not None:
+                self.reverse_fill_page.open_workspace_step()
+        else:
+            self.question_mode_stack.setCurrentWidget(self.wizard_host)
+            self.question_search_slot.show()
+            if self._inline_wizard is None and self.workbench_state.has_question_entries():
+                self._ensure_inline_wizard_open(is_back=False)
+
+        if emit:
+            self.fillModeChanged.emit(target)
+
+    def _on_fill_mode_selected(self, route_key: str) -> None:
+        self.set_fill_mode(route_key, emit=True)
 
     def set_run_coordinator(self, coordinator) -> None:
         self.run_coordinator = coordinator
@@ -79,8 +158,21 @@ class DashboardPage(
             self.url_edit.setText(cfg.url)
         self.update_question_meta(cfg.survey_title or "", len(cfg.question_entries or []))
         self.run_setup_panel.apply_config(cfg)
+        if (
+            bool(getattr(cfg, "reverse_fill_enabled", False))
+            and str(getattr(cfg, "reverse_fill_source_path", "") or "").strip()
+        ):
+            self._fill_mode = "reverse_fill"
+            with QSignalBlocker(self.mode_segmented):
+                self.mode_segmented.setCurrentItem("reverse_fill")
+        else:
+            self._fill_mode = "standard"
+            with QSignalBlocker(self.mode_segmented):
+                self.mode_segmented.setCurrentItem("standard")
 
     def on_run_state_changed(self, running: bool) -> None:
+        if running:
+            self._has_executed_once = True
         self.execution_panel.on_run_state_changed(running)
 
     def update_status(self, text: str, current: int, target: int) -> None:

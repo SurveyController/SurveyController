@@ -22,7 +22,12 @@ from qfluentwidgets import (
     TableWidget,
 )
 from software.ui.helpers.message_bar import InfoBar
-from software.ui.helpers.theme_style import apply_segmented_item_style
+from software.ui.helpers.theme_style import (
+    apply_segmented_item_style,
+    apply_transparent_scroll_area,
+    apply_transparent_stacked_widget,
+    apply_transparent_surface,
+)
 
 from surveycore.core.questions.consistency import sanitize_answer_rules
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
@@ -349,22 +354,23 @@ class QuestionStrategyPage(ScrollArea):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.view = QWidget(self)
+        apply_transparent_surface(self.view)
         self.setWidget(self.view)
         self.setWidgetResizable(True)
-        self.enableTransparentBackground()
+        apply_transparent_scroll_area(self)
         self._build_ui()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self.view)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(10)
 
         switch_row = QHBoxLayout()
         self.segmented = SegmentedWidget(self.view)
         self.segmented.addItem(routeKey="rules", text="条件规则")
         self.segmented.addItem(routeKey="dimensions", text="维度分组")
-        self.segmented.setFixedHeight(52)
-        self.segmented.setItemFontSize(16)
+        self.segmented.setFixedHeight(34)
+        self.segmented.setItemFontSize(14)
         apply_segmented_item_style(self.segmented)
         switch_row.addWidget(self.segmented)
         switch_row.addStretch(1)
@@ -373,6 +379,7 @@ class QuestionStrategyPage(ScrollArea):
         layout.addWidget(self.section_separator)
 
         self.stack = QStackedWidget(self.view)
+        apply_transparent_stacked_widget(self.stack)
         self.rule_panel = ConditionRulePanel(self.stack)
         self.dimension_panel = DimensionGroupingPanel(self.stack)
         self.stack.addWidget(self.rule_panel)

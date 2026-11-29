@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import (
     FluentIcon,
     HorizontalSeparator,
@@ -13,13 +13,16 @@ from qfluentwidgets import (
     ProgressRing,
     PushButton,
     ScrollArea,
+    SegmentedWidget,
     StrongBodyLabel,
     SubtitleLabel,
     TransparentToolButton,
 )
 
 from software.ui.helpers.theme_style import (
+    apply_segmented_item_style,
     apply_transparent_scroll_area,
+    apply_transparent_stacked_widget,
     apply_transparent_surface,
 )
 from software.ui.pages.workbench.dashboard.execution_session_grid import ExecutionSessionGrid
@@ -30,6 +33,7 @@ from software.ui.pages.workbench.dashboard.execution_visual_state import (
     _resolve_session_visual_mode,
     _resolve_step_percent,
 )
+from software.ui.pages.workbench.log_panel.page import LogPage
 
 
 class DashboardExecutionPanel(QWidget):
@@ -62,35 +66,27 @@ class DashboardExecutionPanel(QWidget):
         self.back_btn.setToolTip("返回运行设置")
         header_row.addWidget(self.back_btn)
 
-        self.title_label = SubtitleLabel("执行进度", self)
+        self.title_label = SubtitleLabel("执行看板", self)
         header_row.addWidget(self.title_label)
         header_row.addStretch(1)
         root.addLayout(header_row)
 
-        scroll = ScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        content_host = QWidget(scroll)
-        apply_transparent_surface(content_host)
-        scroll.setWidget(content_host)
-        apply_transparent_scroll_area(scroll)
+        center_row = QHBoxLayout()
+        center_row.setContentsMargins(0, 4, 0, 0)
+        center_row.addStretch(1)
 
-        host_layout = QHBoxLayout(content_host)
-        host_layout.setContentsMargins(0, 8, 0, 16)
-        host_layout.addStretch(1)
-
-        container = QWidget(content_host)
+        container = QWidget(self)
         apply_transparent_surface(container)
         container.setMaximumWidth(860)
-        container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         container_layout = QVBoxLayout(container)
         container_layout.setContentsMargins(0, 0, 0, 0)
-        container_layout.setSpacing(24)
+        container_layout.setSpacing(18)
 
         hero_widget = QWidget(container)
         apply_transparent_surface(hero_widget)
         hero_layout = QHBoxLayout(hero_widget)
-        hero_layout.setContentsMargins(8, 12, 8, 12)
+        hero_layout.setContentsMargins(8, 8, 8, 8)
         hero_layout.setSpacing(28)
 
         ring_holder = QWidget(hero_widget)
@@ -133,24 +129,57 @@ class DashboardExecutionPanel(QWidget):
         container_layout.addWidget(hero_widget)
         container_layout.addWidget(HorizontalSeparator(container))
 
-        sessions_section = QWidget(container)
-        apply_transparent_surface(sessions_section)
-        sessions_section_layout = QVBoxLayout(sessions_section)
-        sessions_section_layout.setContentsMargins(8, 0, 8, 0)
-        sessions_section_layout.setSpacing(16)
+        tabs_row = QHBoxLayout()
+        tabs_row.setContentsMargins(8, 0, 8, 0)
+        tabs_row.setSpacing(12)
 
-        sessions_section_layout.addWidget(StrongBodyLabel("并发会话", sessions_section))
+        self.detail_segmented = SegmentedWidget(container)
+        self.detail_segmented.addItem(routeKey="sessions", text="并发会话")
+        self.detail_segmented.addItem(routeKey="logs", text="运行日志")
+        apply_segmented_item_style(self.detail_segmented)
+        tabs_row.addWidget(self.detail_segmented)
+        tabs_row.addStretch(1)
 
-        self._session_grid = ExecutionSessionGrid(sessions_section)
+        self.export_log_btn = PushButton(FluentIcon.SAVE, "导出日志", container)
+        self.export_log_btn.setFixedHeight(32)
+        self.export_log_btn.hide()
+        tabs_row.addWidget(self.export_log_btn)
+        container_layout.addLayout(tabs_row)
+
+        self.detail_stack = QStackedWidget(container)
+        apply_transparent_stacked_widget(self.detail_stack)
+
+        sessions_scroll = ScrollArea(self.detail_stack)
+        sessions_scroll.setWidgetResizable(True)
+        sessions_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sessions_host = QWidget(sessions_scroll)
+        apply_transparent_surface(sessions_host)
+        sessions_scroll.setWidget(sessions_host)
+        apply_transparent_scroll_area(sessions_scroll)
+
+        sessions_host_layout = QVBoxLayout(sessions_host)
+        sessions_host_layout.setContentsMargins(8, 4, 8, 12)
+        sessions_host_layout.setSpacing(12)
+
+        self._session_grid = ExecutionSessionGrid(sessions_host)
         self.sessions_container = self._session_grid.container
-        sessions_section_layout.addWidget(self.sessions_container)
+        sessions_host_layout.addWidget(self.sessions_container)
+        sessions_host_layout.addStretch(1)
 
-        container_layout.addWidget(sessions_section)
-        container_layout.addStretch(1)
+        self.log_panel = LogPage(self.detail_stack, embedded=True)
+        self.log_panel.setObjectName("embedded_logs")
 
-        host_layout.addWidget(container, 1000)
-        host_layout.addStretch(1)
-        root.addWidget(scroll, 1)
+        self.detail_stack.addWidget(sessions_scroll)
+        self.detail_stack.addWidget(self.log_panel)
+        self.detail_stack.setCurrentWidget(sessions_scroll)
+        self.detail_segmented.setCurrentItem("sessions")
+        self._sessions_scroll = sessions_scroll
+
+        container_layout.addWidget(self.detail_stack, 1)
+
+        center_row.addWidget(container, 1000)
+        center_row.addStretch(1)
+        root.addLayout(center_row, 1)
 
         footer_row = QHBoxLayout()
         footer_row.setContentsMargins(0, 4, 0, 0)
@@ -176,6 +205,27 @@ class DashboardExecutionPanel(QWidget):
         self.pause_resume_btn.clicked.connect(self._on_pause_resume_clicked)
         self.stop_btn.clicked.connect(self.stopRequested.emit)
         self.restart_btn.clicked.connect(self.restartRequested.emit)
+        self.detail_segmented.currentItemChanged.connect(self._on_detail_tab_changed)
+        self.export_log_btn.clicked.connect(self.log_panel.save_logs)
+
+    def _on_detail_tab_changed(self, route_key: str) -> None:
+        if route_key == "logs":
+            self.detail_stack.setCurrentWidget(self.log_panel)
+            self.export_log_btn.show()
+            return
+        self.detail_stack.setCurrentWidget(self._sessions_scroll)
+        self.export_log_btn.hide()
+
+    def show_logs_tab(self) -> None:
+        self.detail_segmented.setCurrentItem("logs")
+        self._on_detail_tab_changed("logs")
+
+    def show_sessions_tab(self) -> None:
+        self.detail_segmented.setCurrentItem("sessions")
+        self._on_detail_tab_changed("sessions")
+
+    def cleanup(self) -> None:
+        self.log_panel.stop_monitoring()
 
     def _on_pause_resume_clicked(self) -> None:
         if self._paused:

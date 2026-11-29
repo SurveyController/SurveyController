@@ -40,11 +40,13 @@ class WorkbenchPresenter:
             dashboard=self.dashboard,
         )
         self.dashboard.set_run_coordinator(self.run_coordinator)
-        self.reverse_fill_page = ReverseFillPage(controller, host)
+        self.reverse_fill_page = ReverseFillPage(controller, host, embedded=True)
         self.run_coordinator.bind_reverse_fill_page(self.reverse_fill_page)
         self.reverse_fill_page.set_run_coordinator(self.run_coordinator)
+        self.dashboard.attach_reverse_fill_page(self.reverse_fill_page)
         self._configure_pages()
         self._bind_workbench_signals()
+        self.sync_wizard_navigation()
 
     def _configure_pages(self) -> None:
         self.dashboard.setObjectName("dashboard")
@@ -60,6 +62,11 @@ class WorkbenchPresenter:
         self.reverse_fill_page.configurationChanged.connect(
             lambda changes: self.state.update_settings(**changes)
         )
+        self.reverse_fill_page.readinessChanged.connect(
+            lambda _ready, _target: self.sync_wizard_navigation()
+        )
+        self.dashboard.stepChanged.connect(lambda _step: self.sync_wizard_navigation())
+        self.dashboard.fillModeChanged.connect(lambda _mode: self.sync_wizard_navigation())
         self.controller.surveySnapshotChanged.connect(
             self.on_survey_snapshot_changed,
             Qt.ConnectionType.QueuedConnection,
@@ -89,6 +96,7 @@ class WorkbenchPresenter:
                 cfg.survey_title or "", len(cfg.question_entries or [])
             )
             self.sync_reverse_fill_context()
+            self.sync_wizard_navigation()
             return
 
         if "url" in changed_fields:
@@ -103,6 +111,7 @@ class WorkbenchPresenter:
             self.strategy_page.set_questions_info(cfg.questions_info or [])
             self.strategy_page.set_entries(self.state.entries, self.state.entry_questions_info)
             self.sync_reverse_fill_context()
+            self.sync_wizard_navigation()
         if "random_ip_enabled" in changed_fields:
             self.reverse_fill_page.apply_runtime_settings(
                 {"random_ip_enabled": cfg.random_ip_enabled}
@@ -219,6 +228,7 @@ class WorkbenchPresenter:
             if was_running and not running and self.dashboard._pending_restart:
                 self.dashboard._pending_restart = False
                 QTimer.singleShot(0, self.run_coordinator.start)
+            self.sync_wizard_navigation()
         self.reverse_fill_page.set_random_ip_loading(
             bool(random_ip.get("loading")),
             str(random_ip.get("loading_message") or ""),
@@ -242,6 +252,30 @@ class WorkbenchPresenter:
             survey_title=self.state.snapshot().survey_title,
             survey_provider=self.state.snapshot().survey_provider,
         )
+
+    def sync_wizard_navigation(self) -> None:
+        step_bar = getattr(self.host, "step_bar", None)
+        if step_bar is None:
+            return
+        unlocked = ["import"]
+        has_questions = self.state.has_question_entries()
+        fill_mode = self.dashboard.current_fill_mode()
+        if has_questions:
+            unlocked.append("questions")
+            if fill_mode == "reverse_fill":
+                if self.reverse_fill_page.is_ready_for_run():
+                    unlocked.append("run_setup")
+            else:
+                unlocked.append("strategy")
+                unlocked.append("run_setup")
+            if bool(self._last_running_state) or bool(
+                getattr(self.dashboard, "_has_executed_once", False)
+            ):
+                unlocked.append("execution")
+        step_bar.set_current_step(self.dashboard.current_step())
+        step_bar.set_unlocked_steps(unlocked)
+        step_bar.set_navigation_locked(bool(self._last_running_state))
+        step_bar.set_context_text(self.state.snapshot().survey_title or "")
 
     def open_reverse_fill_wizard(self, issue_question_nums: list[int]) -> None:
         info = list(self.state.questions_info or [])

@@ -126,19 +126,47 @@ _WIZARD_META_RULES: Sequence[WizardApplyRule] = (
 )
 
 
+_STEP_ORDER: dict[str, int] = {
+    "import": 0,
+    "questions": 1,
+    "strategy": 2,
+    "run_setup": 3,
+    "execution": 4,
+}
+
+
 class DashboardEntriesMixin:
     _inline_wizard: QuestionWizardPanel | None = None
     wizard_host: Any = None
+    question_step_host: Any = None
+    question_search_slot: Any = None
+    question_mode_stack: Any = None
+    strategy_step_host: Any = None
     main_stack: Any = None
     home_view: Any = None
     run_setup_host: Any = None
     run_setup_panel: Any = None
     execution_host: Any = None
+    reverse_fill_page: Any = None
     _survey_title: str = ""
+    _current_step: str = "import"
+    _fill_mode: str = "standard"
     if TYPE_CHECKING:
         workbench_state: Any
         _toast: Callable[..., Any]
         controller: Any
+        stepChanged: Any
+
+        def set_fill_mode(self, mode: str, *, emit: bool = True) -> None: ...
+
+    def _set_current_step(self, step_key: str) -> None:
+        self._current_step = step_key
+        step_changed = getattr(self, "stepChanged", None)
+        if step_changed is not None:
+            step_changed.emit(step_key)
+
+    def _step_is_back(self, target_step: str) -> bool:
+        return _STEP_ORDER.get(target_step, 0) < _STEP_ORDER.get(self._current_step, 0)
 
     def _apply_wizard_results(self, entries: List[QuestionEntry], dlg: QuestionWizardBase) -> None:
         for rules in (_WIZARD_DISTRIBUTION_RULES, _WIZARD_TEXT_RULES, _WIZARD_META_RULES):
@@ -153,6 +181,12 @@ class DashboardEntriesMixin:
         home_view = self.home_view
         if wizard_host is not None and wizard_host.layout() is not None and panel is not None:
             wizard_host.layout().removeWidget(panel)
+        search_slot = getattr(self, "question_search_slot", None)
+        if search_slot is not None and search_slot.layout() is not None and panel is not None:
+            search_edit = getattr(panel, "_search_edit", None)
+            if search_edit is not None and isValid(search_edit):
+                search_slot.layout().removeWidget(search_edit)
+                search_edit.setParent(panel)
         if panel is not None:
             try:
                 if isValid(panel):
@@ -162,34 +196,84 @@ class DashboardEntriesMixin:
                 pass
         if return_home and main_stack is not None and home_view is not None:
             main_stack.setCurrentWidget(home_view, isBack=True)
+            self._set_current_step("import")
 
     def return_to_home_view(self) -> None:
         self.close_inline_question_wizard(return_home=False)
         if self.main_stack is not None and self.home_view is not None:
             self.main_stack.setCurrentWidget(self.home_view, isBack=True)
+            self._set_current_step("import")
 
-    def open_run_setup_step(self, survey_title: str = "", question_count: int = 0) -> None:
+    def open_strategy_step(self, *, is_back: bool = False) -> None:
+        if self.main_stack is None or self.strategy_step_host is None:
+            self.open_run_setup_step(
+                self._survey_title,
+                len(self.workbench_state.get_entries()),
+            )
+            return
+        self.main_stack.setCurrentWidget(self.strategy_step_host, isBack=is_back)
+        self._set_current_step("strategy")
+
+    def open_run_setup_step(
+        self,
+        survey_title: str = "",
+        question_count: int = 0,
+        *,
+        is_back: bool = False,
+        reverse_fill_target: int | None = None,
+    ) -> None:
         if self.main_stack is None or self.run_setup_host is None or self.run_setup_panel is None:
             self.return_to_home_view()
             return
+        is_reverse = self._fill_mode == "reverse_fill"
+        effective_target = reverse_fill_target
+        if is_reverse and effective_target is None and self.reverse_fill_page is not None:
+            effective_target = self.reverse_fill_page.current_target_num()
+        if hasattr(self.run_setup_panel, "set_reverse_fill_mode"):
+            self.run_setup_panel.set_reverse_fill_mode(
+                is_reverse,
+                int(effective_target or 0),
+            )
         self.run_setup_panel.set_survey_summary(survey_title, question_count)
         self.run_setup_panel.render_runtime_snapshot(self.controller.get_runtime_snapshot())
-        self.main_stack.setCurrentWidget(self.run_setup_host, isBack=False)
+        self.main_stack.setCurrentWidget(self.run_setup_host, isBack=is_back)
+        self._set_current_step("run_setup")
 
     def open_execution_step(self) -> None:
         if self.main_stack is None or self.execution_host is None:
             return
         self.main_stack.setCurrentWidget(self.execution_host, isBack=False)
+        self._set_current_step("execution")
 
     def return_to_run_setup_step(self) -> None:
         if self.main_stack is None or self.run_setup_host is None:
             self.return_to_home_view()
             return
-        if self.run_setup_panel is not None:
-            self.run_setup_panel.render_runtime_snapshot(self.controller.get_runtime_snapshot())
-        self.main_stack.setCurrentWidget(self.run_setup_host, isBack=True)
+        cfg = self.workbench_state.snapshot()
+        self.open_run_setup_step(
+            cfg.survey_title or self._survey_title,
+            len(cfg.question_entries or []),
+            is_back=True,
+        )
 
-    def _reopen_inline_wizard_from_run_setup(self) -> None:
+    def _proceed_from_strategy_to_run_setup(self) -> None:
+        cfg = self.workbench_state.snapshot()
+        self.open_run_setup_step(
+            cfg.survey_title or self._survey_title,
+            len(cfg.question_entries or []),
+            is_back=False,
+        )
+
+    def _return_from_run_setup(self) -> None:
+        if self._fill_mode == "reverse_fill":
+            self.navigate_to_step("questions")
+            return
+        self.open_strategy_step(is_back=True)
+
+    def _reopen_inline_wizard_from_strategy(self) -> None:
+        self._reopen_inline_wizard_from_run_setup()
+
+    def _ensure_inline_wizard_open(self, *, is_back: bool) -> None:
         entries = self.workbench_state.get_entries()
         info = self.workbench_state.entry_questions_info or []
         if not entries:
@@ -208,8 +292,43 @@ class DashboardEntriesMixin:
             info,
             title,
             on_finished=_after_reedit,
-            is_back=True,
+            is_back=is_back,
         )
+
+    def _reopen_inline_wizard_from_run_setup(self) -> None:
+        self._ensure_inline_wizard_open(is_back=True)
+
+    def navigate_to_step(self, step_key: str) -> None:
+        if step_key == self._current_step:
+            return
+        is_back = self._step_is_back(step_key)
+        if step_key == "import":
+            self.return_to_home_view()
+            return
+        if step_key == "questions":
+            if self._fill_mode == "reverse_fill":
+                if self.main_stack is not None and self.question_step_host is not None:
+                    self.set_fill_mode("reverse_fill", emit=False)
+                    self.main_stack.setCurrentWidget(self.question_step_host, isBack=is_back)
+                    self._set_current_step("questions")
+                return
+            self._ensure_inline_wizard_open(is_back=is_back)
+            return
+        if step_key == "strategy":
+            if self._fill_mode == "reverse_fill":
+                return
+            self.open_strategy_step(is_back=is_back)
+            return
+        if step_key == "run_setup":
+            cfg = self.workbench_state.snapshot()
+            self.open_run_setup_step(
+                cfg.survey_title or self._survey_title,
+                len(cfg.question_entries or []),
+                is_back=is_back,
+            )
+            return
+        if step_key == "execution":
+            self.open_execution_step()
 
     def open_inline_question_wizard(
         self,
@@ -250,7 +369,17 @@ class DashboardEntriesMixin:
         )
         self._inline_wizard = panel
         self.wizard_host.layout().addWidget(panel)
-        self.main_stack.setCurrentWidget(self.wizard_host, isBack=is_back)
+        search_slot = getattr(self, "question_search_slot", None)
+        search_edit = getattr(panel, "_search_edit", None)
+        if search_slot is not None and search_slot.layout() is not None and search_edit is not None:
+            search_edit.setParent(search_slot)
+            search_slot.layout().addWidget(search_edit)
+            search_slot.show()
+        target_host = self.question_step_host or self.wizard_host
+        if hasattr(self, "question_mode_stack") and self.question_mode_stack is not None:
+            self.question_mode_stack.setCurrentWidget(self.wizard_host)
+        self.main_stack.setCurrentWidget(target_host, isBack=is_back)
+        self._set_current_step("questions")
 
         def _finish(accepted: bool) -> None:
             if self._inline_wizard is not panel:
@@ -268,7 +397,7 @@ class DashboardEntriesMixin:
             if callable(on_finished):
                 on_finished(applied)
             if applied:
-                self.open_run_setup_step(title, len(entries))
+                self.open_strategy_step(is_back=False)
 
         panel.accepted.connect(lambda: _finish(True))
         panel.rejected.connect(lambda: _finish(False))

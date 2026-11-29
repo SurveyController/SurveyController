@@ -171,7 +171,9 @@ class WizardSearchMixin:
     ) -> None:
         if self._search_status_label is None:
             return
-        self._search_status_label.setText(text)
+        clean_text = str(text or "").strip()
+        self._search_status_label.setText(clean_text)
+        self._search_status_label.setVisible(bool(clean_text))
         _apply_label_color(self._search_status_label, light, dark)
 
     @staticmethod
