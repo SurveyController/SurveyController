@@ -34,7 +34,14 @@
 
 > 用于二次开发或调试的用户，可以参考 [surveycore-py](https://github.com/SurveyController/surveycore-py) 核心库的实现和示例
 >
-> 🤗欢迎向 [surveycore-py](https://github.com/SurveyController/surveycore-py) 提交新的题型或平台适配 PR！
+> 🤗我们欢迎所有人向 [surveycore-py](https://github.com/SurveyController/surveycore-py) 提交新的题型或平台适配 PR！
+
+## 性能对比
+
+<img src="assets/ram.png" alt="Performance Comparison" width="600" />
+<img src="assets/speed.png" alt="Performance Comparison" width="600" />
+<img src="assets/count.png" alt="Performance Comparison" width="600" />
+<img src="assets/release.png" alt="Performance Comparison" width="600" />
 
 ## 开始使用
 
