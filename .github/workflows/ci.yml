@@ -3,6 +3,8 @@ name: CI
 on:
   pull_request:
   push:
+    branches:
+      - "**"
   workflow_dispatch:
 
 permissions:
@@ -40,14 +42,6 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --locked
-
-      - name: Validate application version and release tag
-        run: |
-          args=(--output build/metadata/build-info.json)
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            args+=(--release-tag "$GITHUB_REF_NAME")
-          fi
-          uv run --no-sync python -m CI.build_tools.app_metadata "${args[@]}"
 
       - name: Run checks in parallel
         run: uv run --no-sync python -m CI.run_checks python

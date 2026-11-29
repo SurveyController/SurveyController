@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
 import tomllib
+from pathlib import Path
 
 from packaging.version import InvalidVersion, Version
 
@@ -31,7 +31,7 @@ def read_project_version(project_file: Path) -> str:
 
 def _load_app_version() -> str:
     module_file = Path(__file__).resolve()
-    if "__compiled__" in globals() or getattr(sys, "frozen", False):
+    if module_file.suffix == ".pyc" or getattr(sys, "frozen", False):
         snapshot_file = module_file.with_name("build-info.json")
         metadata = json.loads(snapshot_file.read_text(encoding="utf-8"))
         if not isinstance(metadata, dict):

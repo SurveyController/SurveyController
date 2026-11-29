@@ -24,7 +24,7 @@ description: 面向 SurveyController 仓库的测试分层与回归选择技能�
    - `software/app/`、`software/io/config/`：配置、路径、迁移、序列化
    - `software/core/engine/`、`software/network/`、`software/providers/`：执行链路、HTTP、代理、并发
    - `wjx/`、`tencent/`、`credamo/`：平台 parser、题型规则、提交参数
-   - `software/update/`、`CI/release_tools/`、`Setup/`：更新、打包、发布
+   - `software/update/`：应用更新
 2. 先找最近的测试层，不要一上来就全仓库轰炸。
    默认顺序：
    - 目标函数或目标模块的单测

@@ -11,12 +11,7 @@ AGENTS.md
 
 /build/
 /dist/
-/Setup/*.exe
-/Setup/*.pfx
-/Setup/*.docx
-/Setup/*.pdf
-/Setup/build-standalone.ps1
-/Releases/
+/Setup/
 
 __pycache__/
 .pytest_cache/

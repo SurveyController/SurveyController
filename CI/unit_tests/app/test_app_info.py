@@ -13,7 +13,6 @@ def source_tree(tmp_path, monkeypatch) -> Path:
     module_file = tmp_path / "software" / "app" / "app_info.py"
     module_file.parent.mkdir(parents=True)
     monkeypatch.setattr(app_info, "__file__", str(module_file))
-    monkeypatch.delattr(app_info, "__compiled__", raising=False)
     monkeypatch.setattr(app_info.sys, "frozen", False, raising=False)
     return tmp_path
 
@@ -37,18 +36,15 @@ def test_source_version_ignores_working_directory_environment_and_stale_snapshot
     assert app_info._load_app_version() == "4.1.0rc2"
 
 
-@pytest.mark.parametrize("compiled,frozen", [(True, False), (False, True)])
-def test_packaged_version_uses_snapshot_instead_of_source(
-    source_tree, monkeypatch, compiled, frozen
-):
+@pytest.mark.parametrize("suffix,frozen", [(".pyc", False), (".py", True)])
+def test_packaged_version_uses_snapshot_instead_of_source(source_tree, monkeypatch, suffix, frozen):
     (source_tree / "pyproject.toml").write_text(
         '[project]\nversion = "9.9.9"\n',
         encoding="utf-8",
     )
     snapshot = source_tree / "software" / "app" / "build-info.json"
     snapshot.write_text('{"version": "4.1.0rc2"}', encoding="utf-8")
-    if compiled:
-        monkeypatch.setattr(app_info, "__compiled__", object(), raising=False)
+    monkeypatch.setattr(app_info, "__file__", str(snapshot.with_name(f"app_info{suffix}")))
     monkeypatch.setattr(app_info.sys, "frozen", frozen, raising=False)
 
     assert app_info._load_app_version() == "4.1.0rc2"
@@ -59,9 +55,11 @@ def test_missing_packaged_snapshot_never_falls_back_to_source(source_tree, monke
         '[project]\nversion = "4.1.0"\n',
         encoding="utf-8",
     )
-    monkeypatch.setattr(app_info, "__compiled__", object(), raising=False)
+    monkeypatch.setattr(
+        app_info, "__file__", str(source_tree / "software" / "app" / "app_info.pyc")
+    )
 
-    with pytest.raises(FileNotFoundError, match="build-info.json"):
+    with pytest.raises(FileNotFoundError, match=r"build-info\.json"):
         app_info._load_app_version()
 
 
@@ -69,7 +67,7 @@ def test_missing_packaged_snapshot_never_falls_back_to_source(source_tree, monke
 def test_invalid_packaged_snapshot_is_rejected(source_tree, monkeypatch, payload):
     snapshot = source_tree / "software" / "app" / "build-info.json"
     snapshot.write_text(payload, encoding="utf-8")
-    monkeypatch.setattr(app_info, "__compiled__", object(), raising=False)
+    monkeypatch.setattr(app_info, "__file__", str(snapshot.with_name("app_info.pyc")))
 
     with pytest.raises(ValueError):
         app_info._load_app_version()
@@ -102,5 +100,5 @@ def test_missing_source_version_is_rejected(tmp_path, payload):
 
 
 def test_missing_source_file_is_rejected(source_tree):
-    with pytest.raises(FileNotFoundError, match="pyproject.toml"):
+    with pytest.raises(FileNotFoundError, match=r"pyproject\.toml"):
         app_info._load_app_version()
