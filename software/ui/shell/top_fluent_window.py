@@ -8,6 +8,7 @@ from qfluentwidgets import (
     FluentIcon,
     FluentStyleSheet,
     HorizontalSeparator,
+    PopUpAniStackedWidget,
     SubtitleLabel,
     TransparentDropDownPushButton,
     TransparentToolButton,
@@ -133,7 +134,7 @@ class TopFluentWindow(FluentWidget):
         self.header_separator = HorizontalSeparator(self)
         self.root_layout.addWidget(self.header_separator)
 
-        self.stackedWidget = QStackedWidget(self)
+        self.stackedWidget = PopUpAniStackedWidget(self)
         apply_transparent_stacked_widget(self.stackedWidget)
         self.root_layout.addWidget(self.stackedWidget, 1)
 
@@ -144,19 +145,19 @@ class TopFluentWindow(FluentWidget):
     def set_workbench_widget(self, widget: QWidget) -> None:
         self._workbench_widget = widget
         if self.stackedWidget.indexOf(widget) == -1:
-            self.stackedWidget.addWidget(widget)
-        self.stackedWidget.setCurrentWidget(widget)
+            self.stackedWidget.addWidget(widget, deltaX=0, deltaY=36)
+        self.stackedWidget.setCurrentWidget(widget, needPopOut=False)
         self.header_stack.setCurrentWidget(self.step_bar)
 
     def register_auxiliary_page(self, widget: QWidget, title: str) -> None:
         self._page_titles[widget] = title
         if self.stackedWidget.indexOf(widget) == -1:
-            self.stackedWidget.addWidget(widget)
+            self.stackedWidget.addWidget(widget, deltaX=0, deltaY=36)
 
     def switchTo(self, interface: QWidget) -> None:
         if self.stackedWidget.indexOf(interface) == -1:
-            self.stackedWidget.addWidget(interface)
-        self.stackedWidget.setCurrentWidget(interface)
+            self.stackedWidget.addWidget(interface, deltaX=0, deltaY=36)
+        self.stackedWidget.setCurrentWidget(interface, needPopOut=False)
         if interface is self._workbench_widget:
             self.header_stack.setCurrentWidget(self.step_bar)
         else:

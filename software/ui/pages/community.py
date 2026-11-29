@@ -19,12 +19,16 @@ from qfluentwidgets import (
     PushButton,
     ScrollArea,
     StrongBodyLabel,
-    SubtitleLabel,
 )
 
 from software.app.project_links import REPOSITORY_URL
 from software.app.runtime_paths import get_assets_directory
-from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
+from software.ui.helpers.theme_style import (
+    apply_font,
+    apply_muted_text_color,
+    apply_transparent_scroll_area,
+    apply_transparent_surface,
+)
 from software.ui.widgets.adaptive_flow_layout import AdaptiveFlowLayout
 
 
@@ -32,42 +36,40 @@ class CommunityPage(ScrollArea):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.view = QWidget(self)
+        apply_transparent_surface(self.view)
         self.content_widget = QWidget(self.view)
+        apply_transparent_surface(self.content_widget)
         self._qq_qr_path = ""
         self.qq_preview_btn = None
 
         self.setWidget(self.view)
         self.setWidgetResizable(True)
-        self.enableTransparentBackground()
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        apply_transparent_scroll_area(self)
 
         self._build_ui()
 
     def _build_ui(self):
-        root_layout = QVBoxLayout(self.view)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
-        root_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        host_layout = QHBoxLayout(self.view)
+        host_layout.setContentsMargins(20, 16, 20, 20)
+        host_layout.addStretch(1)
 
+        self.content_widget.setMaximumWidth(860)
         self.content_widget.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
         )
-        root_layout.addWidget(self.content_widget)
+        host_layout.addWidget(self.content_widget, 1000)
+        host_layout.addStretch(1)
 
         cl = QVBoxLayout(self.content_widget)
-        cl.setContentsMargins(36, 20, 36, 28)
-        cl.setSpacing(20)
+        cl.setContentsMargins(0, 0, 0, 8)
+        cl.setSpacing(18)
         cl.setAlignment(Qt.AlignmentFlag.AlignTop)
-
-        page_title = SubtitleLabel("社区", self.content_widget)
-        apply_font(page_title, px=28, bold=True, letter_spacing=2.0)
-        cl.addWidget(page_title)
-
-        cl.addSpacing(8)
 
         grid_widget = QWidget(self.content_widget)
         card_layout = AdaptiveFlowLayout(
             grid_widget,
-            minItemWidth=420,
+            minItemWidth=380,
             hSpacing=16,
             vSpacing=16,
         )

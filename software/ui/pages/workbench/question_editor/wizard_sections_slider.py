@@ -14,7 +14,7 @@ from qfluentwidgets import (
     CardWidget,
     InfoBadge,
     LineEdit,
-    PlainTextEdit,
+    PushButton,
     SegmentedWidget,
 )
 from surveycore.core.questions.config import QuestionEntry
@@ -47,7 +47,7 @@ class WizardSectionsSliderMixin:
         entries: List[QuestionEntry]
         bias_preset_map: Dict[int, Any]
         slider_map: Dict[int, List[NoWheelSlider]]
-        option_fill_edit_map: Dict[int, Dict[int, PlainTextEdit]]
+        option_fill_edit_map: Dict[int, Dict[int, List[LineEdit]]]
         option_fill_state_map: Dict[int, Dict[int, Dict[str, Any]]]
 
         def _resolve_slider_bounds(self, idx: int, entry: QuestionEntry) -> tuple[int, int]: ...
@@ -142,7 +142,7 @@ class WizardSectionsSliderMixin:
             )
         fillable_option_set = set(fillable_option_indices)
         saved_option_fill_texts = list(getattr(entry, "option_fill_texts", []) or [])
-        option_fill_edits: Dict[int, PlainTextEdit] = {}
+        option_fill_edits: Dict[int, List[LineEdit]] = {}
         option_fill_states: Dict[int, Dict[str, Any]] = {}
         for rule in info_entry.get("jump_rules") or []:
             oi = rule.get("option_index")
@@ -264,7 +264,7 @@ class WizardSectionsSliderMixin:
                 fill_container.setAutoFillBackground(False)
                 fill_layout = QVBoxLayout(fill_container)
                 fill_layout.setContentsMargins(18, 2, 0, 6)
-                fill_layout.setSpacing(0)
+                fill_layout.setSpacing(4)
 
                 selector = FillModeSelector(
                     fill_container,
@@ -273,49 +273,128 @@ class WizardSectionsSliderMixin:
                     max_value=range_max,
                 )
 
-                fill_edit = PlainTextEdit(selector)
-                fill_edit.setFixedHeight(64)
-                fill_edit.setTabChangesFocus(True)
-                if isinstance(raw_fill_value, list):
-                    fill_edit.setPlainText("\n".join(raw_fill_value))
+                add_btn = PushButton("+ 添加答案", selector)
+                add_btn.setFixedWidth(100)
+                selector.add_inline_widget(add_btn)
+
+                symbolic_edit = LineEdit(selector)
+                symbolic_edit.setEnabled(False)
+                selector.add_inline_widget(symbolic_edit, 1)
+                fill_layout.addWidget(selector)
+
+                rows_container = QWidget(fill_container)
+                rows_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+                rows_container.setAutoFillBackground(False)
+                rows_container.setSizePolicy(
+                    QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum
+                )
+                rows_layout = QVBoxLayout(rows_container)
+                rows_layout.setContentsMargins(0, 2, 0, 0)
+                rows_layout.setSpacing(4)
+                fill_layout.addWidget(rows_container)
+
+                fill_edits: List[LineEdit] = []
+
+                def _make_row_helpers(
+                    container_w: QWidget = rows_container,
+                    container_l: QVBoxLayout = rows_layout,
+                    edits_list: List[LineEdit] = fill_edits,
+                ):
+                    def renumber_rows() -> None:
+                        for r_idx in range(container_l.count()):
+                            r_item = container_l.itemAt(r_idx)
+                            r_widget = r_item.widget() if r_item is not None else None
+                            if r_widget is None:
+                                continue
+                            labels = r_widget.findChildren(BodyLabel)
+                            if labels:
+                                labels[0].setText(f"{r_idx + 1}.")
+
+                    def add_row(initial_text: str = "") -> None:
+                        row_widget = QWidget(container_w)
+                        row_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+                        row_widget.setAutoFillBackground(False)
+                        row_layout = QHBoxLayout(row_widget)
+                        row_layout.setContentsMargins(0, 2, 0, 2)
+                        row_layout.setSpacing(8)
+
+                        num_lbl = BodyLabel(f"{len(edits_list) + 1}.", row_widget)
+                        num_lbl.setFixedWidth(24)
+                        apply_font(num_lbl, px=12)
+                        _apply_label_color(num_lbl, "#888888", "#a6a6a6")
+                        row_layout.addWidget(num_lbl)
+
+                        edit = LineEdit(row_widget)
+                        edit.setText(str(initial_text or ""))
+                        edit.setPlaceholderText("请输入补充内容")
+                        row_layout.addWidget(edit, 1)
+
+                        del_btn = PushButton("×", row_widget)
+                        del_btn.setFixedWidth(32)
+                        row_layout.addWidget(del_btn)
+
+                        container_l.addWidget(row_widget)
+                        edits_list.append(edit)
+
+                        def remove_row() -> None:
+                            if len(edits_list) > 1:
+                                edits_list.remove(edit)
+                                row_widget.deleteLater()
+                                QTimer.singleShot(0, renumber_rows)
+
+                        del_btn.clicked.connect(remove_row)
+
+                    return add_row
+
+                add_fill_row = _make_row_helpers()
+                if isinstance(raw_fill_value, list) and raw_fill_value:
+                    for item_text in raw_fill_value:
+                        add_fill_row(str(item_text or ""))
                 elif fill_mode == _TEXT_RANDOM_NONE and not fill_ai_enabled and scalar_fill:
-                    fill_edit.setPlainText(scalar_fill)
-                default_placeholder = "每行一个候选答案"
+                    add_fill_row(scalar_fill)
+                else:
+                    add_fill_row("")
+
+                add_btn.clicked.connect(lambda _checked=False, fn=add_fill_row: fn(""))
+
                 mode_placeholders = {
-                    FILL_MODE_NONE: default_placeholder,
                     FILL_MODE_AI: "AI 生成",
                     FILL_MODE_NAME: "随机姓名",
                     FILL_MODE_MOBILE: "随机手机号",
                     FILL_MODE_ID_CARD: "随机身份证",
                 }
-                fill_edit.setPlaceholderText(default_placeholder)
-                selector.add_inline_widget(fill_edit, 1)
-
                 active_mode = FILL_MODE_AI if fill_ai_enabled else fill_mode
                 selector.set_mode(active_mode, emit=False)
 
                 def _sync_option_fill(
                     mode: str,
-                    edit: PlainTextEdit = fill_edit,
+                    btn: PushButton = add_btn,
+                    sym_edit: LineEdit = symbolic_edit,
+                    rows_w: QWidget = rows_container,
                     sel: FillModeSelector = selector,
                     placeholders: Dict[str, str] = mode_placeholders,
                 ) -> None:
                     is_text = mode == FILL_MODE_NONE
                     is_integer = mode == FILL_MODE_INTEGER
-                    edit.setVisible(not is_integer)
-                    edit.setEnabled(is_text)
-                    edit.setPlaceholderText(placeholders.get(mode, ""))
-                    sel.set_trailing_stretch(is_integer)
+                    is_symbolic = not is_text and not is_integer
+                    btn.setVisible(is_text)
+                    rows_w.setVisible(is_text)
+                    sym_edit.setVisible(is_symbolic)
+                    if is_symbolic:
+                        sym_edit.setPlaceholderText(placeholders.get(mode, ""))
+                    sel.set_trailing_stretch(is_text or is_integer)
 
                 _sync_option_fill(active_mode)
                 selector.modeChanged.connect(_sync_option_fill)
 
-                fill_layout.addWidget(selector)
                 card_layout.addWidget(fill_container)
-                option_fill_edits[opt_idx] = fill_edit
+                option_fill_edits[opt_idx] = fill_edits
                 option_fill_states[opt_idx] = {
-                    "edit": fill_edit,
-                    "initial_text": fill_edit.toPlainText(),
+                    "edits": fill_edits,
+                    "add_btn": add_btn,
+                    "rows_container": rows_container,
+                    "symbolic_edit": symbolic_edit,
+                    "initial_texts": [edit.text() for edit in fill_edits],
                     "initial_value": raw_fill_value
                     if fill_mode == _TEXT_RANDOM_NONE and not fill_ai_enabled
                     else None,

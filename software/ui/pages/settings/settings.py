@@ -4,7 +4,8 @@ import logging
 import os
 from typing import TYPE_CHECKING, Any, cast
 
-from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     FluentIcon,
     MessageBox,
@@ -36,6 +37,10 @@ from software.application.preferences import PreferencesService
 from software.app.preferences_adapter import QSettingsPreferences
 from software.logging.action_logger import bind_logged_action, log_action
 from software.ui.helpers.message_bar import show_message_bar
+from software.ui.helpers.theme_style import (
+    apply_transparent_scroll_area,
+    apply_transparent_surface,
+)
 from software.ui.pages.settings.definitions import (
     BEHAVIOR_SWITCHES,
     UPDATE_SWITCHES,
@@ -72,9 +77,11 @@ class SettingsPage(ScrollArea):
     ):
         super().__init__(parent)
         self.view = QWidget(self)
+        apply_transparent_surface(self.view)
         self.setWidget(self.view)
         self.setWidgetResizable(True)
-        self.enableTransparentBackground()
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        apply_transparent_scroll_area(self)
         self._preferences = (
             preferences
             if preferences is not None
@@ -95,19 +102,30 @@ class SettingsPage(ScrollArea):
         }
 
     def _build_ui(self):
-        layout = QVBoxLayout(self.view)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(20)
+        host_layout = QHBoxLayout(self.view)
+        host_layout.setContentsMargins(20, 16, 20, 20)
+        host_layout.addStretch(1)
 
-        self.behavior_group = self._build_switch_group("行为设置", BEHAVIOR_SWITCHES)
+        container = QWidget(self.view)
+        apply_transparent_surface(container)
+        container.setMaximumWidth(860)
+        container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        host_layout.addWidget(container, 1000)
+        host_layout.addStretch(1)
+
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(18)
+
+        self.behavior_group = self._build_switch_group("行为设置", BEHAVIOR_SWITCHES, container)
         self._build_auto_save_logs_card()
         self.behavior_group.addSettingCard(self.auto_save_logs_card)
         layout.addWidget(self.behavior_group)
 
-        self.update_group = self._build_switch_group("软件更新", UPDATE_SWITCHES)
+        self.update_group = self._build_switch_group("软件更新", UPDATE_SWITCHES, container)
         layout.addWidget(self.update_group)
 
-        self.tools_group = SettingCardGroup("系统工具", self.view)
+        self.tools_group = SettingCardGroup("系统工具", container)
         self.reset_ui_card = PrimaryPushSettingCard(
             "恢复默认",
             FluentIcon.BROOM,
@@ -138,8 +156,9 @@ class SettingsPage(ScrollArea):
         self,
         title: str,
         definitions: tuple[SwitchCardDefinition, ...],
+        parent: QWidget | None = None,
     ) -> SettingCardGroup:
-        group = SettingCardGroup(title, self.view)
+        group = SettingCardGroup(title, parent or self.view)
         for definition in definitions:
             card = SwitchSettingCard(
                 definition.icon,
