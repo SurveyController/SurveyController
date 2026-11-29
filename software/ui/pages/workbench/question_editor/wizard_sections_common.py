@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, LineEdit
+from qfluentwidgets import BodyLabel
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.utils import (
     OPTION_FILL_AI_TOKEN,
@@ -36,19 +36,7 @@ _TEXT_RANDOM_ID_CARD_TOKEN = "__RANDOM_ID_CARD__"
 
 class WizardSectionsCommonMixin:
     if TYPE_CHECKING:
-        text_container_map: Dict[int, QWidget]
-        text_add_btn_map: Dict[int, Any]
-        text_random_mode_map: Dict[int, str]
-        ai_check_map: Dict[int, Any]
-        ai_label_map: Dict[int, BodyLabel]
         media_fetcher: MediaFetcher | None
-        text_random_list_radio_map: Dict[int, Any]
-        text_random_name_check_map: Dict[int, Any]
-        text_random_mobile_check_map: Dict[int, Any]
-        text_random_id_card_check_map: Dict[int, Any]
-        text_random_integer_check_map: Dict[int, Any]
-        text_random_int_min_edit_map: Dict[int, LineEdit]
-        text_random_int_max_edit_map: Dict[int, LineEdit]
 
         def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
         def _media_items_for(
@@ -224,46 +212,6 @@ class WizardSectionsCommonMixin:
             return None, None
         return parsed
 
-    def _sync_option_fill_state(self, state: Dict[str, Any]) -> None:
-        mode_group = state.get("group")
-        fill_edit = state.get("edit")
-        ai_cb = state.get("ai_cb")
-        ai_label = state.get("ai_label")
-        range_min_edit = state.get("min_edit")
-        range_max_edit = state.get("max_edit")
-        radios = state.get("radios") or {}
-        checked_id = mode_group.checkedId() if mode_group is not None else 0
-        ai_enabled = bool(ai_cb.isChecked()) if ai_cb is not None else False
-
-        for radio in radios.values():
-            if radio is None:
-                continue
-            radio.setEnabled(not ai_enabled)
-            radio.setToolTip("启用 AI 时，上方填写模式不可用" if ai_enabled else "")
-
-        for edit in (range_min_edit, range_max_edit):
-            if edit is None:
-                continue
-            edit.setEnabled((checked_id == 4) and not ai_enabled)
-
-        if fill_edit is not None:
-            fill_edit.setEnabled((checked_id == 0) and not ai_enabled)
-
-        if ai_cb is not None:
-            ai_cb.setEnabled(True)
-            ai_cb.setToolTip("运行时命中该选项后会调用 AI 生成补充内容")
-        if ai_label is not None:
-            ai_label.setEnabled(True)
-            ai_label.setToolTip("运行时命中该选项后会调用 AI 生成补充内容")
-
-    def _set_text_answer_enabled(self, idx: int, enabled: bool) -> None:
-        container = self.text_container_map.get(idx)
-        if container:
-            container.setEnabled(enabled)
-        add_btn = self.text_add_btn_map.get(idx)
-        if add_btn:
-            add_btn.setEnabled(enabled)
-
     @staticmethod
     def _resolve_text_random_mode(entry: QuestionEntry) -> str:
         mode = (
@@ -289,66 +237,3 @@ class WizardSectionsCommonMixin:
             if parse_random_int_token(token) is not None:
                 return _TEXT_RANDOM_INTEGER
         return _TEXT_RANDOM_NONE
-
-    def _sync_text_section_state(self, idx: int) -> None:
-        random_mode = self.text_random_mode_map.get(idx, _TEXT_RANDOM_NONE)
-        ai_cb = self.ai_check_map.get(idx)
-        ai_label = self.ai_label_map.get(idx)
-        random_list_radio = self.text_random_list_radio_map.get(idx)
-        random_name_cb = self.text_random_name_check_map.get(idx)
-        random_mobile_cb = self.text_random_mobile_check_map.get(idx)
-        random_id_card_cb = self.text_random_id_card_check_map.get(idx)
-        random_integer_cb = self.text_random_integer_check_map.get(idx)
-        random_min_edit = self.text_random_int_min_edit_map.get(idx)
-        random_max_edit = self.text_random_int_max_edit_map.get(idx)
-
-        def _set_random_controls_enabled(enabled: bool, tooltip: str = "") -> None:
-            for cb in (
-                random_list_radio,
-                random_name_cb,
-                random_mobile_cb,
-                random_id_card_cb,
-                random_integer_cb,
-            ):
-                if cb is None:
-                    continue
-                cb.setEnabled(enabled)
-                cb.setToolTip(tooltip)
-
-        def _set_integer_range_enabled(enabled: bool) -> None:
-            for edit in (random_min_edit, random_max_edit):
-                if edit is None:
-                    continue
-                edit.setEnabled(enabled)
-
-        if random_mode != _TEXT_RANDOM_NONE:
-            _set_random_controls_enabled(True)
-            _set_integer_range_enabled(random_mode == _TEXT_RANDOM_INTEGER)
-            if ai_cb:
-                ai_cb.setToolTip("运行时每次填空都会调用 AI")
-                ai_cb.setEnabled(True)
-            if ai_label:
-                ai_label.setToolTip("运行时每次填空都会调用 AI")
-                ai_label.setEnabled(True)
-            self._set_text_answer_enabled(idx, False)
-            return
-        if ai_cb:
-            ai_cb.setToolTip("运行时每次填空都会调用 AI")
-            ai_cb.setEnabled(True)
-            if ai_label:
-                ai_label.setToolTip("运行时每次填空都会调用 AI")
-                ai_label.setEnabled(True)
-            if ai_cb.isChecked():
-                _set_random_controls_enabled(False, "启用 AI 时，上方随机处理不可用")
-                _set_integer_range_enabled(False)
-            else:
-                _set_random_controls_enabled(True)
-                _set_integer_range_enabled(False)
-            self._set_text_answer_enabled(idx, not ai_cb.isChecked())
-            return
-        if ai_label:
-            ai_label.setToolTip("运行时每次填空都会调用 AI")
-            ai_label.setEnabled(True)
-        _set_random_controls_enabled(True)
-        _set_integer_range_enabled(False)
-        self._set_text_answer_enabled(idx, True)

@@ -333,149 +333,61 @@ def build_reverse_fill_spec(
             )
             continue
 
-        if not supports_reverse_fill_runtime(question_type, info):
-            reason = "当前题型或题目结构暂不支持反填"
-            issues.append(
-                _question_issue(
-                    question_num=question_num,
-                    title=title,
-                    category="unsupported_type",
-                    reason=reason,
-                    fallback_ready=fallback_ready,
-                )
-            )
-            question_plans.append(
-                _build_question_plan(
-                    question_num=question_num,
-                    title=title,
-                    question_type=question_type,
-                    status=REVERSE_FILL_STATUS_FALLBACK
-                    if fallback_ready
-                    else REVERSE_FILL_STATUS_BLOCKED,
-                    columns=columns,
-                    detail=reason,
-                    fallback_ready=fallback_ready,
-                    fallback_resolved=fallback_resolved,
-                )
-            )
-            continue
-
-        if not columns:
-            reason = "Excel 中没有找到这道题对应的列"
-            issues.append(
-                _question_issue(
-                    question_num=question_num,
-                    title=title,
-                    category="mapping_missing",
-                    reason=reason,
-                    fallback_ready=fallback_ready,
-                )
-            )
-            question_plans.append(
-                _build_question_plan(
-                    question_num=question_num,
-                    title=title,
-                    question_type=question_type,
-                    status=REVERSE_FILL_STATUS_FALLBACK
-                    if fallback_ready
-                    else REVERSE_FILL_STATUS_BLOCKED,
-                    columns=columns,
-                    detail=reason,
-                    fallback_ready=fallback_ready,
-                    fallback_resolved=fallback_resolved,
-                )
-            )
-            continue
-
         ordered_columns = columns
-        if question_type in {"single", "dropdown", "scale", "score", "text"} and len(columns) != 1:
-            reason = "这道题在 Excel 中对应了多列，无法确认唯一答案列"
-            issues.append(
-                _question_issue(
-                    question_num=question_num,
-                    title=title,
-                    category="mapping_ambiguous",
-                    reason=reason,
-                    fallback_ready=fallback_ready,
-                )
-            )
-            question_plans.append(
-                _build_question_plan(
-                    question_num=question_num,
-                    title=title,
-                    question_type=question_type,
-                    status=REVERSE_FILL_STATUS_FALLBACK
-                    if fallback_ready
-                    else REVERSE_FILL_STATUS_BLOCKED,
-                    columns=columns,
-                    detail=reason,
-                    fallback_ready=fallback_ready,
-                    fallback_resolved=fallback_resolved,
-                )
-            )
-            continue
-
-        if question_type == "matrix":
+        mapping_issue = None
+        if not supports_reverse_fill_runtime(question_type, info):
+            mapping_issue = ("unsupported_type", "当前题型或题目结构暂不支持反填")
+        elif not columns:
+            mapping_issue = ("mapping_missing", "Excel 中没有找到这道题对应的列")
+        elif (
+            question_type in {"single", "dropdown", "scale", "score", "text"} and len(columns) != 1
+        ):
+            mapping_issue = ("mapping_ambiguous", "这道题在 Excel 中对应了多列，无法确认唯一答案列")
+        elif question_type == "matrix":
             row_texts = list(info.row_texts or [])
             if row_texts and len(columns) != len(row_texts):
-                reason = f"矩阵题解析出 {len(row_texts)} 行，但 Excel 里只有 {len(columns)} 列"
-                issues.append(
-                    _question_issue(
-                        question_num=question_num,
-                        title=title,
-                        category="mapping_mismatch",
-                        reason=reason,
-                        fallback_ready=fallback_ready,
-                    )
+                mapping_issue = (
+                    "mapping_mismatch",
+                    f"矩阵题解析出 {len(row_texts)} 行，但 Excel 里只有 {len(columns)} 列",
                 )
-                question_plans.append(
-                    _build_question_plan(
-                        question_num=question_num,
-                        title=title,
-                        question_type=question_type,
-                        status=REVERSE_FILL_STATUS_FALLBACK
-                        if fallback_ready
-                        else REVERSE_FILL_STATUS_BLOCKED,
-                        columns=columns,
-                        detail=reason,
-                        fallback_ready=fallback_ready,
-                        fallback_resolved=fallback_resolved,
-                    )
-                )
-                continue
-            ordered_columns = resolve_ordered_columns(columns, row_texts)
-
-        if question_type == "multi_text":
+            else:
+                ordered_columns = resolve_ordered_columns(columns, row_texts)
+        elif question_type == "multi_text":
             blank_labels = list(info.text_input_labels or [])
             if blank_labels and len(columns) != len(blank_labels):
-                reason = (
-                    f"多项填空解析出 {len(blank_labels)} 个空，但 Excel 里只有 {len(columns)} 列"
+                mapping_issue = (
+                    "mapping_mismatch",
+                    f"多项填空解析出 {len(blank_labels)} 个空，但 Excel 里只有 {len(columns)} 列",
                 )
-                issues.append(
-                    _question_issue(
-                        question_num=question_num,
-                        title=title,
-                        category="mapping_mismatch",
-                        reason=reason,
-                        fallback_ready=fallback_ready,
-                    )
+            else:
+                ordered_columns = resolve_ordered_columns(columns, blank_labels)
+
+        if mapping_issue is not None:
+            category, reason = mapping_issue
+            issues.append(
+                _question_issue(
+                    question_num=question_num,
+                    title=title,
+                    category=category,
+                    reason=reason,
+                    fallback_ready=fallback_ready,
                 )
-                question_plans.append(
-                    _build_question_plan(
-                        question_num=question_num,
-                        title=title,
-                        question_type=question_type,
-                        status=REVERSE_FILL_STATUS_FALLBACK
-                        if fallback_ready
-                        else REVERSE_FILL_STATUS_BLOCKED,
-                        columns=columns,
-                        detail=reason,
-                        fallback_ready=fallback_ready,
-                        fallback_resolved=fallback_resolved,
-                    )
+            )
+            question_plans.append(
+                _build_question_plan(
+                    question_num=question_num,
+                    title=title,
+                    question_type=question_type,
+                    status=REVERSE_FILL_STATUS_FALLBACK
+                    if fallback_ready
+                    else REVERSE_FILL_STATUS_BLOCKED,
+                    columns=columns,
+                    detail=reason,
+                    fallback_ready=fallback_ready,
+                    fallback_resolved=fallback_resolved,
                 )
-                continue
-            ordered_columns = resolve_ordered_columns(columns, blank_labels)
+            )
+            continue
 
         parse_errors: List[int] = []
         if progress_callback is not None:

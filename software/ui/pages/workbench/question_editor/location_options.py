@@ -20,12 +20,6 @@ _PROVINCE_SUFFIXES = (
     "省",
     "市",
 )
-_CITY_SUFFIXES = (
-    "自治州",
-    "地区",
-    "盟",
-    "市",
-)
 
 
 def _read_location_tree() -> List[dict[str, Any]]:

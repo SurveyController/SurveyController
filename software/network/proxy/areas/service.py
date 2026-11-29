@@ -43,7 +43,11 @@ _CITY_SUFFIXES = (
 
 def _read_asset_text(filename: str) -> str:
     try:
-        asset_file = resources.files("software.assets").joinpath(filename)
+        asset_file = (
+            resources.files("surveycore").joinpath("data", filename)
+            if filename == "area_codes_2022.json"
+            else resources.files("software.assets").joinpath(filename)
+        )
         return asset_file.read_text(encoding="utf-8")
     except Exception:
         return ""
