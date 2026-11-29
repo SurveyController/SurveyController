@@ -11,7 +11,6 @@ from PySide6.QtCore import QEvent, QTimer, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QDialog, QStackedWidget, QWidget
 from qfluentwidgets import (
-    FluentWindow,
     Theme,
     qconfig,
     setTheme,
@@ -37,19 +36,19 @@ from software.ui.shell.main_window_parts.lifecycle import (
     MainWindowLifecycleMixin,
 )
 from software.ui.shell.main_window_parts.update import MainWindowUpdateMixin
+from software.ui.shell.top_fluent_window import TopFluentWindow
 
 
 class _ImportCheckWindow(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle(f"SurveyController v{APP_VERSION}")
-        self.navigationInterface = object()
         self.stackedWidget = QStackedWidget(self)
         self.workbench = SimpleNamespace()
         self.controller = SimpleNamespace(
             request_shutdown_for_close=lambda timeout_seconds=5.0: None
         )
-        for index in range(4):
+        for index in range(2):
             page = QWidget(self)
             page.setObjectName(f"import_check_page_{index}")
             self.stackedWidget.addWidget(page)
@@ -66,7 +65,7 @@ class MainWindow(
     MainWindowLifecycleMixin,
     MainWindowLazyPagesMixin,
     MainWindowUpdateMixin,
-    FluentWindow,
+    TopFluentWindow,
 ):
     _IMPORT_CHECK_ENV = "WJX_IMPORT_CHECK"
 
@@ -127,16 +126,15 @@ class MainWindow(
         self.run_coordinator = self.workbench.run_coordinator
         self.reverse_fill_page = self.workbench.reverse_fill_page
 
-        self._log_page = None
         self._community_page = None
         self._about_page = None
         self._donate_page = None
         self._settings_page = None
         self._last_logged_page = ""
 
-        self._init_navigation()
-        self.navigationInterface.setExpandWidth(193)
-        self.navigationInterface.expand(useAni=False)
+        self._init_top_navigation()
+        self.step_bar.stepRequested.connect(self.dashboard.navigate_to_step)
+        self.workbench.sync_wizard_navigation()
         self.stackedWidget.currentChanged.connect(self._on_stack_widget_changed)
 
         self._bind_controller_signals()

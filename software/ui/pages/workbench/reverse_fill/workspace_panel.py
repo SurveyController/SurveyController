@@ -107,14 +107,26 @@ class ReverseFillWorkspacePanel(QWidget):
     filter_segmented: SegmentedWidget
     mapping_table: TableWidget
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, embedded: bool = False) -> None:
         super().__init__(parent)
+        self._embedded = bool(embedded)
         self._plan_items: list[ReverseFillPlanItem] = []
         self._filter_mode = "all"
         self._hero_badge: IconInfoBadge | None = None
         apply_transparent_surface(self)
         self._build_ui()
         self._bind_events()
+        if self._embedded:
+            self._apply_embedded_mode()
+
+    def _apply_embedded_mode(self) -> None:
+        self.back_btn.hide()
+        self.title_label.hide()
+        self.question_count_label.hide()
+        self.threads_card.hide()
+        self.random_ip_card.hide()
+        self.start_btn.setIcon(FluentIcon.RIGHT_ARROW)
+        self.start_btn.setText("下一步")
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -211,6 +223,8 @@ class ReverseFillWorkspacePanel(QWidget):
         self.hero_badge_layout.addWidget(badge)
 
     def set_survey_info(self, title: str, question_count: int) -> None:
+        if self._embedded:
+            return
         clean_title = str(title or "").strip() or "Excel 反填"
         self.title_label.setText(clean_title)
         if question_count > 0:
@@ -426,6 +440,10 @@ class ReverseFillWorkspacePanel(QWidget):
         if active:
             self.start_btn.setText("执行中...")
             self.start_btn.setEnabled(False)
+            return
+        if self._embedded:
+            self.start_btn.setIcon(FluentIcon.RIGHT_ARROW)
+            self.start_btn.setText("下一步")
             return
         self.start_btn.setText("重新开始" if completed else "开始执行")
 

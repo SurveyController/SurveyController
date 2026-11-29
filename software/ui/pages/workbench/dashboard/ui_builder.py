@@ -3,25 +3,26 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import (
     Action,
-    CommandBar,
     FluentIcon,
     LineEdit,
     PrimaryPushButton,
     PushButton,
     ScrollArea,
+    SegmentedWidget,
 )
 
 from software.ui.helpers.fluent_tooltip import install_tooltip_filter
-from software.ui.pages.workbench.dashboard.execution_panel import DashboardExecutionPanel
-from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
 from software.ui.helpers.theme_style import (
+    apply_segmented_item_style,
     apply_transparent_scroll_area,
     apply_transparent_stacked_widget,
     apply_transparent_surface,
 )
+from software.ui.pages.workbench.dashboard.execution_panel import DashboardExecutionPanel
+from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
 from software.ui.widgets.paste_only_menu import PasteOnlyMenu
 from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidget
 
@@ -31,11 +32,30 @@ def build_dashboard_page_ui(page: Any) -> None:
     root_layout.setContentsMargins(0, 0, 0, 0)
     root_layout.setSpacing(0)
 
+    page.config_list_action = Action(FluentIcon.MENU, "配置列表", page)
+    page.load_cfg_action = Action(FluentIcon.DOCUMENT, "载入配置", page)
+    page.save_cfg_action = Action(FluentIcon.SAVE, "保存配置", page)
+
     main_stack = HorizontalSlideStackedWidget(page)
     apply_transparent_stacked_widget(main_stack)
     page.main_stack = main_stack
     root_layout.addWidget(main_stack, 1)
 
+    _build_import_step(page, main_stack)
+    _build_questions_step(page, main_stack)
+    _build_strategy_step(page, main_stack)
+    _build_run_setup_step(page, main_stack)
+    _build_execution_step(page, main_stack)
+
+    main_stack.addWidget(page.home_view)
+    main_stack.addWidget(page.question_step_host)
+    main_stack.addWidget(page.strategy_step_host)
+    main_stack.addWidget(page.run_setup_host)
+    main_stack.addWidget(page.execution_host)
+    main_stack.setCurrentWidget(page.home_view)
+
+
+def _build_import_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
     home_view = QWidget(main_stack)
     apply_transparent_surface(home_view)
     page.home_view = home_view
@@ -51,21 +71,6 @@ def build_dashboard_page_ui(page: Any) -> None:
     layout = QVBoxLayout(inner)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
-
-    actions_row = QHBoxLayout()
-    actions_row.setContentsMargins(0, 0, 0, 0)
-    actions_row.addStretch(1)
-    page.config_command_bar = CommandBar(inner)
-    page.config_command_bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-    page.config_list_action = Action(FluentIcon.MENU, "配置列表", page.config_command_bar)
-    page.load_cfg_action = Action(FluentIcon.DOCUMENT, "载入配置", page.config_command_bar)
-    page.save_cfg_action = Action(FluentIcon.SAVE, "保存配置", page.config_command_bar)
-    page.config_command_bar.addActions(
-        [page.config_list_action, page.load_cfg_action, page.save_cfg_action]
-    )
-    page.config_command_bar.resizeToSuitableWidth()
-    actions_row.addWidget(page.config_command_bar)
-    layout.addLayout(actions_row)
 
     content = QWidget(inner)
     apply_transparent_surface(content)
@@ -139,17 +144,102 @@ def build_dashboard_page_ui(page: Any) -> None:
     layout.addWidget(content, 1)
     outer.addWidget(scroll, 1)
 
-    wizard_host = QWidget(main_stack)
-    wizard_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-    wizard_host.setAutoFillBackground(False)
+
+def _build_questions_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+    question_step_host = QWidget(main_stack)
+    apply_transparent_surface(question_step_host)
+    step_layout = QVBoxLayout(question_step_host)
+    step_layout.setContentsMargins(0, 0, 0, 0)
+    step_layout.setSpacing(0)
+
+    mode_bar = QWidget(question_step_host)
+    apply_transparent_surface(mode_bar)
+    mode_layout = QHBoxLayout(mode_bar)
+    mode_layout.setContentsMargins(16, 10, 16, 6)
+    mode_layout.setSpacing(12)
+
+    mode_segmented = SegmentedWidget(mode_bar)
+    mode_segmented.addItem(routeKey="standard", text="自主配比")
+    mode_segmented.addItem(routeKey="reverse_fill", text="Excel 反填")
+    mode_segmented.setFixedHeight(32)
+    apply_segmented_item_style(mode_segmented)
+    mode_segmented.setCurrentItem("standard")
+    mode_layout.addWidget(mode_segmented, 0, Qt.AlignmentFlag.AlignVCenter)
+    mode_layout.addStretch(1)
+
+    question_search_slot = QWidget(mode_bar)
+    apply_transparent_surface(question_search_slot)
+    question_search_layout = QHBoxLayout(question_search_slot)
+    question_search_layout.setContentsMargins(0, 0, 0, 0)
+    question_search_layout.setSpacing(0)
+    mode_layout.addWidget(question_search_slot, 0, Qt.AlignmentFlag.AlignVCenter)
+    step_layout.addWidget(mode_bar)
+
+    question_mode_stack = QStackedWidget(question_step_host)
+    apply_transparent_stacked_widget(question_mode_stack)
+
+    wizard_host = QWidget(question_mode_stack)
+    apply_transparent_surface(wizard_host)
     wizard_host_layout = QVBoxLayout(wizard_host)
     wizard_host_layout.setContentsMargins(0, 0, 0, 0)
     wizard_host_layout.setSpacing(0)
-    page.wizard_host = wizard_host
 
+    reverse_fill_host = QWidget(question_mode_stack)
+    apply_transparent_surface(reverse_fill_host)
+    reverse_fill_layout = QVBoxLayout(reverse_fill_host)
+    reverse_fill_layout.setContentsMargins(0, 0, 0, 0)
+    reverse_fill_layout.setSpacing(0)
+
+    question_mode_stack.addWidget(wizard_host)
+    question_mode_stack.addWidget(reverse_fill_host)
+    question_mode_stack.setCurrentWidget(wizard_host)
+    step_layout.addWidget(question_mode_stack, 1)
+
+    page.question_step_host = question_step_host
+    page.mode_segmented = mode_segmented
+    page.question_search_slot = question_search_slot
+    page.question_mode_stack = question_mode_stack
+    page.wizard_host = wizard_host
+    page.reverse_fill_host = reverse_fill_host
+    mode_segmented.currentItemChanged.connect(page._on_fill_mode_selected)
+
+
+def _build_strategy_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+    strategy_step_host = QWidget(main_stack)
+    apply_transparent_surface(strategy_step_host)
+    layout = QVBoxLayout(strategy_step_host)
+    layout.setContentsMargins(20, 8, 20, 16)
+    layout.setSpacing(12)
+
+    if page.strategy_page is not None:
+        page.strategy_page.setParent(strategy_step_host)
+        layout.addWidget(page.strategy_page, 1)
+
+    footer_row = QHBoxLayout()
+    footer_row.setContentsMargins(0, 4, 0, 0)
+    footer_row.setSpacing(12)
+
+    strategy_back_btn = PushButton(FluentIcon.RETURN, "上一步", strategy_step_host)
+    strategy_back_btn.setFixedHeight(38)
+    footer_row.addWidget(strategy_back_btn)
+    footer_row.addStretch(1)
+
+    strategy_next_btn = PrimaryPushButton(FluentIcon.RIGHT_ARROW, "下一步", strategy_step_host)
+    strategy_next_btn.setFixedHeight(38)
+    footer_row.addWidget(strategy_next_btn)
+    layout.addLayout(footer_row)
+
+    strategy_back_btn.clicked.connect(page._reopen_inline_wizard_from_strategy)
+    strategy_next_btn.clicked.connect(page._proceed_from_strategy_to_run_setup)
+
+    page.strategy_step_host = strategy_step_host
+    page.strategy_back_btn = strategy_back_btn
+    page.strategy_next_btn = strategy_next_btn
+
+
+def _build_run_setup_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
     run_setup_host = QWidget(main_stack)
-    run_setup_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-    run_setup_host.setAutoFillBackground(False)
+    apply_transparent_surface(run_setup_host)
     run_setup_host_layout = QVBoxLayout(run_setup_host)
     run_setup_host_layout.setContentsMargins(0, 0, 0, 0)
     run_setup_host_layout.setSpacing(0)
@@ -158,12 +248,13 @@ def build_dashboard_page_ui(page: Any) -> None:
     page.run_setup_host = run_setup_host
     page.run_setup_panel = run_setup_panel
 
-    run_setup_panel.backRequested.connect(page._reopen_inline_wizard_from_run_setup)
+    run_setup_panel.backRequested.connect(page._return_from_run_setup)
     run_setup_panel.startRequested.connect(lambda: page._on_start_clicked())
 
+
+def _build_execution_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
     execution_host = QWidget(main_stack)
-    execution_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-    execution_host.setAutoFillBackground(False)
+    apply_transparent_surface(execution_host)
     execution_host_layout = QVBoxLayout(execution_host)
     execution_host_layout.setContentsMargins(0, 0, 0, 0)
     execution_host_layout.setSpacing(0)
@@ -183,9 +274,3 @@ def build_dashboard_page_ui(page: Any) -> None:
     if callable(stop_run):
         execution_panel.stopRequested.connect(stop_run)
     execution_panel.restartRequested.connect(lambda: page._on_start_clicked())
-
-    main_stack.addWidget(home_view)
-    main_stack.addWidget(wizard_host)
-    main_stack.addWidget(run_setup_host)
-    main_stack.addWidget(execution_host)
-    main_stack.setCurrentWidget(home_view)

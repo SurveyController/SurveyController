@@ -17,7 +17,7 @@ class DashboardRunActionsMixin:
         def _toast(self, text: str, level: str = "info") -> Any: ...
         def open_execution_step(self) -> None: ...
 
-    def _on_start_clicked(self, enable_reverse_fill: bool = False) -> None:
+    def _on_start_clicked(self, enable_reverse_fill: bool | None = None) -> None:
         if self.run_coordinator is None:
             log_action(
                 "RUN",
@@ -29,8 +29,27 @@ class DashboardRunActionsMixin:
             )
             self._toast("运行编排器未初始化，无法开始执行", "error")
             return
-        if self.run_coordinator.start(enable_reverse_fill=enable_reverse_fill):
-            self.execution_panel.reset_for_new_run(self.workbench_state.snapshot().target)
+        use_reverse_fill = (
+            bool(enable_reverse_fill)
+            if enable_reverse_fill is not None
+            else (getattr(self, "_fill_mode", "standard") == "reverse_fill")
+        )
+        effective_target = self.workbench_state.snapshot().target
+        if use_reverse_fill:
+            rf_page = getattr(self, "reverse_fill_page", None)
+            if rf_page is not None:
+                from software.ui.pages.workbench.reverse_fill.actions import (
+                    prepare_reverse_fill_start_target,
+                    validate_reverse_fill_start_url,
+                )
+
+                if not validate_reverse_fill_start_url(rf_page):
+                    return
+                if not prepare_reverse_fill_start_target(rf_page):
+                    return
+                effective_target = rf_page.current_target_num() or effective_target
+        if self.run_coordinator.start(enable_reverse_fill=use_reverse_fill):
+            self.execution_panel.reset_for_new_run(effective_target)
             self.open_execution_step()
 
     def update_question_meta(self, title: str, count: int) -> None:

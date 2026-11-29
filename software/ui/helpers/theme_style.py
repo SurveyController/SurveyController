@@ -202,7 +202,7 @@ def apply_dimension_section_style(widget: QWidget) -> None:
 
 
 def apply_segmented_item_style(widget: QWidget) -> None:
-    widget.setStyleSheet("SegmentedItem{min-width:96px; min-height:34px; padding:10px 24px;}")
+    widget.setStyleSheet("SegmentedItem{min-width:80px; min-height:26px; padding:4px 16px;}")
 
 
 def apply_splash_label_styles(

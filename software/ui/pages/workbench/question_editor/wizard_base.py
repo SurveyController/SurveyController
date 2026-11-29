@@ -16,14 +16,11 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
-    FluentIcon,
     PopUpAniStackedWidget,
     PrimaryPushButton,
     PushButton,
     ScrollArea,
     SearchLineEdit,
-    SubtitleLabel,
-    TransparentToolButton,
     TreeWidget,
 )
 from surveycore.core.questions.config import QuestionEntry
@@ -153,42 +150,35 @@ class QuestionWizardBase(
         host = cast(Any, self)
         layout = QVBoxLayout(host)
         if self._embedded:
-            layout.setContentsMargins(16, 10, 16, 12)
+            layout.setContentsMargins(16, 4, 16, 12)
+            layout.setSpacing(8)
         else:
             layout.setContentsMargins(20, 16, 20, 16)
-        layout.setSpacing(12)
+            layout.setSpacing(12)
 
-        top_row = QHBoxLayout()
-        top_row.setContentsMargins(0, 0, 0, 0)
-        top_row.setSpacing(12)
-
-        if self._embedded:
-            back_btn = TransparentToolButton(FluentIcon.RETURN, host)
-            back_btn.setFixedSize(34, 34)
-            back_btn.setToolTip("返回主页")
-            back_btn.clicked.connect(host.reject)
-            top_row.addWidget(back_btn)
-            title_label = SubtitleLabel(self._survey_title_text, host)
-            top_row.addWidget(title_label)
-
-        top_row.addStretch(1)
         search_edit = SearchLineEdit(host)
         search_edit.setPlaceholderText("搜索题号、题干、选项、逻辑摘要")
-        search_edit.setFixedWidth(360)
+        search_edit.setFixedWidth(320 if self._embedded else 360)
+        search_edit.setFixedHeight(32)
         search_edit.searchSignal.connect(self._handle_search)
         search_edit.textChanged.connect(self._on_search_text_changed)
         search_edit.returnPressed.connect(self._handle_search_return_pressed)
         self._search_edit = search_edit
         self._configure_search_popup(search_edit)
-        top_row.addWidget(search_edit)
-        if not self._embedded:
-            top_row.addStretch(1)
 
-        layout.addLayout(top_row)
+        if not self._embedded:
+            top_row = QHBoxLayout()
+            top_row.setContentsMargins(0, 0, 0, 0)
+            top_row.setSpacing(12)
+            top_row.addStretch(1)
+            top_row.addWidget(search_edit)
+            top_row.addStretch(1)
+            layout.addLayout(top_row)
 
         status_label = BodyLabel("", host)
         apply_font(status_label, px=12)
         _apply_label_color(status_label, "#666666", "#bfbfbf")
+        status_label.hide()
         self._search_status_label = status_label
         layout.addWidget(status_label)
 
@@ -246,6 +236,8 @@ class QuestionWizardBase(
         next_btn = PushButton("下一题", host)
         cancel_btn = PushButton("取消", host)
         ok_btn = PrimaryPushButton("保存", host)
+        for btn in (prev_btn, next_btn, cancel_btn, ok_btn):
+            btn.setFixedHeight(34)
         prev_btn.clicked.connect(self._go_prev)
         next_btn.clicked.connect(self._go_next)
         cancel_btn.clicked.connect(host.reject)

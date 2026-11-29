@@ -77,6 +77,7 @@ class DashboardRunSetupPanel(QWidget):
     def __init__(self, dashboard: Any, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.dashboard = dashboard
+        self._reverse_fill_mode = False
         self.ai_section: RuntimeAISection
         apply_transparent_surface(self)
         self._build_ui()
@@ -187,8 +188,26 @@ class DashboardRunSetupPanel(QWidget):
     def _on_target_changed(self, value: int) -> None:
         self.dashboard.workbench_state.update_settings(target=int(value))
 
+    def set_reverse_fill_mode(self, enabled: bool, target_num: int = 0) -> None:
+        self._reverse_fill_mode = bool(enabled)
+        if self._reverse_fill_mode:
+            effective = max(1, int(target_num or 1))
+            with QSignalBlocker(self.target_spin):
+                self.target_spin.setValue(effective)
+            self.target_spin.setEnabled(False)
+            self.target_card.setContent("由 Excel 有效样本数自动决定")
+            self.reliability_card.setVisible(False)
+        else:
+            self.target_spin.setEnabled(True)
+            self.target_card.setContent("设置本次要提交的问卷数量")
+            self.reliability_card.setVisible(True)
+
     def _on_threads_changed(self, value: int) -> None:
-        self.dashboard.workbench_state.update_settings(threads=int(value))
+        threads_val = int(value)
+        self.dashboard.workbench_state.update_settings(
+            threads=threads_val,
+            reverse_fill_threads=threads_val,
+        )
 
     def _on_interval_changed(self, _time: QTime) -> None:
         low = self.interval_start_picker.getDurationSeconds()

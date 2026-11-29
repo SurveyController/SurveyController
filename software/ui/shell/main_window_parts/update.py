@@ -226,10 +226,10 @@ class MainWindowUpdateMixin:
         container = QWidget(title_bar)
         container.hide()
         host_layout = QHBoxLayout(container)
-        host_layout.setContentsMargins(0, 0, 0, 0)
+        host_layout.setContentsMargins(6, 0, 0, 0)
         host_layout.setSpacing(0)
 
-        host_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+        host_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
         title_label = getattr(title_bar, "titleLabel", None)
         if title_label is not None:

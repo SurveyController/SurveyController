@@ -85,9 +85,6 @@ class _FakeLifecycleWindow(MainWindowLifecycleMixin):
         )
         self._boot_splash = SimpleNamespace(cleanup=lambda: self._record("boot_splash"))
         self._quota_redeem_dialog = SimpleNamespace(close=lambda: self._record("quota_dialog"))
-        self._log_page = SimpleNamespace(
-            _refresh_timer=SimpleNamespace(stop=lambda: self._record("log_timer"))
-        )
         self._async_dialog_refs = [
             SimpleNamespace(close=lambda: self._record("async1")),
             SimpleNamespace(close=lambda: self._record("async2")),
@@ -109,6 +106,7 @@ class _FakeLifecycleWindow(MainWindowLifecycleMixin):
         )
         self.dashboard = SimpleNamespace(
             _is_closing=False,
+            execution_panel=SimpleNamespace(cleanup=lambda: self._record("log_timer")),
             update_random_ip_counter=lambda count, limit, custom_api: self._record(
                 ("counter", count, limit, custom_api)
             ),

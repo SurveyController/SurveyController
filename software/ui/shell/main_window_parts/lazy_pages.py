@@ -1,115 +1,55 @@
 from __future__ import annotations
 
-import logging
 import webbrowser
 from typing import TYPE_CHECKING, Any
 
+from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
     Action,
     FluentIcon,
     MenuAnimationType,
-    NavigationItemPosition,
     RoundMenu,
 )
-from PySide6.QtWidgets import QWidget
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QStackedWidget
     from software.ui.pages.workbench.dashboard.page import DashboardPage
-    from software.ui.pages.workbench.reverse_fill.page import ReverseFillPage
-    from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
+    from software.ui.shell.top_fluent_window import TopFluentTitleBar
 
 
 class MainWindowLazyPagesMixin:
     if TYPE_CHECKING:
         dashboard: DashboardPage
-        strategy_page: QuestionStrategyPage
-        reverse_fill_page: ReverseFillPage
         stackedWidget: QStackedWidget
-        navigationInterface: Any
-        addSubInterface: Any
+        top_title_bar: TopFluentTitleBar
+        set_workbench_widget: Any
+        register_auxiliary_page: Any
         switchTo: Any
         close: Any
 
-    def _init_navigation(self):
-        self.addSubInterface(
-            self.dashboard,
-            FluentIcon.HOME,
-            "概览",
-            position=NavigationItemPosition.TOP,
-            isTransparent=True,
-        )
-        self.addSubInterface(
-            self.strategy_page,
-            FluentIcon.DICTIONARY_ADD,
-            "题目策略",
-            position=NavigationItemPosition.TOP,
-        )
-        self.addSubInterface(
-            self.reverse_fill_page,
-            FluentIcon.SYNC,
-            "反填",
-            position=NavigationItemPosition.TOP,
-            isTransparent=True,
-        )
-        self.navigationInterface.addItem(
-            routeKey="logs",
-            icon=FluentIcon.INFO,
-            text="日志",
-            onClick=lambda: self._switch_to_lazy_page("logs", self._get_log_page()),
-            position=NavigationItemPosition.TOP,
-        )
+    def _init_top_navigation(self) -> None:
+        self.set_workbench_widget(self.dashboard)
 
-        self.navigationInterface.addItem(
-            routeKey="community",
-            icon=FluentIcon.CHAT,
-            text="社区",
-            onClick=lambda: self._switch_to_lazy_page("community", self._get_community_page()),
-            position=NavigationItemPosition.BOTTOM,
+        config_menu = RoundMenu(parent=self)
+        config_menu.addAction(self.dashboard.config_list_action)
+        config_menu.addAction(self.dashboard.load_cfg_action)
+        config_menu.addAction(self.dashboard.save_cfg_action)
+        self.top_title_bar.config_btn.setMenu(config_menu)
+        self._config_menu = config_menu
+
+        self.top_title_bar.settings_btn.clicked.connect(
+            lambda: self._switch_to_auxiliary_page("设置", self._get_settings_page())
         )
-
-        self.navigationInterface.addItem(
-            routeKey="settings",
-            icon=FluentIcon.SETTING,
-            text="设置",
-            onClick=lambda: self._switch_to_lazy_page("settings", self._get_settings_page()),
-            position=NavigationItemPosition.BOTTOM,
+        self.top_title_bar.community_btn.clicked.connect(
+            lambda: self._switch_to_auxiliary_page("社区", self._get_community_page())
         )
+        self.top_title_bar.more_btn.clicked.connect(self._show_about_menu)
 
-        self.navigationInterface.addItem(
-            routeKey="about_menu",
-            icon=FluentIcon.MORE,
-            text="更多",
-            onClick=self._show_about_menu,
-            selectable=False,
-            position=NavigationItemPosition.BOTTOM,
-        )
-        self.navigationInterface.setCurrentItem(self.dashboard.objectName())
-
-    def _ensure_lazy_page_added(self, page: QWidget) -> QWidget:
-        if self.stackedWidget.indexOf(page) == -1:
-            self.stackedWidget.addWidget(page)
-        return page
-
-    def _switch_to_lazy_page(self, route_key: str, page: QWidget) -> None:
-        self._ensure_lazy_page_added(page)
+    def _switch_to_auxiliary_page(self, title: str, page: QWidget) -> None:
+        self.register_auxiliary_page(page, title)
         self.switchTo(page)
-        try:
-            self.navigationInterface.setCurrentItem(route_key)
-        except Exception:
-            logging.info("同步懒加载页面侧边栏高亮失败", exc_info=True)
-
-    def _get_log_page(self):
-
-        if self._log_page is None:
-            from software.ui.pages.workbench.log_panel.page import LogPage
-
-            self._log_page = LogPage(self)
-            self._log_page.setObjectName("logs")
-        return self._log_page
 
     def _get_settings_page(self):
-
         if self._settings_page is None:
             from software.ui.pages.settings.settings import SettingsPage
 
@@ -122,7 +62,6 @@ class MainWindowLazyPagesMixin:
         return self._settings_page
 
     def _get_community_page(self):
-
         if self._community_page is None:
             from software.ui.pages.community import CommunityPage
 
@@ -131,29 +70,22 @@ class MainWindowLazyPagesMixin:
         return self._community_page
 
     def _get_about_page(self):
-
         if self._about_page is None:
             from software.ui.pages.more.about import AboutPage
 
             self._about_page = AboutPage(self)
             self._about_page.setObjectName("about")
-            if self.stackedWidget.indexOf(self._about_page) == -1:
-                self.stackedWidget.addWidget(self._about_page)
         return self._about_page
 
     def _get_donate_page(self):
-
         if self._donate_page is None:
             from software.ui.pages.more.donate import DonatePage
 
             self._donate_page = DonatePage(self)
             self._donate_page.setObjectName("donate")
-            if self.stackedWidget.indexOf(self._donate_page) == -1:
-                self.stackedWidget.addWidget(self._donate_page)
         return self._donate_page
 
     def _show_about_menu(self):
-
         from software.app.app_info import APP_VERSION
 
         menu = RoundMenu(parent=self)
@@ -173,11 +105,15 @@ class MainWindowLazyPagesMixin:
         menu.addAction(tutorial_action)
 
         donate_action = Action(FluentIcon.HEART, "捐助")
-        donate_action.triggered.connect(lambda: self._switch_to_more_page(self._get_donate_page()))
+        donate_action.triggered.connect(
+            lambda: self._switch_to_auxiliary_page("捐助", self._get_donate_page())
+        )
         menu.addAction(donate_action)
 
         about_action = Action(FluentIcon.INFO, "关于")
-        about_action.triggered.connect(lambda: self._switch_to_more_page(self._get_about_page()))
+        about_action.triggered.connect(
+            lambda: self._switch_to_auxiliary_page("关于", self._get_about_page())
+        )
         menu.addAction(about_action)
 
         menu.addSeparator()
@@ -186,18 +122,9 @@ class MainWindowLazyPagesMixin:
         quit_action.triggered.connect(self.close)
         menu.addAction(quit_action)
 
-        nav_item = self.navigationInterface.widget("about_menu")
-        if nav_item:
-            pos = nav_item.mapToGlobal(nav_item.rect().topRight())
-            menu.exec(pos, aniType=MenuAnimationType.DROP_DOWN)
-
-    def _switch_to_more_page(self, page):
-
-        self.switchTo(page)
-        try:
-            self.navigationInterface.setCurrentItem("about_menu")
-        except Exception:
-            logging.info("同步更多侧边栏高亮失败", exc_info=True)
+        anchor = self.top_title_bar.more_btn
+        pos = anchor.mapToGlobal(anchor.rect().bottomLeft())
+        menu.exec(pos, aniType=MenuAnimationType.DROP_DOWN)
 
     def _open_changelog_releases(self) -> None:
         from software.app.project_links import GITHUB_RELEASES_PAGE_URL
