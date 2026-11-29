@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
+    LineEdit,
     PopUpAniStackedWidget,
     PrimaryPushButton,
     PushButton,
@@ -32,15 +33,16 @@ from software.ui.helpers.theme_style import (
     apply_splitter_handle_style,
     apply_transparent_scroll_area,
 )
+from software.ui.widgets.no_wheel import NoWheelSlider
 
 from . import wizard_result_builder
+from .multilevel_editor import MultilevelDropdownEditor
 from .question_media_preview import MediaFetcher
-from .utils import _apply_label_color, _shorten_text, build_entry_info_list
+from .utils import _apply_label_color, build_entry_info_list
 from .wizard_cards import WizardCardsMixin
 from .wizard_logic_tree import build_logic_tree_state
 from .wizard_search import WizardSearchMixin
 from .wizard_sections import WizardSectionsMixin
-from .wizard_state import WizardRuntimeState, bind_runtime_state
 from .wizard_tree import _VIEW_LOGIC, _VIEW_SEQUENTIAL, WizardTreeMixin
 
 _LEFT_PANEL_MIN_WIDTH = 240
@@ -93,16 +95,12 @@ class QuestionWizardBase(
         self,
         entries: List[QuestionEntry],
         info: List[SurveyQuestionMeta | Dict[str, Any]],
-        survey_title: Optional[str] = None,
-        reliability_mode_enabled: bool = True,
         *,
+        reliability_mode_enabled: bool = True,
         media_fetcher: MediaFetcher | None = None,
         embedded: bool = False,
     ) -> None:
         self._embedded = bool(embedded)
-        self._survey_title_text = (
-            f"配置向导 - {_shorten_text(survey_title, 36)}" if survey_title else "配置向导"
-        )
         self.entries = entries
         raw_info = list(info or [])
         self.info = build_entry_info_list(self.entries, raw_info)
@@ -110,7 +108,24 @@ class QuestionWizardBase(
         self.reliability_mode_enabled = reliability_mode_enabled
         self.media_fetcher = media_fetcher
 
-        bind_runtime_state(self, WizardRuntimeState())
+        self.slider_map: dict[int, list[NoWheelSlider]] = {}
+        self.multilevel_map: dict[int, MultilevelDropdownEditor] = {}
+        self.matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]] = {}
+        self.text_edit_map: dict[int, wizard_result_builder.TextEditsValue] = {}
+        self.ai_check_map: dict[int, Any] = {}
+        self.text_container_map: dict[int, QWidget] = {}
+        self.text_add_btn_map: dict[int, PushButton] = {}
+        self.location_combo_map: dict[int, list[Any]] = {}
+        self.text_random_mode_map: dict[int, str] = {}
+        self.text_random_int_min_edit_map: dict[int, LineEdit] = {}
+        self.text_random_int_max_edit_map: dict[int, LineEdit] = {}
+        self.multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]] = {}
+        self.bias_preset_map: dict[int, Any] = {}
+        self.attached_select_slider_map: dict[int, list[dict[str, Any]]] = {}
+        self.option_fill_edit_map: dict[int, dict[int, list[LineEdit]]] = {}
+        self.option_fill_state_map: dict[int, dict[int, dict[str, Any]]] = {}
+        self.multi_text_blank_radio_groups: dict[int, list[Any]] = {}
+        self.multi_text_blank_ai_checkboxes: dict[int, list[Any]] = {}
         self._entry_snapshots: List[QuestionEntry] = [copy.deepcopy(entry) for entry in entries]
         self._question_cards: Dict[int, QWidget] = {}
         self._visible_indices: List[int] = list(range(len(self.entries)))

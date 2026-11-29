@@ -35,8 +35,7 @@ class QuestionWizardPanel(QuestionWizardBase, QWidget):
         self._init_wizard_state(
             entries,
             info,
-            survey_title,
-            reliability_mode_enabled,
+            reliability_mode_enabled=reliability_mode_enabled,
             media_fetcher=media_fetcher,
             embedded=True,
         )
@@ -75,8 +74,7 @@ class QuestionWizardDialog(QuestionWizardBase, QDialog):
         self._init_wizard_state(
             entries,
             info,
-            survey_title,
-            reliability_mode_enabled,
+            reliability_mode_enabled=reliability_mode_enabled,
             media_fetcher=media_fetcher,
             embedded=False,
         )

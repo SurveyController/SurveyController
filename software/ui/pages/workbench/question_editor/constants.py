@@ -16,11 +16,6 @@ TYPE_CHOICES = [
     ("location", "地区题"),
 ]
 
-STRATEGY_CHOICES = [
-    ("random", "完全随机"),
-    ("custom", "自定义配比"),
-]
-
 TYPE_LABEL_MAP: Dict[str, str] = dict(TYPE_CHOICES)
 TYPE_LABEL_MAP.update(
     {
@@ -30,7 +25,6 @@ TYPE_LABEL_MAP.update(
     }
 )
 
-SLIDER_TARGET_MIN = 0
 SLIDER_TARGET_MAX = 100
 ANSWER_WEIGHT_MIN = 0
 ANSWER_WEIGHT_MAX = 50
@@ -42,7 +36,3 @@ def _get_entry_type_label(entry: QuestionEntry) -> str:
     if bool(getattr(entry, "is_location", False)):
         return TYPE_LABEL_MAP["location"]
     return TYPE_LABEL_MAP.get(entry.question_type, entry.question_type)
-
-
-def _get_type_label(q_type: str) -> str:
-    return TYPE_LABEL_MAP.get(q_type, q_type)

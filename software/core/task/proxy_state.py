@@ -132,31 +132,6 @@ class ProxyRuntimeMixin:
             self.notify_runtime_change()
         return changed
 
-    def notify_runtime_change(self: "_ProxyRuntimeHost") -> None:
-        with self._runtime_condition:
-            self._runtime_change_seq += 1
-            self._runtime_condition.notify_all()
-        event = self._runtime_async_event
-        loop = self._runtime_async_event_loop
-        if event is not None and loop is not None and not loop.is_closed():
-            try:
-                loop.call_soon_threadsafe(event.set)
-            except RuntimeError:
-                pass
-
-    def wait_for_runtime_change(
-        self: "_ProxyRuntimeHost",
-        *,
-        stop_signal: Optional[StopSignalLike] = None,
-        timeout: Optional[float] = None,
-    ) -> bool:
-        if stop_signal is not None and stop_signal.is_set():
-            return True
-        wait_timeout = None if timeout is None else max(0.0, float(timeout))
-        with self._runtime_condition:
-            self._runtime_condition.wait(timeout=wait_timeout)
-        return bool(stop_signal is not None and stop_signal.is_set())
-
     def _runtime_change_sequence(self: "_ProxyRuntimeHost") -> int:
         with self._runtime_condition:
             return int(self._runtime_change_seq)

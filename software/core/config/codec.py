@@ -7,7 +7,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from surveycore.core.psychometrics.psychometric import normalize_target_alpha
 from surveycore.core.questions.consistency import normalize_rule_dict, sanitize_answer_rules
-from surveycore.core.questions.utils import serialize_random_int_range, validate_option_fill_texts
+from surveycore.core.questions.utils import (
+    resolve_prob_config,
+    serialize_random_int_range,
+    validate_option_fill_texts,
+)
 from surveycore.core.reverse_fill import (
     REVERSE_FILL_FORMAT_AUTO,
     REVERSE_FILL_FORMAT_WJX_SCORE,
@@ -185,41 +189,6 @@ def _select_user_agent_from_ratios(
     return select_user_agent_from_ratios(ratios, rng=rng)
 
 
-def _prob_config_is_unset(value: Any) -> bool:
-    if value is None:
-        return True
-    if value == -1:
-        return True
-    if isinstance(value, (list, tuple)):
-        if not value:
-            return True
-        for item in value:
-            try:
-                if float(item) > 0:
-                    return False
-            except Exception:
-                continue
-        return True
-    return False
-
-
-def _custom_weights_has_positive(weights: Any) -> bool:
-    if not isinstance(weights, list) or not weights:
-        return False
-    stack: List[Any] = list(weights)
-    while stack:
-        item = stack.pop()
-        if isinstance(item, list):
-            stack.extend(item)
-            continue
-        try:
-            if float(item) > 0:
-                return True
-        except Exception:
-            continue
-    return False
-
-
 def _normalize_psycho_bias(data: Dict[str, Any]) -> str:
     bias = str(data.get("psycho_bias") or "custom")
     if bias in ("left", "center", "right"):
@@ -315,13 +284,11 @@ def _normalize_dimension_groups(raw: Any) -> List[str]:
 
 
 def serialize_question_entry(entry) -> Dict[str, Any]:
-    probabilities = entry.probabilities
-    if (
-        getattr(entry, "distribution_mode", None) == "custom"
-        and _prob_config_is_unset(probabilities)
-        and _custom_weights_has_positive(entry.custom_weights)
-    ):
-        probabilities = entry.custom_weights
+    probabilities = resolve_prob_config(
+        entry.probabilities,
+        entry.custom_weights,
+        prefer_custom=getattr(entry, "distribution_mode", None) == "custom",
+    )
     return {
         "question_type": entry.question_type,
         "probabilities": probabilities,
@@ -377,12 +344,9 @@ def deserialize_question_entry(data: Dict[str, Any]):
     custom_weights = data.get("custom_weights")
     option_fill_texts = data.get("option_fill_texts")
     validate_option_fill_texts(option_fill_texts)
-    if (
-        mode_raw == "custom"
-        and _prob_config_is_unset(probabilities)
-        and _custom_weights_has_positive(custom_weights)
-    ):
-        probabilities = custom_weights
+    probabilities = resolve_prob_config(
+        probabilities, custom_weights, prefer_custom=mode_raw == "custom"
+    )
     if (
         mode_raw == "custom"
         and (custom_weights is None or custom_weights == [])

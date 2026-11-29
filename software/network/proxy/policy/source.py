@@ -1,7 +1,7 @@
 import logging
 import threading
 from dataclasses import dataclass
-from typing import Any, Optional, Set, Tuple
+from typing import Any, Optional, Tuple
 
 from software.network.config import (
     IP_EXTRACT_ENDPOINT,
@@ -38,33 +38,6 @@ _proxy_api_url_override: Optional[str] = None
 _proxy_area_code_override: Optional[str] = None
 _current_proxy_source: str = PROXY_SOURCE_DEFAULT
 _proxy_occupy_minute: int = 1
-
-_ORDINARY_POOL_PROVINCE_CODES: Set[str] = {
-    "110000",
-    "120000",
-    "130000",
-    "140000",
-    "150000",
-    "210000",
-    "220000",
-    "230000",
-    "320000",
-    "330000",
-    "340000",
-    "350000",
-    "360000",
-    "370000",
-    "410000",
-    "420000",
-    "430000",
-    "440000",
-    "460000",
-    "500000",
-    "510000",
-    "610000",
-    "620000",
-    "640000",
-}
 
 
 @dataclass(frozen=True)
@@ -267,15 +240,6 @@ def _normalize_area_code(area_code: Optional[str]) -> str:
     if not cleaned or not cleaned.isdigit() or len(cleaned) != 6:
         return ""
     return cleaned
-
-
-def _is_province_level_area_code(area_code: str) -> bool:
-    return (
-        bool(area_code)
-        and len(area_code) == 6
-        and area_code.isdigit()
-        and area_code.endswith("0000")
-    )
 
 
 def _resolve_default_pool_by_area(area_code: Optional[str]) -> Optional[str]:

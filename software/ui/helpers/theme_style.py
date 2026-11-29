@@ -128,12 +128,6 @@ def apply_media_frame_style(
     )
 
 
-def apply_icon_badge_style(widget: QWidget) -> None:
-    widget.setStyleSheet(
-        "QWidget { background-color: rgba(0, 120, 212, 0.12); border-radius: 10px; }"
-    )
-
-
 def apply_brand_accent_bar_style(widget: QWidget, color: str) -> None:
     widget.setStyleSheet(f"background-color: {color};")
 
@@ -234,16 +228,3 @@ def apply_media_placeholder_style(widget: QWidget) -> None:
     apply_font(widget, px=12)
     apply_media_frame_style(widget, padding=0, radius=6, alpha=0.24)
     apply_muted_text_color(widget, subtle=True)
-
-
-def apply_disabled_aware_text_color(
-    label: QWidget,
-    *,
-    active_light: str,
-    active_dark: str,
-) -> None:
-    active_color = active_dark if isDarkTheme() else active_light
-    disabled_color = "#7f7f7f" if isDarkTheme() else "#9a9a9a"
-    label.setStyleSheet(
-        f"QLabel {{ color: {active_color}; }} QLabel:disabled {{ color: {disabled_color}; }}"
-    )
