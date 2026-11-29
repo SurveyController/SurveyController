@@ -5,7 +5,11 @@ import logging
 from typing import Any, cast
 from software.logging.action_logger import log_action
 from software.logging.log_utils import log_suppressed_exception
-from software.ui.helpers.theme_style import apply_muted_text_color
+from software.ui.helpers.theme_style import (
+    apply_muted_text_color,
+    apply_transparent_scroll_area,
+    apply_transparent_surface,
+)
 
 from PySide6.QtCore import Signal, Qt, Slot
 from PySide6.QtGui import QIcon
@@ -58,9 +62,11 @@ class AboutPage(ScrollArea):
 
         self.view = QWidget(self)
         self.view.setObjectName("view")
+        apply_transparent_surface(self.view)
         self.setWidget(self.view)
         self.setWidgetResizable(True)
-        self.enableTransparentBackground()
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        apply_transparent_scroll_area(self)
 
         self._checking_update = False
         self._terms_dialog = None
@@ -68,19 +74,20 @@ class AboutPage(ScrollArea):
         self._build_ui()
 
     def _build_ui(self):
-        main_layout = QVBoxLayout(self.view)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-        main_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        host_layout = QHBoxLayout(self.view)
+        host_layout.setContentsMargins(20, 12, 20, 20)
+        host_layout.addStretch(1)
 
         content_widget = QWidget(self.view)
         content_widget.setObjectName("about_content")
-        content_widget.setMaximumWidth(1000)
-        content_widget.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        main_layout.addWidget(content_widget, 0, Qt.AlignmentFlag.AlignHCenter)
+        apply_transparent_surface(content_widget)
+        content_widget.setMaximumWidth(860)
+        content_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        host_layout.addWidget(content_widget, 1000)
+        host_layout.addStretch(1)
 
         content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(36, 20, 36, 20)
+        content_layout.setContentsMargins(0, 8, 0, 16)
         content_layout.setSpacing(16)
         content_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -198,7 +205,6 @@ class AboutPage(ScrollArea):
         )
         links_widget = QWidget(contributors_widget)
         links_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        links_widget.setMaximumWidth(520)
         links_layout = FlowLayout(links_widget, needAni=False, isTight=True)
         links_layout.setContentsMargins(0, 0, 0, 0)
         links_layout.setHorizontalSpacing(8)

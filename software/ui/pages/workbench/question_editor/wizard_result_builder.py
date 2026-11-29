@@ -262,6 +262,17 @@ def _build_option_fill_value(state: OptionFillState) -> OptionFillText:
             max_edit.text().strip() if max_edit is not None else "",
         )
 
+    edits = cast(Optional[List[LineEdit]], state.get("edits"))
+    if edits is not None:
+        current_texts = [edit.text() for edit in edits]
+        initial_value = state.get("initial_value")
+        if current_texts == state.get("initial_texts") and initial_value is not None:
+            return initial_value
+        candidates = [text for raw in current_texts if (text := raw.strip())]
+        if len(candidates) > 1:
+            return candidates
+        return candidates[0] if candidates else None
+
     edit = cast(PlainTextEdit | None, state.get("edit"))
     if edit is None:
         return None

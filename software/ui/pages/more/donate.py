@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QHBoxLayout,
     QBoxLayout,
+    QSizePolicy,
 )
 from qfluentwidgets import (
     ScrollArea,
@@ -25,6 +26,8 @@ from software.ui.helpers.theme_style import (
     apply_font,
     apply_media_frame_style,
     apply_muted_text_color,
+    apply_transparent_scroll_area,
+    apply_transparent_surface,
 )
 
 
@@ -33,16 +36,29 @@ class DonatePage(ScrollArea):
         super().__init__(parent)
         self.view = QWidget(self)
         self.view.setObjectName("view")
+        apply_transparent_surface(self.view)
         self.setWidget(self.view)
         self.setWidgetResizable(True)
-        self.enableTransparentBackground()
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        apply_transparent_scroll_area(self)
         self._compact = False
         self._qr_items = []
         self._build_ui()
 
     def _build_ui(self):
-        layout = QVBoxLayout(self.view)
-        layout.setContentsMargins(36, 20, 36, 20)
+        host_layout = QHBoxLayout(self.view)
+        host_layout.setContentsMargins(20, 16, 20, 20)
+        host_layout.addStretch(1)
+
+        container = QWidget(self.view)
+        apply_transparent_surface(container)
+        container.setMaximumWidth(860)
+        container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        host_layout.addWidget(container, 1000)
+        host_layout.addStretch(1)
+
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 8, 0, 16)
         layout.setSpacing(16)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
 

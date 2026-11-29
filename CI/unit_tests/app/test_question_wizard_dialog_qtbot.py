@@ -612,32 +612,47 @@ def test_question_wizard_dialog_option_fill_mode_selector_updates_fill_result(qt
     assert "附带填空" in badges
     selector = card.findChild(FillModeSelector)
     assert selector is not None
-    fill_edit = dlg.option_fill_edit_map[0][0]
-    assert fill_edit.isVisibleTo(card)
+    fill_edits = dlg.option_fill_edit_map[0][0]
+    state = dlg.option_fill_state_map[0][0]
+    add_btn = state["add_btn"]
+    rows_container = state["rows_container"]
+    symbolic_edit = state["symbolic_edit"]
+
+    assert add_btn.isVisibleTo(card)
+    assert rows_container.isVisibleTo(card)
+    assert not symbolic_edit.isVisibleTo(card)
     assert not selector.range_widget.isVisibleTo(card)
-    assert fill_edit.toPlainText() == "无\n不便说明\n谢谢"
+    assert len(fill_edits) == 2
+    assert fill_edits[0].text() == "无"
     assert dlg.get_option_fill_results()[0] == [["无", "不便说明\n谢谢"], None]
 
-    fill_edit.setPlainText("意见一\n\n 意见二 ")
+    add_btn.click()
+    assert len(fill_edits) == 3
+    fill_edits[0].setText("意见一")
+    fill_edits[1].setText(" ")
+    fill_edits[2].setText(" 意见二 ")
     assert dlg.get_option_fill_results()[0] == [["意见一", "意见二"], None]
 
     selector.combo.setCurrentIndex(selector.combo.findData("ai"))
-    assert fill_edit.isVisibleTo(card)
-    assert not fill_edit.isEnabled()
-    assert fill_edit.placeholderText() == "AI 生成"
+    assert not add_btn.isVisibleTo(card)
+    assert not rows_container.isVisibleTo(card)
+    assert symbolic_edit.isVisibleTo(card)
+    assert not symbolic_edit.isEnabled()
+    assert symbolic_edit.placeholderText() == "AI 生成"
     assert dlg.get_option_fill_results()[0] == ["__AI_FILL__", None]
 
     selector.combo.setCurrentIndex(selector.combo.findData("integer"))
-    assert not fill_edit.isVisibleTo(card)
+    assert not symbolic_edit.isVisibleTo(card)
+    assert not rows_container.isVisibleTo(card)
     assert selector.range_widget.isVisibleTo(card)
     selector.min_edit.setText("10")
     selector.max_edit.setText("20")
     assert dlg.get_option_fill_results()[0] == ["__RANDOM_INT__:10:20", None]
 
     selector.combo.setCurrentIndex(selector.combo.findData("name"))
-    assert fill_edit.isVisibleTo(card)
-    assert not fill_edit.isEnabled()
-    assert fill_edit.placeholderText() == "随机姓名"
+    assert symbolic_edit.isVisibleTo(card)
+    assert not symbolic_edit.isEnabled()
+    assert symbolic_edit.placeholderText() == "随机姓名"
     assert dlg.get_option_fill_results()[0] == ["__RANDOM_NAME__", None]
 
 
