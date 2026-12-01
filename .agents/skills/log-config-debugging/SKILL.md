@@ -65,7 +65,7 @@ description: 面向 SurveyController 的日志、配置与报错排查技能。�
 - `configs/` 在当前工作区可直接读取做真实提交回归，但不要把敏感数据写回仓库。
 - 日志工具主要在 `software/logging/log_utils.py`、`software/logging/action_logger.py`。
 - 配置和路径问题优先修根因，不要只在 UI 上盖个提示。
-- 普通单测不要访问真实外部服务，live 回归放 `CI/live_tests/`。
+- 单测不要访问真实外部服务。
 
 ## common_commands
 

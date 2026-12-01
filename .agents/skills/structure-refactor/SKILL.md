@@ -41,7 +41,7 @@ description: 面向 SurveyController 仓库的目录结构重构与模块拆分�
    - `software/network/` 放 HTTP、代理、会话。
    - `software/providers/` 放平台公共层和适配注册。
    - `wjx/provider/`、`tencent/provider/`、`credamo/provider/` 放平台专属解析和提交链路。
-   - `CI/unit_tests/`、`CI/live_tests/` 放测试。
+   - `CI/unit_tests/` 放测试。
 3. 结构调整遵守“小步、可回滚、行为不变”。
    一次只解决一个边界问题。先移动，再修导入，再补测试。
 4. 移动文件后立刻修这些东西：
@@ -62,7 +62,7 @@ description: 面向 SurveyController 仓库的目录结构重构与模块拆分�
 ## project_conventions
 
 - 仓库没有 `src/`，主体代码在 `software/`、`wjx/`、`tencent/`、`credamo/`。
-- 仓库没有顶层 `tests/`，测试在 `CI/unit_tests/` 和 `CI/live_tests/`。
+- 仓库没有顶层 `tests/`，测试在 `CI/unit_tests/`。
 - `requirements.txt` 当前不存在，依赖以 `pyproject.toml` 和 `uv.lock` 为准。
 - GUI 代码优先留在 `software/ui/`，不要把业务实现塞进页面文件。
 - 工作台页面由 `software/ui/pages/workbench/presenter.py` 统一装配；概览主页的内部步骤位于 `dashboard/`，不要通过主窗口懒加载机制装配工作台。
