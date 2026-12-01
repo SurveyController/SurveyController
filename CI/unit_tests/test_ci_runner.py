@@ -43,7 +43,7 @@ def test_successful_checks_pass(capsys) -> None:
 
 @pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch", ""])
 @pytest.mark.parametrize("group", ["python", "desktop"])
-def test_live_regression_runs_only_in_pull_request_python_job(monkeypatch, event, group) -> None:
+def test_checks_for_event_and_group(monkeypatch, event, group) -> None:
     monkeypatch.setenv("GITHUB_EVENT_NAME", event)
     monkeypatch.setattr(sys, "argv", ["run_checks", group])
     commands = {}
@@ -55,5 +55,12 @@ def test_live_regression_runs_only_in_pull_request_python_job(monkeypatch, event
     monkeypatch.setattr(runner, "run_checks", capture)
 
     assert runner.main() == 0
-    assert ("Live survey regression" in commands) == (event == "pull_request" and group == "python")
-    assert len(commands) == (4 if event == "pull_request" and group == "python" else 3)
+    expected = {"Unit tests", "Imports", "Window smoke"}
+    if group == "python":
+        expected = {"Compile", "Ruff", "Python comments", "Types"}
+        assert commands["Python comments"] == [
+            sys.executable,
+            "-m",
+            "CI.python_checks.comment_check",
+        ]
+    assert commands.keys() == expected

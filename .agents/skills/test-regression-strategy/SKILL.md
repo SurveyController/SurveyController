@@ -1,6 +1,6 @@
 ---
 name: test-regression-strategy
-description: 面向 SurveyController 仓库的测试分层与回归选择技能。用于判断改动后该补哪类测试、mock 边界放哪、`CI/unit_tests/` 与 `CI/live_tests/` 怎么分层，以及哪些 CI job 应覆盖改动。适合处理功能改动后的验证策略，不适合替代具体模块修复。
+description: 面向 SurveyController 仓库的测试分层与回归选择技能。用于判断改动后该补哪类测试、mock 边界放哪，以及哪些 CI job 应覆盖改动。适合处理功能改动后的验证策略，不适合替代具体模块修复。
 ---
 
 # Test Regression Strategy
@@ -37,7 +37,6 @@ description: 面向 SurveyController 仓库的测试分层与回归选择技能�
    - 不要 mock 被测模块自己的核心逻辑，只 mock 外边界
 4. unit 和 live 分开。
    - `CI/unit_tests/` 只测本地可重复逻辑
-   - `CI/live_tests/` 只放真实问卷、真实网络、真实发布链路回归
    - 普通修复不要顺手把外网访问塞进 unit test
 5. 改完后按风险补回归，并确认远端 CI 覆盖目标测试。
    仅当远端 CI 失败时，才按仓库规则在本地针对失败项做最小复现。
@@ -73,7 +72,6 @@ description: 面向 SurveyController 仓库的测试分层与回归选择技能�
 
 - 快速检查覆盖 compile、Ruff lint/format、ty 和 unit tests。
 - 完整检查额外覆盖模块导入和主窗口离屏 smoke。
-- `CI/live_tests/surveycore_regression.py` 依赖真实外部问卷和网络，不适合日常修复必跑；其可重复的逻辑回归在 `CI/unit_tests/test_surveycore_live_regression.py`。
 - CI 或最小本地复现生成的临时文件、覆盖率产物按仓库规则清理。
 
 ## common_commands

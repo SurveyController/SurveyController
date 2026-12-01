@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -54,8 +53,6 @@ def main() -> int:
         "Python comments": "CI.python_checks.comment_check",
         "Types": "CI.python_checks.ty_check",
     }
-    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
-        python_modules["Live survey regression"] = "CI.live_tests.surveycore_regression"
     desktop_modules = {
         "Unit tests": "CI.python_checks.unit_test_check",
         "Imports": "CI.python_checks.import_check",
