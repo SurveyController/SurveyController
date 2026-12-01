@@ -51,6 +51,7 @@ def main() -> int:
     python_modules = {
         "Compile": "CI.python_checks.compile_check",
         "Ruff": "CI.python_checks.ruff_check",
+        "Python comments": "CI.python_checks.comment_check",
         "Types": "CI.python_checks.ty_check",
     }
     if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
