@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from CI.python_checks import common
+from CI.python_checks.comment_check import find_comment_issues
 
 
 def test_window_smoke_uses_offscreen_qt_platform() -> None:
@@ -41,32 +42,42 @@ def test_run_unicode_escape_check_skips_non_ci_targets(tmp_path: Path, monkeypat
     assert issues == []
 
 
-def test_run_type_ignore_check_reports_suppression_comments(tmp_path: Path, monkeypatch) -> None:
-    source_path = tmp_path / "demo.py"
+@pytest.mark.parametrize("suffix", [".py", ".pyi", ".pyw"])
+def test_find_comment_issues_reports_all_comment_tokens(tmp_path: Path, suffix: str) -> None:
+    source_path = tmp_path / f"demo{suffix}"
     source_path.write_text(
-        "value = 1  # type: ignore[assignment]\n"
-        "# pyright: strict\n"
-        "other = 2  # ty: ignore[invalid-assignment]\n",
+        "#!/usr/bin/env python\n"
+        "# coding: utf-8\n"
+        "# 独立注释\n"
+        "value = 1  # 行尾注释\n"
+        "other = 2  # type: ignore[assignment]\n"
+        "# ruff: noqa\n"
+        'text = f"""{value  # 插值内注释\n'
+        '}"""\n',
         encoding="utf-8",
     )
 
-    monkeypatch.setattr(common, "TYPE_IGNORE_SCAN_ROOTS", (tmp_path,))
-    monkeypatch.setattr(common, "TYPE_IGNORE_SCAN_FILES", ())
-    issues = common.run_type_ignore_check([tmp_path])
+    issues = find_comment_issues(source_path)
 
     assert [(issue["row"], issue["column"]) for issue in issues] == [
-        (1, 14),
-        (2, 3),
-        (3, 14),
+        (1, 1),
+        (2, 1),
+        (3, 1),
+        (4, 12),
+        (5, 12),
+        (6, 1),
+        (7, 20),
     ]
+    assert all(issue["path"] == source_path for issue in issues)
 
 
-def test_run_type_ignore_check_ignores_marker_text_in_strings(tmp_path: Path, monkeypatch) -> None:
+def test_find_comment_issues_ignores_hashes_in_strings(tmp_path: Path) -> None:
     source_path = tmp_path / "demo.py"
-    source_path.write_text('directive = "# type: ignore[assignment]"\n', encoding="utf-8")
+    source_path.write_text(
+        '"""多行文档字符串\n# 普通文本\n"""\n'
+        'color = "#ffffff"\n'
+        "value = f\"# {color.removeprefix('#')}\"\n",
+        encoding="utf-8",
+    )
 
-    monkeypatch.setattr(common, "TYPE_IGNORE_SCAN_ROOTS", (tmp_path,))
-    monkeypatch.setattr(common, "TYPE_IGNORE_SCAN_FILES", ())
-    issues = common.run_type_ignore_check([tmp_path])
-
-    assert issues == []
+    assert find_comment_issues(source_path) == []

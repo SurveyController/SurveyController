@@ -3,13 +3,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QApplication, QWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.app.config import HTTP_MAX_THREADS
 from software.core.config.schema import RuntimeConfig
+from software.ui.helpers.message_bar import InfoBar
 from software.ui.pages.workbench.dashboard.page import DashboardPage
 from software.ui.pages.workbench.presenter import WorkbenchPresenter
 from software.ui.pages.workbench.reverse_fill.page import ReverseFillPage
@@ -196,6 +197,44 @@ def test_dashboard_run_setup_builds_and_syncs_config_without_network(monkeypatch
     assert cfg.target == 7
     assert cfg.threads == 99
     assert cfg.answer_datetime_window == ("", "")
+
+
+@pytest.mark.parametrize(
+    ("provider", "warning"),
+    [
+        ("qq", "腾讯问卷暂不支持 Excel 反填"),
+        ("credamo", "Credamo 见数暂不支持 Excel 反填"),
+        ("wjx", None),
+    ],
+)
+def test_question_step_selects_excel_reverse_fill_by_provider(
+    monkeypatch, qtbot, provider, warning
+) -> None:
+    _patch_page_dependencies(monkeypatch)
+    state = WorkbenchState()
+    state.update_settings(survey_provider=provider)
+    strategy_page = QuestionStrategyPage()
+    page = DashboardPage(_FakeController(), state, strategy_page)
+    qtbot.addWidget(strategy_page)
+    qtbot.addWidget(page)
+    page.open_inline_question_wizard(
+        [QuestionEntry("single", [1, 1], question_num=1)],
+        [SurveyQuestionMeta(num=1, title="题目", type_code="3", option_texts=["甲", "乙"])],
+    )
+    page.show()
+    excel_option = page.mode_segmented.widget("reverse_fill")
+    qtbot.waitUntil(excel_option.isVisible)
+
+    qtbot.mouseClick(excel_option, Qt.MouseButton.LeftButton)
+
+    expected_mode = "reverse_fill" if warning is None else "standard"
+    expected_host = page.reverse_fill_host if warning is None else page.wizard_host
+    assert page.current_fill_mode() == expected_mode
+    assert page.mode_segmented.currentRouteKey() == expected_mode
+    assert page.question_mode_stack.currentWidget() is expected_host
+    assert [bar.content for bar in page.findChildren(InfoBar)] == (
+        [] if warning is None else [warning]
+    )
 
 
 def test_dashboard_run_config_inherits_current_ai_preferences(monkeypatch, qtbot) -> None:

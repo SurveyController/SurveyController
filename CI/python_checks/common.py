@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import getpass
-import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
-import tokenize
 from pathlib import Path
 from typing import Iterable
 
@@ -30,19 +27,6 @@ UNIT_TEST_TIMEOUT_SECONDS = int(
 )
 TY_TIMEOUT_SECONDS = int(os.environ.get("SURVEY_CONTROLLER_TY_TIMEOUT_SECONDS", "90"))
 PYTEST_FAILURE_LOG_TAIL_LINES = 40
-TYPE_IGNORE_PATTERNS = (
-    re.compile(r"\btype\s*:\s*ignore\b", re.IGNORECASE),
-    re.compile(r"\b(?:pyright|basedpyright)\s*:", re.IGNORECASE),
-    re.compile(r"\bty\s*:\s*ignore\b", re.IGNORECASE),
-)
-TYPE_IGNORE_SCAN_ROOTS = (
-    ROOT_DIR / "wjx",
-    ROOT_DIR / "software",
-    ROOT_DIR / "tencent",
-    ROOT_DIR / "credamo",
-    ROOT_DIR / "CI",
-)
-TYPE_IGNORE_SCAN_FILES = tuple(ENTRY_FILES)
 UNICODE_ESCAPE_PATTERNS = (
     "\\" + "u",
     "\\" + "U",
@@ -504,59 +488,6 @@ def run_ty_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str | None]:
     return issues, None
 
 
-def run_type_ignore_check(target_dirs: Iterable[Path]) -> list[dict]:
-
-    allowed_roots = {path.resolve() for path in TYPE_IGNORE_SCAN_ROOTS if path.exists()}
-    allowed_files = {path.resolve() for path in TYPE_IGNORE_SCAN_FILES if path.exists()}
-    issues: list[dict] = []
-    for target_dir in target_dirs:
-        try:
-            resolved_target = target_dir.resolve()
-        except OSError:
-            continue
-        if resolved_target in allowed_files:
-            paths = [target_dir]
-        elif resolved_target in allowed_roots:
-            paths = sorted(
-                path for suffix in (".py", ".pyi") for path in target_dir.rglob(f"*{suffix}")
-            )
-        else:
-            continue
-        for path in paths:
-            if "__pycache__" in path.parts:
-                continue
-            try:
-                source = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                source = path.read_text(encoding="utf-8", errors="replace")
-            try:
-                comment_tokens = [
-                    token
-                    for token in tokenize.generate_tokens(io.StringIO(source).readline)
-                    if token.type == tokenize.COMMENT
-                ]
-            except (IndentationError, tokenize.TokenError):
-                continue
-            for token in comment_tokens:
-                match = None
-                for pattern in TYPE_IGNORE_PATTERNS:
-                    match = pattern.search(token.string)
-                    if match:
-                        break
-                if match is None:
-                    continue
-                issues.append(
-                    {
-                        "phase": "type-ignore",
-                        "path": format_path(path),
-                        "row": token.start[0],
-                        "column": token.start[1] + match.start() + 1,
-                        "message": "禁止类型忽略注释和类型检查器指令；请补全类型、收窄类型或使用明确的类型转换。",
-                    }
-                )
-    return issues
-
-
 def run_unicode_escape_check(target_dirs: Iterable[Path]) -> list[dict]:
 
     allowed_roots = {path.resolve() for path in UNICODE_ESCAPE_SCAN_ROOTS if path.exists()}
@@ -810,7 +741,7 @@ def print_issues(title: str, issues: Iterable[dict]) -> None:
             print(f"   {item['message']}")
             continue
 
-        if phase in {"type-ignore", "unicode-escape"}:
+        if phase in {"comment", "unicode-escape"}:
             print(f"{index}. {item['path']}:{item['row']}:{item['column']}")
             print(f"   {item['message']}")
 

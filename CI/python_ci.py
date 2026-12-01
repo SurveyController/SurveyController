@@ -9,10 +9,10 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from CI.python_checks.comment_check import run_comment_check
 from CI.python_checks.common import (
     configure_console_encoding,
     ensure_target_dirs,
-    ENTRY_FILES,
     iter_compile_targets,
     iter_module_names,
     iter_python_files,
@@ -22,7 +22,6 @@ from CI.python_checks.common import (
     run_module_import_checks,
     run_ruff_check,
     run_ruff_format_check,
-    run_type_ignore_check,
     run_ty_check,
     run_unicode_escape_check,
     run_unit_tests,
@@ -74,7 +73,7 @@ def main() -> int:
     compile_issues = run_compile_checks(compile_targets)
     ruff_issues, ruff_error = run_ruff_check(ruff_targets)
     ruff_format_issues, ruff_format_error = run_ruff_format_check(ruff_targets)
-    type_ignore_issues = run_type_ignore_check([*target_dirs, ROOT_DIR / "CI", *ENTRY_FILES])
+    comment_issues, comment_error = run_comment_check()
     unicode_escape_issues = run_unicode_escape_check([ROOT_DIR / "CI"])
     ty_issues, ty_error = run_ty_check(target_dirs)
     unit_test_issue, coverage_summary = run_unit_tests()
@@ -87,6 +86,9 @@ def main() -> int:
     if ruff_format_error:
         print(f"[ERROR] {ruff_format_error}")
         return 2
+    if comment_error:
+        print(f"[ERROR] {comment_error}")
+        return 2
     if ty_error:
         print(f"[ERROR] {ty_error}")
         return 2
@@ -95,7 +97,7 @@ def main() -> int:
         len(compile_issues)
         + len(ruff_issues)
         + len(ruff_format_issues)
-        + len(type_ignore_issues)
+        + len(comment_issues)
         + len(unicode_escape_issues)
         + len(ty_issues)
         + (1 if unit_test_issue else 0)
@@ -107,7 +109,7 @@ def main() -> int:
     print(f"[INFO] Compile issues: {len(compile_issues)}")
     print(f"[INFO] Ruff diagnostics: {len(ruff_issues)}")
     print(f"[INFO] Ruff format diagnostics: {len(ruff_format_issues)}")
-    print(f"[INFO] Type ignore diagnostics: {len(type_ignore_issues)}")
+    print(f"[INFO] Python comment diagnostics: {len(comment_issues)}")
     print(f"[INFO] Unicode escape diagnostics: {len(unicode_escape_issues)}")
     print(f"[INFO] ty diagnostics: {len(ty_issues)}")
     print(f"[INFO] Unit test failures: {1 if unit_test_issue else 0}")
@@ -134,7 +136,7 @@ def main() -> int:
     print_issues("[Compile failures]", compile_issues)
     print_issues("[Ruff diagnostics]", ruff_issues)
     print_issues("[Ruff format diagnostics]", ruff_format_issues)
-    print_issues("[Type ignore diagnostics]", type_ignore_issues)
+    print_issues("[Python comment diagnostics]", comment_issues)
     print_issues("[Unicode escape diagnostics]", unicode_escape_issues)
     print_issues("[ty diagnostics]", ty_issues)
     if unit_test_issue:

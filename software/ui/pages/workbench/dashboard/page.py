@@ -4,7 +4,12 @@ from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QWidget
 
 from software.core.config.schema import RuntimeConfig
-from software.providers.common import SURVEY_PROVIDER_WJX, normalize_survey_provider
+from software.providers.common import (
+    SURVEY_PROVIDER_CREDAMO,
+    SURVEY_PROVIDER_QQ,
+    SURVEY_PROVIDER_WJX,
+    normalize_survey_provider,
+)
 from software.ui.controller.run_controller import RunController
 from software.ui.pages.workbench.dashboard.event_binding import bind_dashboard_events
 from software.ui.pages.workbench.dashboard.feedback import dashboard_toast
@@ -114,9 +119,11 @@ class DashboardPage(
                 self.workbench_state.snapshot().survey_provider, default=""
             )
             if provider != SURVEY_PROVIDER_WJX:
-                self._toast("Excel 反填仅支持问卷星问卷", "warning")
-                with QSignalBlocker(self.mode_segmented):
-                    self.mode_segmented.setCurrentItem("standard")
+                message = {
+                    SURVEY_PROVIDER_QQ: "腾讯问卷暂不支持 Excel 反填",
+                    SURVEY_PROVIDER_CREDAMO: "Credamo 见数暂不支持 Excel 反填",
+                }.get(provider, "Excel 反填仅支持问卷星问卷")
+                self._toast(message, "warning")
                 target = "standard"
 
         self._fill_mode = target
