@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 
+import pytest
 from PySide6.QtCore import QBuffer, QIODevice, Qt
-from PySide6.QtGui import QImage
-from qfluentwidgets import BodyLabel, InfoBadge, PushButton
+from PySide6.QtGui import QImage, QIntValidator
+from qfluentwidgets import BodyLabel, InfoBadge, LineEdit, PushButton
 from PySide6.QtWidgets import QDialog, QTreeWidgetItem
 
 from software.core.config.codec import deserialize_question_entry, serialize_question_entry
@@ -17,6 +18,7 @@ from surveycore.providers.contracts import (
 )
 from software.ui.pages.workbench.question_editor.wizard_dialog import (
     QuestionWizardDialog,
+    QuestionWizardPanel,
 )
 from software.ui.pages.workbench.question_editor.question_media_preview import (
     QuestionMediaThumbnail,
@@ -276,6 +278,46 @@ def test_question_wizard_dialog_keeps_controls_alive_after_accept(qtbot) -> None
 
     assert dlg.result() == QDialog.DialogCode.Accepted
     assert dlg.get_results()[0] == [50, 50]
+
+
+@pytest.mark.parametrize(
+    ("text", "press_return", "expected", "expected_ratio"),
+    [("79", True, 50, "61.7%"), ("79", False, 50, "61.7%"), ("", False, 7, "18.4%")],
+)
+def test_question_wizard_panel_syncs_weight_after_edit(
+    qtbot, text: str, press_return: bool, expected: int, expected_ratio: str
+) -> None:
+    entry = _build_entries()[0]
+    entry.option_count = 3
+    entry.custom_weights = [7, 6, 25]
+    info = SurveyQuestionMeta(num=1, title="第一题", option_texts=["A", "B", "C"])
+    panel = QuestionWizardPanel([entry], [info])
+    qtbot.addWidget(panel)
+    panel.show()
+    panel.activateWindow()
+    qtbot.waitUntil(lambda: 0 in panel.slider_map)
+    first, second, _ = [
+        edit for edit in panel.findChildren(LineEdit) if isinstance(edit.validator(), QIntValidator)
+    ]
+    preview = next(label for label in panel.findChildren(BodyLabel) if "预计占比" in label.text())
+
+    qtbot.mouseClick(first, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(first.hasFocus)
+    first.selectAll()
+    qtbot.keyClick(first, Qt.Key.Key_Backspace)
+    if text:
+        qtbot.keyClicks(first, text)
+    assert first.text() == text
+
+    if press_return:
+        qtbot.keyClick(first, Qt.Key.Key_Return)
+    else:
+        qtbot.mouseClick(second, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(second.hasFocus)
+
+    assert first.text() == str(expected)
+    assert panel.slider_map[0][0].value() == expected
+    assert expected_ratio in preview.text()
 
 
 def test_question_wizard_dialog_accept_shows_validation_error_without_navigation_crash(
