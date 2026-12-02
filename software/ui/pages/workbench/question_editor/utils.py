@@ -2,6 +2,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QIntValidator
 from PySide6.QtWidgets import QLabel
 from qfluentwidgets import LineEdit
@@ -30,41 +31,34 @@ def _apply_label_color(label: QLabel, light: str, dark: str) -> None:
     apply_text_color(label, light, dark)
 
 
-def _bind_slider_input(slider: NoWheelSlider, edit: LineEdit) -> None:
+class _SliderInputValidator(QIntValidator):
+    def __init__(self, slider: NoWheelSlider, edit: LineEdit) -> None:
+        super().__init__(slider.minimum(), slider.maximum(), edit)
+        self._slider = slider
 
-    min_value = int(slider.minimum())
-    max_value = int(slider.maximum())
-    edit.setValidator(QIntValidator(min_value, max_value, edit))
+    def fixup(self, text: str) -> str:
+        value, valid = self.locale().toInt(text)
+        if not valid:
+            return str(self._slider.value())
+        return str(max(self.bottom(), min(self.top(), value)))
+
+
+def _bind_slider_input(slider: NoWheelSlider, edit: LineEdit) -> None:
+    validator = _SliderInputValidator(slider, edit)
+    edit.setValidator(validator)
 
     def sync_edit(value: int) -> None:
-        edit.blockSignals(True)
-        edit.setText(str(int(value)))
-        edit.blockSignals(False)
+        with QSignalBlocker(edit):
+            edit.setText(str(value))
 
     def sync_slider_live(text: str) -> None:
-        if not text:
-            return
-        try:
-            value = int(text)
-        except ValueError:
-            return
-        if value < min_value or value > max_value:
-            return
-        slider.setValue(value)
+        value, valid = validator.locale().toInt(text)
+        if valid and validator.bottom() <= value <= validator.top():
+            slider.setValue(value)
 
     def sync_slider_final() -> None:
-        text = edit.text().strip()
-        if not text:
-            return
-        try:
-            value = int(text)
-        except ValueError:
-            return
-        value = max(min_value, min(max_value, value))
-        slider.setValue(value)
-        edit.blockSignals(True)
-        edit.setText(str(value))
-        edit.blockSignals(False)
+        sync_slider_live(edit.text())
+        sync_edit(slider.value())
 
     slider.valueChanged.connect(sync_edit)
     edit.textChanged.connect(sync_slider_live)
