@@ -34,7 +34,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
         with:
-          python-version: "3.13.18"
+          python-version: "3.15.2"
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -59,7 +59,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
         with:
-          python-version: "3.13.18"
+          python-version: "3.15.2"
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml

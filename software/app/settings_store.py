@@ -57,7 +57,7 @@ def get_int_from_qsettings(
             result = int(default)
         else:
             result = int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         result = int(default)
     if minimum is not None:
         result = max(int(minimum), result)

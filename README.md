@@ -6,7 +6,7 @@
   [![GitHub Release](https://img.shields.io/github/v/release/SurveyController/SurveyController?style=flat&logo=github&color=blue)](https://github.com/SurveyController/SurveyController/releases/latest)
   ![Downloads](https://img.shields.io/github/downloads/SurveyController/SurveyController/total?style=flat&logo=github&color=green)
   [![Issues](https://img.shields.io/github/issues/SurveyController/SurveyController?style=flat&logo=github)](https://github.com/SurveyController/SurveyController/issues)
-  [![Python](https://img.shields.io/badge/Python-3.13.17+-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
+  [![Python](https://img.shields.io/badge/Python-3.15.2-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
   [![License](https://img.shields.io/github/license/SurveyController/SurveyController?style=flat&color=orange)](./LICENSE)
 
   <p>开源的问卷自动化处理程序，适用于问卷星、腾讯问卷、Credamo见数平台</p>

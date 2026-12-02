@@ -418,7 +418,7 @@ async def fetch_proxy_batch_async(
                         if stop_signal and not stop_signal.is_set():
                             stop_signal.set()
                         raise ProxyApiFatalError(error)
-                except (json.JSONDecodeError, ProxyApiFatalError):
+                except json.JSONDecodeError, ProxyApiFatalError:
                     raise
                 except Exception:
                     pass
@@ -436,7 +436,7 @@ async def fetch_proxy_batch_async(
             candidates.extend(parsed)
             if candidates:
                 break
-        except (ProxyApiFatalError, AreaProxyQualityError):
+        except ProxyApiFatalError, AreaProxyQualityError:
             raise
         except Exception as exc:
             errors.append(str(exc))

@@ -36,12 +36,11 @@ from surveycore.core.questions.utils import normalize_droplist_probs, weighted_i
 from software.core.task import ExecutionState
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.answering.option_fill import default_missing_option_fill
-from surveycore.providers.contracts import SurveyQuestionMeta
-
-from surveycore.tencent.provider.answering_rules import (
+from surveycore.providers.answering.selection import (
     apply_multiple_constraints,
     normalize_selected_indices,
 )
+from surveycore.providers.contracts import SurveyQuestionMeta
 
 
 async def _build_qq_single_action(

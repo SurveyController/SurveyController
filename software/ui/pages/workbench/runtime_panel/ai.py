@@ -279,7 +279,7 @@ class RuntimeAISection(QObject):
         if self._current_infobar is not None:
             try:
                 self._current_infobar.close()
-            except (RuntimeError, AttributeError):
+            except RuntimeError, AttributeError:
                 pass
             self._current_infobar = None
 

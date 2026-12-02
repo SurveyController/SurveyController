@@ -27,7 +27,7 @@ def _to_decimal(value: Any) -> Optional[Decimal]:
             return None
         try:
             parsed = Decimal(text)
-        except (InvalidOperation, ValueError):
+        except InvalidOperation, ValueError:
             return None
     if not parsed.is_finite():
         return None

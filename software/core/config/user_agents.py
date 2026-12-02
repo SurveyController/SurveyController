@@ -52,7 +52,7 @@ def select_user_agent_from_ratios(
     for device_type, preset_keys in device_presets.items():
         try:
             weight = max(0, int((ratios or {}).get(device_type, 0) or 0))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             weight = 0
         if weight > 0:
             devices.append(device_type)

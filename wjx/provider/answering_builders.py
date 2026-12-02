@@ -62,11 +62,11 @@ from surveycore.providers.answering import AnswerAction
 from surveycore.providers.answering.option_fill import default_missing_option_fill
 from surveycore.providers.answering.selection import (
     coerce_positive_int as _coerce_positive_int,
+    ordered_selected_indices as _normalize_selected_indices,
     valid_forced_choice_index as _valid_forced_choice_index,
 )
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.wjx.provider.multilevel import multilevel_answer_action
-from software.providers.surveycore_compat import _normalize_selected_indices
 
 
 async def _build_wjx_single_action(

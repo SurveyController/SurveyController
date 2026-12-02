@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
-from surveycore.wjx.provider import http_runtime as core_wjx_http
 from wjx.provider import http_runtime as wjx_http
 
 from CI.unit_tests.providers.http_runtime_fakes import _FakeResponse
@@ -47,7 +48,7 @@ async def test_wjx_submit_timing_uses_configured_answer_duration(monkeypatch) ->
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
     monkeypatch.setattr(wjx_http.http_client, "apost", fake_post)
     page_start = int(
-        core_wjx_http.datetime.strptime("2026/5/30 1:23:18", "%Y/%m/%d %H:%M:%S").timestamp()
+        datetime(2026, 5, 30, 1, 23, 18, tzinfo=timezone(timedelta(hours=8))).timestamp()
     )
     monkeypatch.setattr(wjx_http.time, "time", lambda: float(page_start + 5))
     monkeypatch.setattr(wjx_http.random, "gauss", lambda center, _std: center)

@@ -141,7 +141,10 @@ async def test_wjx_http_runtime_stops_building_answers_after_termination_rule(mo
             option_texts=["有（继续作答）", "没有（结束作答）"],
             options=2,
         ),
-        2: SurveyQuestionMeta(num=2, title="Q2", type_code="3", option_texts=["A", "B"], options=2),
+        2: SurveyQuestionMeta(num=2, title="Q2", type_code="9", text_inputs=2),
+        3: SurveyQuestionMeta(
+            num=3, title="Q3", type_code="7", provider_type="multilevel_dropdown", options=2
+        ),
     }
     state = ExecutionState(config=config)
 
@@ -158,6 +161,16 @@ async def test_wjx_http_runtime_stops_building_answers_after_termination_rule(mo
     actions = plan.actions
 
     assert [action.question_num for action in actions] == [1]
+    assert plan.terminated_early
+    assert plan.skipped_question_nums == (2, 3)
+    assert (
+        wjx_http._submitdata_from_actions(
+            list(actions),
+            questions=list(config.questions_metadata.values()),
+            skipped_question_nums=plan.skipped_question_nums,
+        )
+        == "1$2}2$(跳过)^(跳过)}3$(跳过)"
+    )
 
 
 @pytest.mark.asyncio
