@@ -5,6 +5,7 @@ from surveycore.providers.contracts import (
     LOGIC_PARSE_STATUS_UNKNOWN,
     SurveyQuestionMeta,
 )
+
 from software.ui.pages.workbench.question_editor.wizard_logic_tree import (
     build_logic_tree_state,
 )

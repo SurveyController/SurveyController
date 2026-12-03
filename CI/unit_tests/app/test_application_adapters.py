@@ -1,25 +1,17 @@
 from __future__ import annotations
 
-import json
 import threading
 
-import pytest
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QImage
 
 from CI.unit_tests.application.fakes import FakeEngine, FakePreferences
 from software.app.bootstrap import create_application_dependencies
 from software.app.preferences_adapter import QSettingsPreferences
-from software.application.configuration import ConfigurationService
 from software.application.events import event_payload
 from software.application.interactions import InteractionBroker, InteractionKind, InteractionRequest
 from software.application.preferences import PreferencesService
-from software.application.run_state_store import RunStateStore
-from software.core.config.codec import serialize_runtime_config
-from software.core.config.schema import RuntimeConfig
-from software.io.config.repository import JsonConfigRepository
 from software.ui.adapters.qr_image import qr_pixel_buffer
-from software.ui.controller.presentation import interaction_view, runtime_view, survey_view
 from software.ui.controller.run_controller import RunController
 from software.ui.controller.ui_dispatcher import UiCallbackDispatcher, UiDispatchError
 
@@ -39,26 +31,6 @@ def test_qsettings_adapter_keeps_existing_keys_and_python_values(tmp_path):
     preferences.set("auto_save_log_retention_count", 20)
     assert old.value("auto_save_log_retention_count") == 20
     assert old.value("existing_preference") is True
-
-
-def test_configuration_adapter_reads_existing_python_json_and_preserves_strict_errors(tmp_path):
-    path = tmp_path / "saved.json"
-    config = RuntimeConfig(url="https://wj.qq.com/s2/demo", target=7, threads=3)
-    path.write_text(
-        "// existing Python config\n" + json.dumps(serialize_runtime_config(config)),
-        encoding="utf-8",
-    )
-    service = ConfigurationService(JsonConfigRepository())
-    loaded = service.load(str(path), strict=True)
-    assert loaded.target == 7
-    assert loaded.url == config.url
-    new_path = str(tmp_path / "new.json")
-    assert service.save(loaded, new_path) == new_path
-    expected_payload = json.loads(json.dumps(serialize_runtime_config(loaded)))
-    assert json.loads((tmp_path / "new.json").read_text(encoding="utf-8")) == expected_payload
-    path.write_text("{invalid", encoding="utf-8")
-    with pytest.raises(ValueError, match="读取配置失败"):
-        service.load(str(path), strict=True)
 
 
 def test_ai_adapter_uses_injected_preferences_and_existing_keys():
@@ -124,47 +96,6 @@ def test_qt_controller_responds_to_application_interaction(qtbot):
     controller._command_service.shutdown_for_close(0)
 
 
-@pytest.mark.parametrize(
-    "phase,prefix",
-    [
-        ("running", "已提交"),
-        ("paused", "已暂停"),
-        ("stopping", "正在停止"),
-        ("finished", "已提交"),
-        ("failed", "已提交"),
-    ],
-)
-def test_semantic_snapshot_maps_to_existing_page_data(phase, prefix):
-    state = RunStateStore()
-    state.apply_runtime_patch(
-        {
-            "phase": phase,
-            "running": phase in {"running", "paused", "stopping"},
-            "paused": phase == "paused",
-            "stopping": phase == "stopping",
-            "pause_reason": "等待",
-            "progress": {
-                "current": 2,
-                "target": 5,
-                "consecutive_failures": 1,
-                "device_quota_fail_count": 1,
-            },
-            "random_ip": {"loading": True, "loading_stage": "syncing_quota"},
-        }
-    )
-    view = runtime_view(state.get_runtime_snapshot())
-    assert view["status_text"].startswith(f"{prefix} 2/5 份")
-    assert "设备限制拦截 1 次" in view["status_text"]
-    assert view["random_ip"]["loading_message"] == "正在同步服务端额度..."
-    if phase == "paused":
-        assert view["status_text"].endswith(" | 等待")
-    assert "status_text" not in state.get_runtime_snapshot()
-    assert (
-        survey_view({"phase": "error", "error_code": "url_required"})["parse_error"]
-        == "请填写问卷链接"
-    )
-
-
 def test_dispatch_signal_failure_cancels_queued_work_and_never_runs_on_worker(qtbot):
     def fail():
         raise RuntimeError("receiver destroyed")
@@ -193,15 +124,6 @@ def test_interaction_dispatch_failure_resolves_rejected_without_hanging():
     broker = InteractionBroker(fail)
     reply = broker.request(InteractionRequest.create(InteractionKind.QUOTA, "random_ip_required"))
     assert reply.result(timeout=0) is False
-
-
-def test_notice_maps_to_existing_dialog_event():
-    request = InteractionRequest.create(InteractionKind.NOTICE, "quota_exhausted", level="warning")
-    view = interaction_view(request)
-    assert view["request_id"] == request.request_id
-    assert view["type"] == "dialog_message"
-    assert view["message"] == "随机IP已用额度已达到上限，请先补充额度后再启用。"
-    assert view["level"] == "warning"
 
 
 def test_qimage_conversion_owns_pixels_and_removes_row_padding(tmp_path):

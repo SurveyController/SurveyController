@@ -2,20 +2,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import (
     Action,
     CommandBar,
     FluentIcon,
-    LineEdit,
     PrimaryPushButton,
     PushButton,
     ScrollArea,
     SegmentedWidget,
 )
 
-from software.ui.helpers.fluent_tooltip import install_tooltip_filter
 from software.ui.helpers.theme_style import (
     apply_segmented_item_style,
     apply_transparent_scroll_area,
@@ -24,7 +22,7 @@ from software.ui.helpers.theme_style import (
 )
 from software.ui.pages.workbench.dashboard.execution_panel import DashboardExecutionPanel
 from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
-from software.ui.widgets.paste_only_menu import PasteOnlyMenu
+from software.ui.pages.workbench.shared.survey_link_entry import build_survey_link_entry
 from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidget
 
 
@@ -90,65 +88,21 @@ def _build_import_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> N
     content_layout.setSpacing(0)
     content_layout.addStretch(1)
 
-    entry_row = QHBoxLayout()
-    entry_row.setContentsMargins(0, 0, 0, 0)
-    entry_row.addStretch(1)
-
-    entry_container = QWidget(content)
-    entry_container.setAcceptDrops(True)
-    entry_container.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-    apply_transparent_surface(entry_container, borderless=True)
-    entry_container.setMaximumWidth(760)
-    entry_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-    entry_layout = QVBoxLayout(entry_container)
-    entry_layout.setContentsMargins(0, 0, 0, 0)
-    entry_layout.setSpacing(20)
-
-    url_edit = LineEdit(entry_container)
-    url_edit.setPlaceholderText("在此拖入/粘贴问卷二维码图片或输入问卷链接")
-    url_edit.setClearButtonEnabled(True)
-    url_edit.setAcceptDrops(True)
-    url_edit.setFixedHeight(50)
-    url_font = url_edit.font()
-    url_font.setPointSize(11)
-    url_edit.setFont(url_font)
-    paste_only_menu = PasteOnlyMenu(entry_container)
-    url_edit.installEventFilter(paste_only_menu)
-    entry_layout.addWidget(url_edit)
-
-    action_row = QHBoxLayout()
-    action_row.setContentsMargins(0, 0, 0, 0)
-    action_row.setSpacing(16)
-    action_row.addStretch(1)
-
-    qr_btn = PushButton(FluentIcon.QRCODE, "上传二维码", entry_container)
-    qr_btn.setFixedHeight(44)
-    qr_btn.setMinimumWidth(148)
-    qr_btn.setIconSize(QSize(18, 18))
-    qr_btn.setToolTip("上传问卷二维码图片")
-    install_tooltip_filter(qr_btn)
-    action_row.addWidget(qr_btn)
-
-    parse_btn = PrimaryPushButton(FluentIcon.PLAY, "自动配置问卷", entry_container)
-    parse_btn.setFixedHeight(44)
-    parse_btn.setMinimumWidth(176)
-    parse_btn.setIconSize(QSize(18, 18))
-    action_row.addWidget(parse_btn)
-
-    action_row.addStretch(1)
-    entry_layout.addLayout(action_row)
-
-    page.link_card = entry_container
-    page.qr_btn = qr_btn
-    page.url_edit = url_edit
-    page.parse_btn = parse_btn
-    page._paste_only_menu = paste_only_menu
-    page._link_entry_widgets = (entry_container, qr_btn, url_edit, parse_btn)
+    entry_row, parts = build_survey_link_entry(
+        content,
+        placeholder="在此拖入/粘贴问卷二维码图片或输入问卷链接",
+        parse_button_text="自动配置问卷",
+        parse_button_min_width=176,
+    )
+    page.link_card = parts.container
+    page.qr_btn = parts.qr_btn
+    page.url_edit = parts.url_edit
+    page.parse_btn = parts.parse_btn
+    page._paste_only_menu = parts.paste_only_menu
+    page._link_entry_widgets = (parts.container, parts.qr_btn, parts.url_edit, parts.parse_btn)
     for widget in page._link_entry_widgets:
         widget.installEventFilter(page)
 
-    entry_row.addWidget(entry_container, 8)
-    entry_row.addStretch(1)
     content_layout.addLayout(entry_row)
 
     content_layout.addStretch(1)

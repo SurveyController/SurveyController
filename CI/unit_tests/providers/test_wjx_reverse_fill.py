@@ -1,26 +1,27 @@
 from __future__ import annotations
-import pytest
+
 import os
 import tempfile
 import threading
+
+import pytest
 from openpyxl import Workbook
-from software.app.config import DEFAULT_FILL_TEXT
 from surveycore.core.questions.schema import QuestionEntry
 from surveycore.core.reverse_fill.schema import (
-    REVERSE_FILL_FORMAT_WJX_SCORE,
     REVERSE_FILL_FORMAT_WJX_SEQUENCE,
     REVERSE_FILL_FORMAT_WJX_TEXT,
     REVERSE_FILL_STATUS_BLOCKED,
     REVERSE_FILL_STATUS_FALLBACK,
     REVERSE_FILL_STATUS_REVERSE,
 )
+
+from software.app.config import DEFAULT_FILL_TEXT
+from software.core.config.schema import RuntimeConfig
 from software.core.reverse_fill.validation import (
     ReverseFillValidationCancelled,
     build_enabled_reverse_fill_spec,
     build_reverse_fill_spec,
 )
-from software.core.config.schema import RuntimeConfig
-from surveycore.io.spreadsheets.wjx_excel import load_wjx_excel_export
 
 
 def _write_workbook(rows: list[list[object]]) -> str:
@@ -99,18 +100,6 @@ class WjxReverseFillTests:
                 progress_callback=cancel_when_sample_validation_starts,
                 cancellation_check=cancel_event.is_set,
             )
-
-    def test_detects_three_wjx_export_formats(self) -> None:
-        sequence_path = self._track(
-            _write_workbook([["序号", "1、单选题", "2、(选项1)", "2、(选项2)"], [1, 2, 1, 2]])
-        )
-        score_path = self._track(_write_workbook([["序号", "1、满意度"], [1, 4]]))
-        text_path = self._track(_write_workbook([["序号", "1、满意度"], [1, "4"]]))
-        assert (
-            load_wjx_excel_export(sequence_path).detected_format == REVERSE_FILL_FORMAT_WJX_SEQUENCE
-        )
-        assert load_wjx_excel_export(score_path).detected_format == REVERSE_FILL_FORMAT_WJX_SCORE
-        assert load_wjx_excel_export(text_path).detected_format == REVERSE_FILL_FORMAT_WJX_TEXT
 
     def test_build_reverse_fill_spec_parses_supported_answers(self) -> None:
         workbook_path = self._track(

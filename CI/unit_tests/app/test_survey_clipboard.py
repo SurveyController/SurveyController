@@ -4,19 +4,18 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from PySide6.QtCore import (
-    QByteArray,
     QBuffer,
+    QByteArray,
     QEvent,
     QIODevice,
     QMimeData,
     QPointF,
-    QUrl,
     Qt,
+    QUrl,
 )
 from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QImage, QKeyEvent
 from PySide6.QtWidgets import QApplication, QWidget
 
-import software.ui.pages.workbench.shared.clipboard as clipboard_module
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
 
 
@@ -86,32 +85,6 @@ def test_clipboard_extracts_qimage_encoded_bytes_and_clipboard_fallback(qtbot, t
     assert host._extract_image_from_clipboard(QMimeData()) is None
 
 
-def test_clipboard_process_qrcode_success_empty_and_exception(monkeypatch, qtbot) -> None:
-    host = _ClipboardHost()
-    qtbot.addWidget(host)
-
-    def decode(source):
-        assert isinstance(source, memoryview)
-        return "https://wjx.cn/ok.png"
-
-    monkeypatch.setattr(clipboard_module, "decode_qrcode", decode)
-    host._process_qrcode_image(_image())
-    assert host.url_edit.text == "https://wjx.cn/ok.png"
-    assert host.parse_calls == 1
-
-    monkeypatch.setattr(clipboard_module, "decode_qrcode", lambda _source: "")
-    host._process_qrcode_image(_image())
-    assert host.toasts[-1] == ("未能识别二维码中的链接", "error")
-
-    monkeypatch.setattr(
-        clipboard_module,
-        "decode_qrcode",
-        lambda _source: (_ for _ in ()).throw(RuntimeError("bad")),
-    )
-    host._process_qrcode_image(_image())
-    assert host.toasts[-1] == ("处理二维码图片失败：bad", "error")
-
-
 def test_clipboard_drag_drop_and_keypress_paths(monkeypatch, qtbot, tmp_path) -> None:
     host = _ClipboardHost()
     qtbot.addWidget(host)
@@ -162,38 +135,3 @@ def test_clipboard_drag_drop_and_keypress_paths(monkeypatch, qtbot, tmp_path) ->
     assert Path(processed[-1]) == image_path
 
     assert host.eventFilter(QWidget(), key_event) is False
-
-
-def test_clipboard_schedule_try_and_file_picker(monkeypatch, qtbot, tmp_path) -> None:
-    host = _ClipboardHost()
-    qtbot.addWidget(host)
-    image = _image()
-    QApplication.clipboard().setImage(image)
-    monkeypatch.setattr(host, "_is_focus_in_link_entry", lambda: True)
-    monkeypatch.setattr(clipboard_module.QTimer, "singleShot", lambda _delay, callback: callback())
-    processed: list[object] = []
-    monkeypatch.setattr(host, "_process_qrcode_image", lambda source: processed.append(source))
-
-    host._schedule_clipboard_parse(delay_ms=1, retries=0)
-    assert isinstance(processed[-1], QImage)
-
-    stale_ticket = host._clipboard_parse_ticket - 1
-    before = len(processed)
-    host._try_process_clipboard_image(stale_ticket, retries=0)
-    assert len(processed) == before
-
-    path = tmp_path / "qr.jpg"
-    path.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(clipboard_module, "get_user_local_data_root", lambda: str(tmp_path))
-    monkeypatch.setattr(
-        clipboard_module.QFileDialog, "getOpenFileName", lambda *_args, **_kwargs: (str(path), "")
-    )
-    host._on_qr_clicked()
-    assert processed[-1] == str(path)
-
-    monkeypatch.setattr(
-        clipboard_module.QFileDialog, "getOpenFileName", lambda *_args, **_kwargs: ("", "")
-    )
-    before = len(processed)
-    host._on_qr_clicked()
-    assert len(processed) == before

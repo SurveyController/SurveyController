@@ -1,21 +1,9 @@
 from typing import Any, Dict, List, Tuple
 
-from PySide6.QtCore import (
-    QByteArray,
-    QEasingCurve,
-    QPropertyAnimation,
-    Qt,
-    QTimer,
-)
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import (
-    BodyLabel,
-    CardWidget,
-    InfoBadge,
-    LineEdit,
-    SegmentedWidget,
-)
+from qfluentwidgets import BodyLabel, CardWidget, InfoBadge
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -23,12 +11,8 @@ from software.ui.helpers.theme_style import apply_font
 from software.ui.widgets.no_wheel import NoWheelSlider
 
 from .constants import ANSWER_WEIGHT_MAX, ANSWER_WEIGHT_MIN
-from .psycho_config import (
-    BIAS_PRESET_CHOICES,
-    PSYCHO_SUPPORTED_TYPES,
-    build_bias_weights,
-)
-from .utils import _apply_label_color, _bind_slider_input, _shorten_text
+from .psycho_config import PSYCHO_SUPPORTED_TYPES
+from .utils import _apply_label_color, _shorten_text
 from .wizard_sections_common import (
     _TEXT_RANDOM_ID_CARD,
     _TEXT_RANDOM_ID_CARD_TOKEN,
@@ -115,70 +99,7 @@ class WizardSectionsMixin(
         per_row_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
         card_layout.addWidget(per_row_view)
 
-        def build_slider_rows(
-            parent_widget: QWidget,
-            target_layout: QVBoxLayout,
-            values: List[float],
-        ) -> List[NoWheelSlider]:
-            sliders: List[NoWheelSlider] = []
-            for col_idx in range(columns):
-                opt_widget = QWidget(parent_widget)
-                opt_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-                opt_layout = QVBoxLayout(opt_widget)
-                opt_layout.setContentsMargins(0, 0, 0, 2)
-                opt_layout.setSpacing(2)
-                opt_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
-
-                header_row = QHBoxLayout()
-                header_row.setContentsMargins(0, 0, 0, 0)
-                header_row.setSpacing(8)
-
-                opt_text = (
-                    option_texts[col_idx] if col_idx < len(option_texts) else f"列 {col_idx + 1}"
-                )
-                option_widget = self._build_media_text_widget(
-                    parent_widget,
-                    idx=idx,
-                    scope="option",
-                    media_index=col_idx,
-                    text=opt_text,
-                    text_width=0,
-                    font_style="font-size: 13px;",
-                )
-                header_row.addWidget(option_widget, 1)
-
-                slider = NoWheelSlider(Qt.Orientation.Horizontal, parent_widget)
-                slider.setRange(ANSWER_WEIGHT_MIN, ANSWER_WEIGHT_MAX)
-                try:
-                    slider.setValue(int(values[col_idx]))
-                except Exception:
-                    slider.setValue(1)
-
-                header_row.addStretch(1)
-
-                control_row = QHBoxLayout()
-                control_row.setContentsMargins(18, 0, 0, 0)
-                control_row.setSpacing(8)
-
-                value_input = LineEdit(parent_widget)
-                value_input.setFixedWidth(52)
-                value_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                value_input.setText(str(slider.value()))
-                _bind_slider_input(slider, value_input)
-
-                slider.setMinimumWidth(48)
-                slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-                opt_layout.addLayout(header_row)
-                control_row.addWidget(slider, 1)
-                control_row.addWidget(value_input)
-                opt_layout.addLayout(control_row)
-
-                target_layout.addWidget(opt_widget)
-                sliders.append(slider)
-            return sliders
-
         matrix_weights = self._resolve_matrix_weights(entry, rows, columns)
-
         per_row_sliders: List[List[NoWheelSlider]] = []
         per_row_values = (
             matrix_weights if matrix_weights else [[1.0] * columns for _ in range(rows)]
@@ -191,111 +112,69 @@ class WizardSectionsMixin(
             row_card_layout.setSpacing(3)
             row_card_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
             row_label_text = row_texts[row_idx] if row_idx < len(row_texts) else ""
-            if row_label_text:
-                row_label = BodyLabel(
-                    _shorten_text(f"第{row_idx + 1}行：{row_label_text}", 60),
-                    row_card,
-                )
-            else:
-                row_label = BodyLabel(f"第{row_idx + 1}行", row_card)
+            row_label = BodyLabel(
+                _shorten_text(f"第{row_idx + 1}行：{row_label_text}", 60)
+                if row_label_text
+                else f"第{row_idx + 1}行",
+                row_card,
+            )
             apply_font(row_label, weight=QFont.Weight.Medium)
             _apply_label_color(row_label, "#444444", "#e0e0e0")
             row_card_layout.addWidget(row_label)
 
             if is_psycho:
-                preset_row = QHBoxLayout()
-                preset_row.setSpacing(8)
-                preset_lbl = BodyLabel("倾向预设：", row_card)
-                apply_font(preset_lbl, px=12)
-                _apply_label_color(preset_lbl, "#666666", "#bfbfbf")
-                preset_row.addWidget(preset_lbl)
-                seg = SegmentedWidget(row_card)
-                for value, text in BIAS_PRESET_CHOICES:
-                    seg.addItem(routeKey=value, text=text)
                 if isinstance(saved_bias, list) and row_idx < len(saved_bias):
                     current_bias = saved_bias[row_idx] or "custom"
                 else:
                     current_bias = (saved_bias if isinstance(saved_bias, str) else None) or "custom"
-                seg.setCurrentItem(current_bias)
-                preset_row.addWidget(seg)
-                preset_row.addStretch(1)
-                row_card_layout.addLayout(preset_row)
-                matrix_row_preset_segs.append(seg)
+                matrix_row_preset_segs.append(
+                    self._build_bias_preset_row(row_card, row_card_layout, current_bias)
+                )
 
-            row_sliders = build_slider_rows(row_card, row_card_layout, per_row_values[row_idx])
+            row_sliders: List[NoWheelSlider] = []
+            values = per_row_values[row_idx]
+            for col_idx in range(columns):
+                opt_text = (
+                    option_texts[col_idx] if col_idx < len(option_texts) else f"列 {col_idx + 1}"
+                )
+                option_widget = self._build_media_text_widget(
+                    row_card,
+                    idx=idx,
+                    scope="option",
+                    media_index=col_idx,
+                    text=opt_text,
+                    text_width=0,
+                    font_style="font-size: 13px;",
+                )
+                try:
+                    init_val = int(values[col_idx])
+                except Exception:
+                    init_val = 1
+                opt_widget, slider = self._build_weight_slider_row(
+                    row_card,
+                    header_widgets=[(option_widget, 1)],
+                    slider_min=ANSWER_WEIGHT_MIN,
+                    slider_max=ANSWER_WEIGHT_MAX,
+                    slider_value=init_val,
+                )
+                row_card_layout.addWidget(opt_widget)
+                row_sliders.append(slider)
+
             per_row_sliders.append(row_sliders)
-
-            row_preview_label = BodyLabel("", row_card)
-            row_preview_label.setWordWrap(True)
-            row_preview_label.setSizePolicy(
-                QSizePolicy.Policy.Expanding,
-                QSizePolicy.Policy.Maximum,
+            self._add_ratio_preview_label(
+                row_card,
+                row_card_layout,
+                row_sliders,
+                option_texts,
+                "本行目标占比（实际会小幅波动）：",
             )
-            apply_font(row_preview_label, px=12)
-            _apply_label_color(row_preview_label, "#666666", "#bfbfbf")
-            row_card_layout.addWidget(row_preview_label)
-
-            def make_row_preview_update(
-                label: BodyLabel = row_preview_label,
-                sliders: List[NoWheelSlider] = row_sliders,
-            ):
-                def update(_value: int = 0):
-                    self._refresh_ratio_preview_label(
-                        label,
-                        sliders,
-                        option_texts,
-                        "本行目标占比（实际会小幅波动）：",
-                    )
-
-                return update
-
-            row_preview_update = make_row_preview_update()
-            for slider in row_sliders:
-                slider.valueChanged.connect(row_preview_update)
-            row_preview_update()
             per_row_layout.addWidget(row_card)
 
         self.matrix_row_slider_map[idx] = per_row_sliders
-
         if matrix_row_preset_segs:
             self.bias_preset_map[idx] = matrix_row_preset_segs
-
-            def wire_row(seg, sliders, cols):
-                flag = [False]
-                anims: Dict[object, QPropertyAnimation] = {}
-
-                def on_preset(route_key):
-                    if route_key == "custom":
-                        return
-                    flag[0] = True
-                    weights = build_bias_weights(cols, route_key)
-                    for slider_index, slider in enumerate(sliders):
-                        old = anims.get(slider)
-                        if old:
-                            old.stop()
-                        target = int(weights[slider_index]) if slider_index < len(weights) else 1
-                        anim = QPropertyAnimation(slider, QByteArray(b"value"), slider)
-                        anim.setDuration(300)
-                        anim.setStartValue(slider.value())
-                        anim.setEndValue(target)
-                        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-                        anim.start()
-                        anims[slider] = anim
-                    QTimer.singleShot(320, lambda: flag.__setitem__(0, False))
-
-                seg.currentItemChanged.connect(on_preset)
-
-                def on_slider(_):
-                    if flag[0]:
-                        return
-                    if seg.currentRouteKey() != "custom":
-                        seg.setCurrentItem("custom")
-
-                for slider in sliders:
-                    slider.valueChanged.connect(on_slider)
-
             for seg, row_sliders in zip(matrix_row_preset_segs, per_row_sliders):
-                wire_row(seg, row_sliders, columns)
+                self._wire_bias_preset_sliders(seg, row_sliders)
 
     def _build_order_section(
         self,
@@ -336,10 +215,7 @@ class WizardSectionsMixin(
                 )
                 row_label.setWordWrap(True)
                 row_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-                row_label.setSizePolicy(
-                    QSizePolicy.Policy.Expanding,
-                    QSizePolicy.Policy.Maximum,
-                )
+                row_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
                 apply_font(row_label, px=12)
                 _apply_label_color(row_label, "#666666", "#a6a6a6")
                 list_layout.addWidget(row_label)

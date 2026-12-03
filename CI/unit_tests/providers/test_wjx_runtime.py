@@ -6,48 +6,26 @@ import pytest
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
 
-from CI.unit_tests.providers.http_runtime_fakes import _FakeResponse
+from CI.unit_tests.providers.http_runtime_fakes import setup_wjx_runtime_harness
 from software.core.task import ExecutionConfig, ExecutionState
 from wjx.provider import http_runtime as wjx_http
+
+_STARTTIME_HTML = (
+    "<html><body><input type='hidden' value='2026/5/30 1:23:18' "
+    "id='starttime' name='starttime' /></body></html>"
+)
 
 
 @pytest.mark.asyncio
 async def test_wjx_http_runtime_uses_proxy_and_posts_submitdata(monkeypatch) -> None:
-    config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx",
-        survey_provider="wjx",
+    config, state, captured, load_kwargs = setup_wjx_runtime_harness(
+        monkeypatch, page_html=_STARTTIME_HTML
     )
-    config.questions_metadata = {
-        1: SurveyQuestionMeta(num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"]),
-    }
-    state = ExecutionState(config=config)
-    captured: dict[str, object] = {}
-    load_kwargs: dict[str, object] = {}
-
-    async def fake_load(*_args, **_kwargs):
-        load_kwargs.update(_kwargs)
-        return "<html><body><input type='hidden' value='2026/5/30 1:23:18' id='starttime' name='starttime' /></body></html>"
-
-    async def fake_build_action(*_args, **_kwargs):
-        return AnswerAction(
-            question_num=1, kind="choice", selected_indices=(0,), record_type="single"
-        )
-
-    async def fake_post(*_args, **kwargs):
-        captured.update(kwargs)
-        return _FakeResponse(text="success")
-
-    monkeypatch.setattr(wjx_http, "_load_wjx_page", fake_load)
-    monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
-    monkeypatch.setattr(wjx_http.http_client, "apost", fake_post)
     monkeypatch.setattr(wjx_http.time, "time", lambda: 1710000000.0)
     monkeypatch.setattr(wjx_http.random, "gauss", lambda center, _std: center)
 
     ok = await wjx_http.brush_wjx_http(
-        config,
-        state,
-        proxy_address="http://1.1.1.1:80",
-        user_agent="UA",
+        config, state, proxy_address="http://1.1.1.1:80", user_agent="UA"
     )
 
     assert ok is True
@@ -59,39 +37,13 @@ async def test_wjx_http_runtime_uses_proxy_and_posts_submitdata(monkeypatch) -> 
 
 @pytest.mark.asyncio
 async def test_wjx_http_runtime_uses_wechat_channel_params_for_wechat_profile(monkeypatch) -> None:
-    config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx",
-        survey_provider="wjx",
-    )
-    config.questions_metadata = {
-        1: SurveyQuestionMeta(num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"]),
-    }
-    state = ExecutionState(config=config)
-    captured: dict[str, object] = {}
-
-    async def fake_load(*_args, **_kwargs):
-        return "<html><body><input type='hidden' value='2026/5/30 1:23:18' id='starttime' name='starttime' /></body></html>"
-
-    async def fake_build_action(*_args, **_kwargs):
-        return AnswerAction(
-            question_num=1, kind="choice", selected_indices=(0,), record_type="single"
-        )
-
-    async def fake_post(*_args, **kwargs):
-        captured.update(kwargs)
-        return _FakeResponse(text="success")
-
-    monkeypatch.setattr(wjx_http, "_load_wjx_page", fake_load)
-    monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
-    monkeypatch.setattr(wjx_http.http_client, "apost", fake_post)
-
+    config, state, captured, _ = setup_wjx_runtime_harness(monkeypatch, page_html=_STARTTIME_HTML)
+    ua = "Mozilla/5.0 MicroMessenger/8.0.43 WeChat/arm64"
     ok = await wjx_http.brush_wjx_http(
         config,
         state,
-        user_agent="Mozilla/5.0 MicroMessenger/8.0.43 WeChat/arm64",
-        user_agent_profile=SimpleNamespace(
-            category="wechat", ua="Mozilla/5.0 MicroMessenger/8.0.43 WeChat/arm64"
-        ),
+        user_agent=ua,
+        user_agent_profile=SimpleNamespace(category="wechat", ua=ua),
     )
 
     assert ok is True
@@ -104,142 +56,50 @@ async def test_wjx_http_runtime_uses_wechat_channel_params_for_wechat_profile(mo
 
 
 @pytest.mark.asyncio
-async def test_wjx_http_runtime_uses_default_pc_ua_when_user_agent_is_not_explicitly_selected(
-    monkeypatch,
+@pytest.mark.parametrize(
+    ("user_agent", "profile", "expected_source", "check_default_pc_ua"),
+    [
+        (None, None, "直链访问", True),
+        (
+            "Mozilla/5.0 Chrome/121.0.0.0 Mobile Safari/537.36",
+            SimpleNamespace(
+                category="mobile", ua="Mozilla/5.0 Chrome/121.0.0.0 Mobile Safari/537.36"
+            ),
+            "手机访问",
+            False,
+        ),
+        (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/121.0.0.0 Safari/537.36",
+            SimpleNamespace(
+                category="pc",
+                ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/121.0.0.0 Safari/537.36",
+            ),
+            "直链访问",
+            False,
+        ),
+    ],
+)
+async def test_wjx_http_runtime_channel_profiles(
+    monkeypatch, user_agent, profile, expected_source, check_default_pc_ua
 ) -> None:
-    config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx",
-        survey_provider="wjx",
-    )
-    config.questions_metadata = {
-        1: SurveyQuestionMeta(num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"]),
-    }
-    state = ExecutionState(config=config)
-    captured: dict[str, object] = {}
-
-    async def fake_load(*_args, **_kwargs):
-        return "<html><body></body></html>"
-
-    async def fake_build_action(*_args, **_kwargs):
-        return AnswerAction(
-            question_num=1, kind="choice", selected_indices=(0,), record_type="single"
-        )
-
-    async def fake_post(*_args, **kwargs):
-        captured.update(kwargs)
-        return _FakeResponse(text="success")
-
-    monkeypatch.setattr(wjx_http, "_load_wjx_page", fake_load)
-    monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
-    monkeypatch.setattr(wjx_http.http_client, "apost", fake_post)
-
-    ok = await wjx_http.brush_wjx_http(
-        config,
-        state,
-        user_agent=None,
-    )
+    config, state, captured, _ = setup_wjx_runtime_harness(monkeypatch)
+    kwargs: dict[str, object] = {"user_agent": user_agent}
+    if profile is not None:
+        kwargs["user_agent_profile"] = profile
+    ok = await wjx_http.brush_wjx_http(config, state, **kwargs)
 
     assert ok is True
-    assert captured["params"]["source"] == "直链访问"
-    assert "MicroMessenger" not in str(captured["headers"]["User-Agent"])
-    assert "Windows NT" in str(captured["headers"]["User-Agent"])
+    assert captured["params"]["source"] == expected_source
     assert "iwx" not in captured["params"]
     assert "wxfs" not in captured["params"]
-
-
-@pytest.mark.asyncio
-async def test_wjx_http_runtime_uses_mobile_channel_for_mobile_profile(monkeypatch) -> None:
-    config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx",
-        survey_provider="wjx",
-    )
-    config.questions_metadata = {
-        1: SurveyQuestionMeta(num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"]),
-    }
-    state = ExecutionState(config=config)
-    captured: dict[str, object] = {}
-
-    async def fake_load(*_args, **_kwargs):
-        return "<html><body></body></html>"
-
-    async def fake_build_action(*_args, **_kwargs):
-        return AnswerAction(
-            question_num=1, kind="choice", selected_indices=(0,), record_type="single"
-        )
-
-    async def fake_post(*_args, **kwargs):
-        captured.update(kwargs)
-        return _FakeResponse(text="success")
-
-    monkeypatch.setattr(wjx_http, "_load_wjx_page", fake_load)
-    monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
-    monkeypatch.setattr(wjx_http.http_client, "apost", fake_post)
-
-    ok = await wjx_http.brush_wjx_http(
-        config,
-        state,
-        user_agent="Mozilla/5.0 Chrome/121.0.0.0 Mobile Safari/537.36",
-        user_agent_profile=SimpleNamespace(
-            category="mobile", ua="Mozilla/5.0 Chrome/121.0.0.0 Mobile Safari/537.36"
-        ),
-    )
-
-    assert ok is True
-    assert captured["params"]["source"] == "手机访问"
-    assert "iwx" not in captured["params"]
-    assert "wxfs" not in captured["params"]
-
-
-@pytest.mark.asyncio
-async def test_wjx_http_runtime_uses_pc_channel_for_pc_profile(monkeypatch) -> None:
-    config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx",
-        survey_provider="wjx",
-    )
-    config.questions_metadata = {
-        1: SurveyQuestionMeta(num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"]),
-    }
-    state = ExecutionState(config=config)
-    captured: dict[str, object] = {}
-
-    async def fake_load(*_args, **_kwargs):
-        return "<html><body></body></html>"
-
-    async def fake_build_action(*_args, **_kwargs):
-        return AnswerAction(
-            question_num=1, kind="choice", selected_indices=(0,), record_type="single"
-        )
-
-    async def fake_post(*_args, **kwargs):
-        captured.update(kwargs)
-        return _FakeResponse(text="success")
-
-    monkeypatch.setattr(wjx_http, "_load_wjx_page", fake_load)
-    monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
-    monkeypatch.setattr(wjx_http.http_client, "apost", fake_post)
-
-    ok = await wjx_http.brush_wjx_http(
-        config,
-        state,
-        user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/121.0.0.0 Safari/537.36",
-        user_agent_profile=SimpleNamespace(
-            category="pc",
-            ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/121.0.0.0 Safari/537.36",
-        ),
-    )
-
-    assert ok is True
-    assert captured["params"]["source"] == "直链访问"
-    assert "iwx" not in captured["params"]
-    assert "wxfs" not in captured["params"]
+    if check_default_pc_ua:
+        assert "MicroMessenger" not in str(captured["headers"]["User-Agent"])
+        assert "Windows NT" in str(captured["headers"]["User-Agent"])
 
 
 @pytest.mark.asyncio
 async def test_wjx_http_runtime_passes_slot_label_to_reverse_fill_builder(monkeypatch) -> None:
-    config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx",
-        survey_provider="wjx",
-    )
+    config = ExecutionConfig(url="https://www.wjx.cn/vm/demo.aspx", survey_provider="wjx")
     config.questions_metadata = {
         1: SurveyQuestionMeta(num=1, title="Q1", type_code="3", option_texts=["A", "B"], options=2),
     }
@@ -256,13 +116,8 @@ async def test_wjx_http_runtime_passes_slot_label_to_reverse_fill_builder(monkey
         )
 
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
-
     plan = await wjx_http._build_action_plan(
-        config,
-        state,
-        psycho_plan=None,
-        stop_signal=None,
-        thread_name="Slot-2",
+        config, state, psycho_plan=None, stop_signal=None, thread_name="Slot-2"
     )
 
     assert [action.question_num for action in plan.actions] == [1]
@@ -271,19 +126,13 @@ async def test_wjx_http_runtime_passes_slot_label_to_reverse_fill_builder(monkey
 
 @pytest.mark.asyncio
 async def test_wjx_http_runtime_clears_prefill_cache_on_error(monkeypatch) -> None:
-    config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx",
-        survey_provider="wjx",
+    config, state, _, _ = setup_wjx_runtime_harness(
+        monkeypatch,
+        page_html=_STARTTIME_HTML,
+        questions_metadata={1: SurveyQuestionMeta(num=1, title="Q1", type_code="1", text_inputs=1)},
     )
-    config.questions_metadata = {
-        1: SurveyQuestionMeta(num=1, title="Q1", type_code="1", text_inputs=1),
-    }
     config.question_config_index_map = {1: ("text", 0)}
     config.text_ai_flags = [True]
-    state = ExecutionState(config=config)
-
-    async def fake_load(*_args, **_kwargs):
-        return "<html><body><input type='hidden' value='2026/5/30 1:23:18' id='starttime' name='starttime' /></body></html>"
 
     async def fake_prefill(_questions, ctx, *, thread_name=""):
         ctx.set_ai_prefill_answers(thread_name, {1: ("缓存答案",)})
@@ -292,15 +141,10 @@ async def test_wjx_http_runtime_clears_prefill_cache_on_error(monkeypatch) -> No
     async def fake_build_action(*_args, **_kwargs):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(wjx_http, "_load_wjx_page", fake_load)
     monkeypatch.setattr(wjx_http, "prefill_ai_answers_for_questions", fake_prefill)
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
 
     with pytest.raises(RuntimeError, match="boom"):
-        await wjx_http.brush_wjx_http(
-            config,
-            state,
-            thread_name="slot-3",
-        )
+        await wjx_http.brush_wjx_http(config, state, thread_name="slot-3")
 
     assert state.get_ai_prefill_answer("slot-3", 1) is None

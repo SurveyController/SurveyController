@@ -5,8 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from software.network.proxy.session import auth
-from software.network.proxy.session import store
+from software.network.proxy.session import auth, store
 from software.network.proxy.session.models import RandomIPAuthError, RandomIPSession
 
 

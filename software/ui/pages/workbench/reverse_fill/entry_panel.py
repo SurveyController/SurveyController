@@ -1,23 +1,11 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import (
-    FluentIcon,
-    LineEdit,
-    PrimaryPushButton,
-    PushButton,
-    ScrollArea,
-    TitleLabel,
-    TransparentPushButton,
-)
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from qfluentwidgets import FluentIcon, ScrollArea, TransparentPushButton
 
-from software.ui.helpers.fluent_tooltip import install_tooltip_filter
-from software.ui.helpers.theme_style import (
-    apply_transparent_scroll_area,
-    apply_transparent_surface,
-)
-from software.ui.widgets.paste_only_menu import PasteOnlyMenu
+from software.ui.helpers.theme_style import apply_transparent_scroll_area
+from software.ui.pages.workbench.shared.survey_link_entry import build_survey_link_entry
 
 
 class ReverseFillEntryPanel(QWidget):
@@ -48,81 +36,34 @@ class ReverseFillEntryPanel(QWidget):
         layout.setSpacing(0)
         layout.addStretch(1)
 
-        entry_row = QHBoxLayout()
-        entry_row.setContentsMargins(0, 0, 0, 0)
-        entry_row.addStretch(1)
-
-        entry_container = QWidget(inner)
-        entry_container.setAcceptDrops(True)
-        entry_container.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        apply_transparent_surface(entry_container, borderless=True)
-        entry_container.setMaximumWidth(760)
-        entry_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        entry_layout = QVBoxLayout(entry_container)
-        entry_layout.setContentsMargins(0, 0, 0, 0)
-        entry_layout.setSpacing(20)
-
-        title_label = TitleLabel("Excel 反填", entry_container)
-        title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        entry_layout.addWidget(title_label)
-
-        url_edit = LineEdit(entry_container)
-        url_edit.setPlaceholderText("在此拖入/粘贴问卷星二维码图片或输入问卷链接")
-        url_edit.setClearButtonEnabled(True)
-        url_edit.setAcceptDrops(True)
-        url_edit.setFixedHeight(50)
-        url_font = url_edit.font()
-        url_font.setPointSize(11)
-        url_edit.setFont(url_font)
-        paste_only_menu = PasteOnlyMenu(entry_container)
-        url_edit.installEventFilter(paste_only_menu)
-        entry_layout.addWidget(url_edit)
-
-        action_row = QHBoxLayout()
-        action_row.setContentsMargins(0, 0, 0, 0)
-        action_row.setSpacing(16)
-        action_row.addStretch(1)
-
-        qr_btn = PushButton(FluentIcon.QRCODE, "上传二维码", entry_container)
-        qr_btn.setFixedHeight(44)
-        qr_btn.setMinimumWidth(148)
-        qr_btn.setIconSize(QSize(18, 18))
-        qr_btn.setToolTip("上传问卷二维码图片")
-        install_tooltip_filter(qr_btn)
-        action_row.addWidget(qr_btn)
-
-        parse_btn = PrimaryPushButton(FluentIcon.PLAY, "解析问卷", entry_container)
-        parse_btn.setFixedHeight(44)
-        parse_btn.setMinimumWidth(160)
-        parse_btn.setIconSize(QSize(18, 18))
-        action_row.addWidget(parse_btn)
-
-        action_row.addStretch(1)
-        entry_layout.addLayout(action_row)
+        entry_row, parts = build_survey_link_entry(
+            inner,
+            placeholder="在此拖入/粘贴问卷星二维码图片或输入问卷链接",
+            parse_button_text="解析问卷",
+            parse_button_min_width=160,
+            title_text="Excel 反填",
+        )
 
         continue_row = QHBoxLayout()
         continue_row.setContentsMargins(0, 0, 0, 0)
         continue_row.addStretch(1)
-        continue_btn = TransparentPushButton(FluentIcon.RIGHT_ARROW, "", entry_container)
+        continue_btn = TransparentPushButton(FluentIcon.RIGHT_ARROW, "", parts.container)
         continue_btn.hide()
         continue_btn.clicked.connect(self.continueRequested.emit)
         continue_row.addWidget(continue_btn)
         continue_row.addStretch(1)
-        entry_layout.addLayout(continue_row)
+        parts.layout.addLayout(continue_row)
 
-        self.entry_container = entry_container
-        self.title_label = title_label
-        self.url_edit = url_edit
-        self.qr_btn = qr_btn
-        self.parse_btn = parse_btn
+        self.entry_container = parts.container
+        self.title_label = parts.title_label
+        self.url_edit = parts.url_edit
+        self.qr_btn = parts.qr_btn
+        self.parse_btn = parts.parse_btn
         self.continue_btn = continue_btn
-        self._paste_only_menu = paste_only_menu
+        self._paste_only_menu = parts.paste_only_menu
 
-        entry_row.addWidget(entry_container, 8)
-        entry_row.addStretch(1)
         layout.addLayout(entry_row)
         layout.addStretch(1)
-
         outer.addWidget(scroll, 1)
 
     def entry_widgets(self) -> tuple[QWidget, ...]:

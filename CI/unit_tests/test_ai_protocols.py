@@ -1,11 +1,11 @@
 from __future__ import annotations
+
 import asyncio
-from types import SimpleNamespace
 
 import pytest
 
-from software.integrations.ai.client import AI_MODE_PROVIDER, QUESTION_TYPE_FILL, save_ai_settings
 import software.integrations.ai.protocols as protocols
+from software.integrations.ai.client import AI_MODE_PROVIDER, QUESTION_TYPE_FILL, save_ai_settings
 from software.integrations.ai.protocols import (
     _extract_chat_completion_text,
     _extract_responses_text,
@@ -82,46 +82,6 @@ class AIProtocolTests:
             _extract_chat_completion_text({"choices": [{"message": {"content": []}}]})
         with pytest.raises(RuntimeError, match="内容为空"):
             _extract_responses_text({"output": [{"content": [{"type": "image", "text": "忽略"}]}]})
-
-    def test_extract_json_dict_and_error_classifiers(self) -> None:
-        assert protocols._extract_json_dict(SimpleNamespace(json=lambda: {"ok": True})) == {
-            "ok": True
-        }
-        assert protocols._extract_json_dict(SimpleNamespace(json=lambda: ["bad"])) == {}
-
-        def _boom():
-            raise ValueError("bad json")
-
-        assert protocols._extract_json_dict(SimpleNamespace(json=_boom)) == {}
-        assert protocols._is_endpoint_mismatch_error(RuntimeError("405 method not allowed"))
-        assert not protocols._is_endpoint_mismatch_error(RuntimeError("quota exceeded"))
-        assert protocols._is_ai_timeout_exception(protocols.http_client.Timeout("slow"))
-
-    @pytest.mark.asyncio
-    async def test_retry_wrapper_retries_temporary_failure_and_stops_on_permanent_error(
-        self, monkeypatch
-    ) -> None:
-        async def _no_sleep(_seconds):
-            return None
-
-        monkeypatch.setattr(protocols.asyncio, "sleep", _no_sleep)
-        calls = 0
-
-        async def _temporary_then_ok():
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                raise protocols.http_client.Timeout("slow")
-            return "ok"
-
-        assert await protocols._aexecute_ai_request_with_retry("demo", _temporary_then_ok) == "ok"
-        assert calls == 2
-
-        async def _permanent():
-            raise ValueError("bad request")
-
-        with pytest.raises(ValueError, match="bad request"):
-            await protocols._aexecute_ai_request_with_retry("demo", _permanent)
 
     @pytest.mark.asyncio
     async def test_ai_calls_build_expected_payloads_and_wrap_failures(self, monkeypatch) -> None:

@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import pytest
-
-from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.providers.contracts import SurveyQuestionMeta
-from tencent.provider import answering_builders as qq_builders
 
 from CI.unit_tests.providers.http_runtime_fakes import _async_result
+from software.core.task import ExecutionConfig, ExecutionState
+from tencent.provider import answering_builders as qq_builders
 
 
 @pytest.mark.asyncio

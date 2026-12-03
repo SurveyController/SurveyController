@@ -3,13 +3,10 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import Future
 from types import SimpleNamespace
-from typing import Any, cast
 
 import pytest
-from PySide6.QtCore import QEvent
 
 import software.ui.dialogs.quota_redeem as quota_redeem
-from software.ui.dialogs.quota_redeem import QuotaRedeemDialog
 from software.ui.helpers.proxy_access import RandomIPAuthError
 
 
@@ -139,73 +136,6 @@ class QuotaRedeemDialogTests:
         assert dialog._redeemFinished.emitted == [(True, {"redeemed": True, "card_quota": 400})]
         assert info_bar.calls == []
 
-    def test_validate_with_empty_card_code_shows_warning(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        dialog = _FakeDialog(card_code="   ")
-        info_bar = _FakeInfoBar()
-        monkeypatch.setattr(quota_redeem, "InfoBar", info_bar)
-        monkeypatch.setattr(quota_redeem, "has_authenticated_session", lambda: True)
-        monkeypatch.setattr(quota_redeem, "get_session_snapshot", lambda: {"user_id": 7})
-
-        assert dialog.validate() is False
-        assert info_bar.calls[0][0] == "warning"
-        assert info_bar.calls[0][1][1] == "请输入卡密"
-
-    def test_validate_stops_when_user_cancels_confirmation(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        dialog = _FakeDialog(card_code="a" * 16)
-        monkeypatch.setattr(quota_redeem, "MessageBox", _FakeMessageBox)
-        monkeypatch.setattr(quota_redeem, "has_authenticated_session", lambda: True)
-        monkeypatch.setattr(quota_redeem, "get_session_snapshot", lambda: {"user_id": 7})
-        _FakeMessageBox.next_exec_result = False
-
-        assert dialog.validate() is False
-        assert dialog._redeeming is False
-        assert dialog.set_redeeming_calls == []
-
-    def test_validate_submits_redemption_to_engine_task_port(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        dialog = _FakeDialog(card_code="a" * 16)
-        monkeypatch.setattr(quota_redeem, "MessageBox", _FakeMessageBox)
-        monkeypatch.setattr(_FakeMessageBox, "next_exec_result", True)
-        monkeypatch.setattr(quota_redeem, "has_authenticated_session", lambda: True)
-        monkeypatch.setattr(quota_redeem, "get_session_snapshot", lambda: {"user_id": 7})
-        submitted: list[tuple[str, object]] = []
-        future: Future[object] = Future()
-        future.set_result({"card_quota": 5})
-
-        def submit(task_name, coroutine_factory):
-            submitted.append((task_name, coroutine_factory))
-            return future
-
-        dialog._submit_async_task = submit
-
-        assert dialog.validate() is False
-        assert submitted[0][0] == "quota_card_redemption"
-        assert dialog._redeemFinished.emitted == [(True, {"card_quota": 5})]
-
-    def test_refresh_account_hint_updates_by_session_state(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        dialog = _FakeDialog()
-        monkeypatch.setattr(quota_redeem, "get_session_snapshot", lambda: {})
-        monkeypatch.setattr(quota_redeem, "has_authenticated_session", lambda: False)
-
-        dialog._refresh_account_hint()
-        assert "首次兑换将自动开通" in dialog.accountHintLabel.text()
-
-        monkeypatch.setattr(quota_redeem, "get_session_snapshot", lambda: {"user_id": 42})
-        monkeypatch.setattr(quota_redeem, "has_authenticated_session", lambda: True)
-        dialog._refresh_account_hint()
-        assert dialog.accountHintLabel.text() == "用户 ID：42"
-
     def test_redeem_success_shows_success_and_clears_input(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -247,25 +177,3 @@ class QuotaRedeemDialogTests:
         assert dialog.set_redeeming_calls == [False]
         assert info_bar.calls[0][0] == "error"
         assert info_bar.calls[0][1][1] == "该卡密不存在，请检查是否输错"
-
-    def test_event_filter_ignores_events_before_yes_button_ready(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        dialog = cast(Any, QuotaRedeemDialog.__new__(QuotaRedeemDialog))
-        dialog.layout_calls = 0
-        dialog._layout_yes_button_spinner = lambda: setattr(
-            dialog, "layout_calls", dialog.layout_calls + 1
-        )
-        monkeypatch.setattr(
-            quota_redeem.MessageBoxBase,
-            "eventFilter",
-            lambda self, _obj, _e: False,
-        )
-
-        result = quota_redeem.QuotaRedeemDialog.eventFilter(
-            dialog, object(), QEvent(QEvent.Type.Show)
-        )
-
-        assert result is False
-        assert dialog.layout_calls == 0

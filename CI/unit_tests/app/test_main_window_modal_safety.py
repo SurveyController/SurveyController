@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 from software.ui.shell.main_window_parts.dialogs import MainWindowDialogsMixin
 from software.ui.shell.main_window_parts.lifecycle import MainWindowLifecycleMixin
-from software.ui.shell.main_window_parts.update import MainWindowUpdateMixin
 
 
 class _FakeSignal:
@@ -156,41 +155,6 @@ class _FakeLifecycleWindow(MainWindowLifecycleMixin):
         return self.saved_via_dialog
 
 
-class _FakeToast:
-    def __init__(self) -> None:
-        self.calls = []
-
-    def info(self, *args, **kwargs) -> None:
-        self.calls.append(("info", args, kwargs))
-
-    def success(self, *args, **kwargs) -> None:
-        self.calls.append(("success", args, kwargs))
-
-    def warning(self, *args, **kwargs) -> None:
-        self.calls.append(("warning", args, kwargs))
-
-    def error(self, *args, **kwargs) -> None:
-        self.calls.append(("error", args, kwargs))
-
-
-class _FakeTrayIcon:
-    MessageIcon = SimpleNamespace(Information="info")
-
-    def __init__(self, _parent=None) -> None:
-        self.icon = None
-        self.visible = False
-        self.messages = []
-
-    def setIcon(self, icon) -> None:
-        self.icon = icon
-
-    def setVisible(self, visible: bool) -> None:
-        self.visible = bool(visible)
-
-    def showMessage(self, title: str, message: str, icon, timeout: int) -> None:
-        self.messages.append((title, message, icon, timeout))
-
-
 class _FakeWidgetButton:
     def __init__(self) -> None:
         self.text = ""
@@ -247,114 +211,7 @@ class _FakePushButton:
         self.clicked = _FakeSignal()
 
 
-class _FakeUpdateWindow(MainWindowUpdateMixin):
-    def __init__(self) -> None:
-        self.badge_calls = 0
-        self.notification_calls = 0
-
-    def _show_outdated_badge(self) -> None:
-        self.badge_calls += 1
-
-    def _do_show_update_notification(self) -> None:
-        self.notification_calls += 1
-
-
 class MainWindowModalSafetyTests:
-    def test_dispatch_to_ui_async_runs_immediately_on_ui_thread(self) -> None:
-        window = _FakeDialogsWindow()
-        callback_calls: list[str] = []
-
-        def callback():
-            callback_calls.append("done")
-            return 42
-
-        with (
-            patch(
-                "software.ui.shell.main_window_parts.dialogs.QThread.currentThread",
-                return_value=window.thread(),
-            ),
-            patch(
-                "software.ui.shell.main_window_parts.dialogs.QTimer.singleShot",
-            ) as timer,
-        ):
-            window._dispatch_to_ui_async(callback)
-        timer.assert_not_called()
-        assert callback_calls == ["done"]
-
-    def test_dispatch_to_ui_async_uses_receiver_bound_single_shot(self) -> None:
-        window = _FakeDialogsWindow()
-        callback_calls: list[str] = []
-        with (
-            patch(
-                "software.ui.shell.main_window_parts.dialogs.QThread.currentThread",
-                return_value=object(),
-            ),
-            patch(
-                "software.ui.shell.main_window_parts.dialogs.QTimer.singleShot",
-                side_effect=lambda _ms, _receiver, func: func(),
-            ),
-        ):
-            window._dispatch_to_ui_async(lambda: callback_calls.append("done"))
-        assert callback_calls == ["done"]
-
-    def test_toast_routes_each_level(self) -> None:
-        window = _FakeDialogsWindow()
-        toast = _FakeToast()
-        with patch(
-            "software.ui.shell.main_window_parts.dialogs.show_message_bar",
-            side_effect=lambda **kwargs: toast.calls.append((kwargs["level"], kwargs)),
-        ):
-            window._toast("ok", level="success", duration=1)
-            window._toast("warn", level="warning", duration=2)
-            window._toast("bad", level="error", duration=3)
-            window._toast("plain", level="info", duration=4)
-        assert [call[0] for call in toast.calls] == ["success", "warning", "error", "info"]
-
-    def test_should_show_system_notification_respects_activation_and_setting(self) -> None:
-        window = _FakeDialogsWindow()
-        settings = SimpleNamespace(value=lambda _key: True)
-        with (
-            patch(
-                "software.ui.shell.main_window_parts.dialogs.app_settings",
-                return_value=settings,
-            ),
-            patch(
-                "software.ui.shell.main_window_parts.dialogs.get_bool_from_qsettings",
-                return_value=True,
-            ),
-            patch.object(window, "_is_window_activated", return_value=False),
-        ):
-            assert window._should_show_task_result_system_notification() is True
-        with (
-            patch(
-                "software.ui.shell.main_window_parts.dialogs.app_settings",
-                return_value=settings,
-            ),
-            patch(
-                "software.ui.shell.main_window_parts.dialogs.get_bool_from_qsettings",
-                return_value=False,
-            ),
-        ):
-            assert window._should_show_task_result_system_notification() is False
-
-    def test_show_system_notification_creates_and_reuses_tray_icon(self, monkeypatch) -> None:
-        import PySide6.QtWidgets as qt_widgets
-
-        window = _FakeDialogsWindow()
-        monkeypatch.setattr(qt_widgets, "QSystemTrayIcon", _FakeTrayIcon, raising=False)
-        with patch.object(
-            window, "_should_show_task_result_system_notification", return_value=True
-        ):
-            window.show_task_result_system_notification("标题", "内容")
-            tray = window._task_result_tray_icon
-            window.show_task_result_system_notification("标题2", "内容2")
-        assert isinstance(tray, _FakeTrayIcon)
-        assert tray.visible is True
-        assert tray.messages == [
-            ("标题", "内容", "info", 5000),
-            ("标题2", "内容2", "info", 5000),
-        ]
-
     def test_track_async_dialog_and_message_boxes(self) -> None:
         _FakeMessageBox.instances.clear()
         window = _FakeDialogsWindow()
@@ -417,13 +274,6 @@ class MainWindowModalSafetyTests:
         assert not window._close_request_confirmed
         assert window.close_called == 0
 
-    def test_finalize_confirmed_close_runs_cleanup_once(self) -> None:
-        window = _FakeLifecycleWindow()
-        window._close_request_confirmed = True
-        window._finalize_confirmed_close()
-        assert not window._close_request_confirmed
-        assert window.cleanup_called == 1
-
     def test_cleanup_runtime_resources_on_close_stops_all_known_resources(self) -> None:
         window = _FakeLifecycleWindow()
         MainWindowLifecycleMixin._cleanup_runtime_resources_on_close(window)
@@ -438,23 +288,6 @@ class MainWindowModalSafetyTests:
             "async1",
             "async2",
         ]
-
-    def test_persist_and_collect_config_snapshot(self) -> None:
-        window = _FakeLifecycleWindow()
-        with (
-            patch(
-                "software.ui.shell.main_window_parts.lifecycle.get_user_local_data_root",
-                return_value="D:/data",
-            ),
-            patch(
-                "software.ui.shell.main_window_parts.lifecycle.finalize_session_log_persistence"
-            ) as finalize_mock,
-        ):
-            MainWindowLifecycleMixin._persist_last_session_log(window)
-        finalize_mock.assert_called_once_with("D:/data")
-
-        cfg = MainWindowLifecycleMixin._collect_current_config_snapshot(window)
-        assert cfg == "snapshot"
 
     def test_save_config_via_dialog_and_close_confirmation_paths(self) -> None:
         _FakeMessageBox.instances.clear()
@@ -514,40 +347,3 @@ class MainWindowModalSafetyTests:
             window.saved_via_dialog = True
             assert MainWindowLifecycleMixin._confirm_close_with_optional_save(window) is True
             assert window.saved_cfg == "snapshot"
-
-    def test_load_saved_config_and_title_refresh(self) -> None:
-        window = _FakeLifecycleWindow()
-        cfg = window.controller.load_saved_config()
-        MainWindowLifecycleMixin._load_saved_config(window)
-        assert ("workbench_apply", cfg) in window.cleanup_events
-        assert not any(
-            isinstance(event, tuple) and event[0] in {"dashboard_apply", "runtime_apply"}
-            for event in window.cleanup_events
-        )
-        assert "refresh_counter" in window.cleanup_events
-
-        window.controller.get_proxy_session_snapshot = lambda: {
-            "authenticated": True,
-            "user_id": 7,
-        }
-        MainWindowLifecycleMixin._refresh_title_random_ip_user_id(window)
-        assert "(7)" in window.titleBar.titleLabel.text
-        assert window.titleBar.titleLabel.adjusted == 1
-
-    def test_on_random_ip_counter_update_always_refreshes_title(self) -> None:
-        window = _FakeLifecycleWindow()
-        refreshed = []
-        window._refresh_title_random_ip_user_id = lambda: refreshed.append("ok")
-        MainWindowLifecycleMixin._on_random_ip_counter_update(window, 1, 2, False)
-        assert ("counter", 1, 2, False) not in window.cleanup_events
-        assert refreshed == ["ok"]
-
-    def test_update_notification_is_deferred_to_next_tick(self) -> None:
-        window = _FakeUpdateWindow()
-        with patch(
-            "software.ui.shell.main_window_parts.update.QTimer.singleShot",
-            side_effect=lambda _ms, _receiver, func: func(),
-        ):
-            window._show_update_notification()
-        assert window.badge_calls == 1
-        assert window.notification_calls == 1

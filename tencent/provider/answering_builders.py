@@ -1,488 +1,35 @@
 from __future__ import annotations
 
-from surveycore.tencent.provider.answering_builders import (
-    _build_qq_score_like_action as _build_qq_score_like_action,
-    _build_qq_matrix_action as _build_qq_matrix_action,
-)
+from typing import Any, Optional
 
-import random
-from typing import Any, List, Optional, Sequence, cast
-
-from software.core.text_constants import DEFAULT_FILL_TEXT
-from software.core.ai.runtime import (
-    AIRuntimeError,
-    agenerate_ai_answer,
-    build_pending_ai_option_fill_answer,
-    build_pending_ai_text_answer,
-)
-from surveycore.core.persona.context import apply_persona_boost
-from surveycore.core.questions.consistency import (
-    apply_single_like_consistency,
-    get_multiple_rule_constraint,
-)
-from surveycore.core.questions.distribution import resolve_distribution_probabilities
-from software.core.questions.text_values import (
-    resolve_option_fill_text_from_config,
-    resolve_text_values_from_config,
-)
-from surveycore.core.questions.strict_ratio import (
-    enforce_reference_rank_order,
-    is_strict_ratio_question,
-    stochastic_round,
-    weighted_sample_without_replacement,
-)
 from surveycore.core.questions.tendency import get_tendency_index
-from surveycore.core.questions.utils import normalize_droplist_probs, weighted_index
-from software.core.task import ExecutionState
+from surveycore.core.questions.utils import weighted_index
 from surveycore.providers.answering import AnswerAction
-from surveycore.providers.answering.option_fill import default_missing_option_fill
-from surveycore.providers.answering.selection import (
-    apply_multiple_constraints,
-    normalize_selected_indices,
-)
 from surveycore.providers.contracts import SurveyQuestionMeta
+from surveycore.tencent.provider.answering_builders import (
+    _build_qq_matrix_action as _build_qq_matrix_action,
+    _build_qq_score_like_action as _build_qq_score_like_action,
+)
 
+from software.core.ai.runtime import agenerate_ai_answer
+from software.core.questions.text_values import resolve_option_fill_text_from_config
+from software.core.task import ExecutionState
+from software.providers.answering_builders import (
+    build_multiple_action,
+    build_single_like_action,
+    build_text_action,
+)
 
-async def _build_qq_single_action(
-    driver: Any | None,
-    question: SurveyQuestionMeta,
-    config_index: int,
-    ctx: ExecutionState,
-    *,
-    psycho_plan: Optional[Any] = None,
-    thread_name: str = "",
-    allow_ai_placeholder: bool = False,
-) -> Optional[AnswerAction]:
-    config = ctx.config
-    current = int(question.num or 0)
-    question_id = str(question.provider_question_id or "")
-    option_texts = list(question.option_texts or [])
-    raw_option_count = len(option_texts) or int(question.options or 0)
-    if raw_option_count <= 0:
-        return None
-    option_count = max(1, raw_option_count)
-    probabilities = (
-        config.single_prob[config_index] if config_index < len(config.single_prob) else -1
-    )
-    probabilities = normalize_droplist_probs(probabilities, option_count)
-    strict_ratio = is_strict_ratio_question(ctx, current)
-    dimension = config.question_dimension_map.get(current)
-    has_reliability_dimension = isinstance(dimension, str) and bool(str(dimension).strip())
-    if not strict_ratio:
-        probabilities = apply_persona_boost(option_texts, probabilities)
-    if not has_reliability_dimension:
-        probabilities = apply_single_like_consistency(probabilities, current)
-    if strict_ratio or has_reliability_dimension:
-        strict_reference = list(probabilities)
-        probabilities = resolve_distribution_probabilities(
-            probabilities,
-            option_count,
-            ctx,
-            current,
-            psycho_plan=psycho_plan,
-        )
-        probabilities = enforce_reference_rank_order(probabilities, strict_reference)
-    selected_index = (
-        get_tendency_index(
-            option_count,
-            probabilities,
-            dimension=dimension,
-            psycho_plan=psycho_plan,
-            question_index=current,
-        )
-        if has_reliability_dimension
-        else weighted_index(probabilities)
-    )
-    selected_text = option_texts[selected_index] if selected_index < len(option_texts) else ""
-    fill_entries = (
-        config.single_option_fill_texts[config_index]
-        if config_index < len(config.single_option_fill_texts)
-        else None
-    )
-    fill_value = await resolve_option_fill_text_from_config(
-        fill_entries,
-        selected_index,
-        driver=driver,
-        question_title=str(question.title or ""),
-        question_number=current,
-        option_text=selected_text,
-        ctx=ctx,
-        thread_name=thread_name,
-        allow_ai_placeholder=allow_ai_placeholder,
-        ai_placeholder_text=build_pending_ai_option_fill_answer(current, selected_index),
-    )
-    fill_value = default_missing_option_fill(question, selected_index, fill_value)
-    selected_texts = [
-        f"{selected_text} / {fill_value}"
-        if selected_text and fill_value
-        else (fill_value or selected_text)
-    ]
-    return AnswerAction(
-        question_num=current,
-        question_id=question_id,
-        kind="choice",
-        input_type="radio",
-        selected_indices=(selected_index,),
-        option_fill_texts=((selected_index, fill_value),) if fill_value else (),
-        selected_texts=tuple(selected_texts),
-        record_type="single",
-        pending_distribution_choices=((selected_index, option_count, None),)
-        if strict_ratio or has_reliability_dimension
-        else (),
-    )
-
-
-async def _build_qq_text_action(
-    question: SurveyQuestionMeta,
-    config_index: int,
-    ctx: ExecutionState,
-    *,
-    thread_name: str = "",
-    allow_ai_placeholder: bool = False,
-) -> Optional[AnswerAction]:
-    config = ctx.config
-    current = int(question.num or 0)
-    blank_count = max(1, int(getattr(question, "text_inputs", 1) or 1))
-    text_values: list[Any]
-    text_entry_types = list(getattr(ctx.config, "text_entry_types", []) or [])
-    multi_text_blank_modes = list(getattr(ctx.config, "multi_text_blank_modes", []) or [])
-    multi_text_blank_ranges = list(getattr(ctx.config, "multi_text_blank_int_ranges", []) or [])
-    text_values = resolve_text_values_from_config(
-        config.texts[config_index] if config_index < len(config.texts) else [DEFAULT_FILL_TEXT],
-        config.texts_prob[config_index] if config_index < len(config.texts_prob) else [1.0],
-        blank_count=blank_count,
-        entry_type=str(
-            text_entry_types[config_index] if config_index < len(text_entry_types) else "text"
-        ),
-        blank_modes=multi_text_blank_modes[config_index]
-        if config_index < len(multi_text_blank_modes)
-        else [],
-        blank_int_ranges=multi_text_blank_ranges[config_index]
-        if config_index < len(multi_text_blank_ranges)
-        else [],
-    )
-    ai_enabled = (
-        bool(config.text_ai_flags[config_index])
-        if config_index < len(config.text_ai_flags)
-        else False
-    )
-    if ai_enabled:
-        cached_answers = ctx.get_ai_prefill_answer(thread_name, current)
-        if cached_answers:
-            text_values = [str(item or "").strip() or DEFAULT_FILL_TEXT for item in cached_answers]
-        elif allow_ai_placeholder:
-            text_values = [
-                build_pending_ai_text_answer(current, blank_index)
-                for blank_index in range(blank_count)
-            ]
-        else:
-            question_type = "multi_fill_blank" if blank_count > 1 else "fill_blank"
-            try:
-                generated = await agenerate_ai_answer(
-                    str(question.title or ""),
-                    question_type=question_type,
-                    blank_count=blank_count,
-                    description=str(question.description or ""),
-                    question_number=current,
-                    ctx=ctx,
-                )
-            except AIRuntimeError as exc:
-                raise AIRuntimeError(f"腾讯问卷第{current}题 AI 生成失败：{exc}") from exc
-            text_values = (
-                [str(item or "").strip() or DEFAULT_FILL_TEXT for item in list(generated or [])]
-                if isinstance(generated, list)
-                else [str(generated or "").strip() or DEFAULT_FILL_TEXT]
-            )
-    if len(text_values) < blank_count:
-        text_values.extend(
-            [text_values[-1] if text_values else DEFAULT_FILL_TEXT]
-            * (blank_count - len(text_values))
-        )
-    return AnswerAction(
-        question_num=current,
-        question_id=str(question.provider_question_id or ""),
-        kind="text",
-        text_values=cast(
-            Any,
-            tuple(
-                item if not isinstance(item, str) else str(item or "").strip() or DEFAULT_FILL_TEXT
-                for item in text_values[:blank_count]
-            ),
-        ),
-        record_type="text",
-    )
-
-
-async def _build_qq_dropdown_action(
-    driver: Any | None,
-    question: SurveyQuestionMeta,
-    config_index: int,
-    ctx: ExecutionState,
-    *,
-    psycho_plan: Optional[Any],
-    thread_name: str = "",
-    allow_ai_placeholder: bool = False,
-) -> Optional[AnswerAction]:
-    config = ctx.config
-    current = int(question.num or 0)
-    question_id = str(question.provider_question_id or "")
-    option_texts = list(question.option_texts or [])
-    raw_option_count = len(option_texts) or int(question.options or 0)
-    if raw_option_count <= 0:
-        return None
-    option_count = max(1, raw_option_count)
-    probabilities = (
-        config.droplist_prob[config_index] if config_index < len(config.droplist_prob) else -1
-    )
-    probabilities = normalize_droplist_probs(probabilities, option_count)
-    strict_ratio = is_strict_ratio_question(ctx, current)
-    dimension = config.question_dimension_map.get(current)
-    has_reliability_dimension = isinstance(dimension, str) and bool(str(dimension).strip())
-    if not strict_ratio:
-        probabilities = apply_persona_boost(option_texts, probabilities)
-    if strict_ratio or has_reliability_dimension:
-        strict_reference = list(probabilities)
-        probabilities = resolve_distribution_probabilities(
-            probabilities,
-            option_count,
-            ctx,
-            current,
-            psycho_plan=psycho_plan,
-        )
-        if strict_ratio:
-            probabilities = enforce_reference_rank_order(probabilities, strict_reference)
-    selected_index = (
-        get_tendency_index(
-            option_count,
-            probabilities,
-            dimension=dimension,
-            psycho_plan=psycho_plan,
-            question_index=current,
-        )
-        if has_reliability_dimension
-        else weighted_index(probabilities)
-    )
-    selected_text = option_texts[selected_index] if selected_index < len(option_texts) else ""
-    fill_entries = (
-        config.droplist_option_fill_texts[config_index]
-        if config_index < len(config.droplist_option_fill_texts)
-        else None
-    )
-    fill_value = await resolve_option_fill_text_from_config(
-        fill_entries,
-        selected_index,
-        driver=driver,
-        question_title=str(question.title or ""),
-        question_number=current,
-        option_text=selected_text,
-        ctx=ctx,
-        thread_name=thread_name,
-        allow_ai_placeholder=allow_ai_placeholder,
-        ai_placeholder_text=build_pending_ai_option_fill_answer(current, selected_index),
-    )
-    fill_value = default_missing_option_fill(question, selected_index, fill_value)
-    selected_texts = [
-        f"{selected_text} / {fill_value}"
-        if selected_text and fill_value
-        else (fill_value or selected_text)
-    ]
-    return AnswerAction(
-        question_num=current,
-        question_id=question_id,
-        kind="select",
-        selected_indices=(selected_index,),
-        option_fill_texts=((selected_index, fill_value),) if fill_value else (),
-        selected_texts=tuple(selected_texts),
-        record_type="dropdown",
-        pending_distribution_choices=((selected_index, option_count, None),)
-        if strict_ratio or has_reliability_dimension
-        else (),
-    )
-
-
-async def _build_qq_multiple_action(
-    driver: Any | None,
-    question: SurveyQuestionMeta,
-    config_index: int,
-    ctx: ExecutionState,
-    *,
-    thread_name: str = "",
-    allow_ai_placeholder: bool = False,
-) -> Optional[AnswerAction]:
-    config = ctx.config
-    current = int(question.num or 0)
-    option_texts = list(question.option_texts or [])
-    raw_option_count = len(option_texts) or int(question.options or 0)
-    if raw_option_count <= 0:
-        return None
-    option_count = max(1, raw_option_count)
-    min_required = int(question.multi_min_limit or 1)
-    max_allowed = int(question.multi_max_limit or option_count or 1)
-    min_required = max(1, min(min_required, option_count))
-    max_allowed = max(1, min(max_allowed, option_count))
-    if min_required > max_allowed:
-        min_required = max_allowed
-
-    must_select_indices, must_not_select_indices, _ = get_multiple_rule_constraint(
-        current, option_count
-    )
-    required_indices = normalize_selected_indices(sorted(must_select_indices or []), option_count)
-    blocked_indices = normalize_selected_indices(
-        sorted(must_not_select_indices or []), option_count
-    )
-
-    async def _finalize(selected_indices: Sequence[int]) -> Optional[AnswerAction]:
-        selected = normalize_selected_indices(selected_indices, option_count)
-        if not selected:
-            return None
-        fill_entries = (
-            config.multiple_option_fill_texts[config_index]
-            if config_index < len(config.multiple_option_fill_texts)
-            else None
-        )
-        fill_texts: list[tuple[int, str]] = []
-        selected_texts: list[str] = []
-        for option_idx in selected:
-            selected_text = option_texts[option_idx] if option_idx < len(option_texts) else ""
-            fill_value = await resolve_option_fill_text_from_config(
-                fill_entries,
-                option_idx,
-                driver=driver,
-                question_title=str(question.title or ""),
-                question_number=current,
-                option_text=selected_text,
-                ctx=ctx,
-                thread_name=thread_name,
-                allow_ai_placeholder=allow_ai_placeholder,
-                ai_placeholder_text=build_pending_ai_option_fill_answer(current, option_idx),
-            )
-            fill_value = default_missing_option_fill(question, option_idx, fill_value)
-            if fill_value:
-                fill_texts.append((option_idx, fill_value))
-                selected_text = f"{selected_text} / {fill_value}" if selected_text else fill_value
-            selected_texts.append(selected_text)
-        return AnswerAction(
-            question_num=current,
-            question_id=str(question.provider_question_id or ""),
-            kind="choice",
-            input_type="checkbox",
-            selected_indices=tuple(selected),
-            option_fill_texts=tuple(fill_texts),
-            selected_texts=tuple(selected_texts),
-            record_type="multiple",
-        )
-
-    selection_probabilities = (
-        config.multiple_prob[config_index]
-        if config_index < len(config.multiple_prob)
-        else [50.0] * option_count
-    )
-    if selection_probabilities == -1 or (
-        isinstance(selection_probabilities, list)
-        and len(selection_probabilities) == 1
-        and selection_probabilities[0] == -1
-    ):
-        available_pool = [
-            idx
-            for idx in range(option_count)
-            if idx not in blocked_indices and idx not in required_indices
-        ]
-        min_total = max(min_required, len(required_indices))
-        max_total = min(max_allowed, len(required_indices) + len(available_pool))
-        if min_total > max_total:
-            min_total = max_total
-        extra_min = max(0, min_total - len(required_indices))
-        extra_max = max(0, max_total - len(required_indices))
-        extra_count = random.randint(extra_min, extra_max) if extra_max >= extra_min else 0
-        sampled = random.sample(available_pool, extra_count) if extra_count > 0 else []
-        selected = apply_multiple_constraints(
-            list(required_indices) + sampled,
-            option_count,
-            min_required,
-            max_allowed,
-            required_indices,
-            blocked_indices,
-            available_pool,
-        )
-        return await _finalize(selected)
-
-    sanitized_probabilities: List[float] = []
-    for raw_prob in selection_probabilities:
-        try:
-            prob_value = float(raw_prob)
-        except Exception:
-            prob_value = 0.0
-        sanitized_probabilities.append(max(0.0, min(100.0, prob_value)))
-    if len(sanitized_probabilities) < option_count:
-        sanitized_probabilities.extend([0.0] * (option_count - len(sanitized_probabilities)))
-    elif len(sanitized_probabilities) > option_count:
-        sanitized_probabilities = sanitized_probabilities[:option_count]
-
-    strict_ratio = is_strict_ratio_question(ctx, current)
-    if not strict_ratio:
-        boosted = apply_persona_boost(option_texts, sanitized_probabilities)
-        sanitized_probabilities = [min(100.0, prob) for prob in boosted]
-    for idx in blocked_indices:
-        sanitized_probabilities[idx] = 0.0
-    for idx in required_indices:
-        sanitized_probabilities[idx] = 0.0
-
-    if strict_ratio:
-        positive_optional = [
-            idx
-            for idx, prob in enumerate(sanitized_probabilities)
-            if prob > 0 and idx not in blocked_indices and idx not in required_indices
-        ]
-        required_selected = normalize_selected_indices(required_indices, option_count)
-        if len(required_selected) > max_allowed:
-            required_selected = required_selected[:max_allowed]
-        min_total = max(min_required, len(required_selected))
-        max_total = min(max_allowed, len(required_selected) + len(positive_optional))
-        if min_total > max_total:
-            min_total = max_total
-        expected_optional = sum(sanitized_probabilities[idx] for idx in positive_optional) / 100.0
-        total_target = len(required_selected) + stochastic_round(expected_optional)
-        total_target = max(min_total, min(max_total, total_target))
-        optional_target = max(0, total_target - len(required_selected))
-        sampled_optional = weighted_sample_without_replacement(
-            positive_optional,
-            [sanitized_probabilities[idx] for idx in positive_optional],
-            optional_target,
-        )
-        return await _finalize(required_selected + sampled_optional)
-
-    positive_indices = [idx for idx, prob in enumerate(sanitized_probabilities) if prob > 0]
-    if not positive_indices and not required_indices:
-        return None
-    selection_mask: List[int] = []
-    attempts = 0
-    max_attempts = 32
-    if positive_indices:
-        while sum(selection_mask) == 0 and attempts < max_attempts:
-            selection_mask = [
-                1 if random.random() < (prob / 100.0) else 0 for prob in sanitized_probabilities
-            ]
-            attempts += 1
-        if sum(selection_mask) == 0:
-            selection_mask = [0] * option_count
-            selection_mask[random.choice(positive_indices)] = 1
-    selected = [
-        idx
-        for idx, selected_flag in enumerate(selection_mask)
-        if selected_flag == 1 and sanitized_probabilities[idx] > 0
-    ]
-    selected = apply_multiple_constraints(
-        selected,
-        option_count,
-        min_required,
-        max_allowed,
-        required_indices,
-        blocked_indices,
-        positive_indices,
-    )
-    if not selected and positive_indices:
-        selected = [random.choice(positive_indices)]
-    return await _finalize(selected)
+_REQUIRED_CONFIG_FIELDS = {
+    "single": ("single_prob", "single_option_fill_texts"),
+    "multiple": ("multiple_prob", "multiple_option_fill_texts"),
+    "dropdown": ("droplist_prob", "droplist_option_fill_texts"),
+    "text": ("texts", "texts_prob", "text_ai_flags"),
+    "multi_text": ("texts", "texts_prob", "text_ai_flags"),
+    "scale": ("scale_prob",),
+    "score": ("scale_prob",),
+    "matrix": ("matrix_prob",),
+}
 
 
 async def build_answer_action(
@@ -501,56 +48,58 @@ async def build_answer_action(
     if not config_entry:
         return None
     entry_type, config_index = config_entry
-    required_config_fields = {
-        "single": ("single_prob", "single_option_fill_texts"),
-        "multiple": ("multiple_prob", "multiple_option_fill_texts"),
-        "dropdown": ("droplist_prob", "droplist_option_fill_texts"),
-        "text": ("texts", "texts_prob", "text_ai_flags"),
-        "multi_text": ("texts", "texts_prob", "text_ai_flags"),
-        "scale": ("scale_prob",),
-        "score": ("scale_prob",),
-        "matrix": ("matrix_prob",),
-    }.get(entry_type)
-    if not required_config_fields or not all(
-        hasattr(ctx.config, field_name) for field_name in required_config_fields
-    ):
+    required = _REQUIRED_CONFIG_FIELDS.get(entry_type)
+    if not required or not all(hasattr(ctx.config, field) for field in required):
         return None
-    if entry_type == "single":
-        return await _build_qq_single_action(
+
+    option_texts = list(question.option_texts or [])
+    raw_option_count = len(option_texts) or int(question.options or 0)
+
+    if entry_type in {"single", "dropdown"}:
+        if raw_option_count <= 0:
+            return None
+        return await build_single_like_action(
             driver,
             question,
             config_index,
             ctx,
+            is_dropdown=entry_type == "dropdown",
+            option_texts=option_texts,
+            option_count=max(1, raw_option_count),
+            question_id=question_id,
             psycho_plan=psycho_plan,
             thread_name=thread_name,
             allow_ai_placeholder=allow_ai_placeholder,
+            weighted_index_fn=weighted_index,
+            tendency_index_fn=get_tendency_index,
+            resolve_fill_fn=resolve_option_fill_text_from_config,
         )
     if entry_type == "multiple":
-        return await _build_qq_multiple_action(
+        if raw_option_count <= 0:
+            return None
+        return await build_multiple_action(
             driver,
             question,
             config_index,
             ctx,
+            option_texts=option_texts,
+            option_count=max(1, raw_option_count),
+            question_id=question_id,
+            use_constraints_helper=True,
             thread_name=thread_name,
             allow_ai_placeholder=allow_ai_placeholder,
-        )
-    if entry_type == "dropdown":
-        return await _build_qq_dropdown_action(
-            driver,
-            question,
-            config_index,
-            ctx,
-            psycho_plan=psycho_plan,
-            thread_name=thread_name,
-            allow_ai_placeholder=allow_ai_placeholder,
+            resolve_fill_fn=resolve_option_fill_text_from_config,
         )
     if entry_type in {"text", "multi_text"}:
-        return await _build_qq_text_action(
+        return await build_text_action(
             question,
             config_index,
             ctx,
+            provider_label="腾讯问卷",
+            question_id=question_id,
             thread_name=thread_name,
             allow_ai_placeholder=allow_ai_placeholder,
+            ai_generate_fn=agenerate_ai_answer,
         )
     if entry_type in {"scale", "score"}:
         return await _build_qq_score_like_action(

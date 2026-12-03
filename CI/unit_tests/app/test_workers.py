@@ -1,6 +1,8 @@
 from __future__ import annotations
+
 import types
 from unittest.mock import patch
+
 from software.ui.workers.ai_test_worker import ai_test_result
 from software.ui.workers.update_worker import UpdateCheckWorker
 

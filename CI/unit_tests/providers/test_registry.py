@@ -3,7 +3,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from surveycore.providers.contracts import SurveyDefinition
+from surveycore.providers.errors import SubmissionVerificationRequiredError
+
 from software.core.task import ExecutionConfig, ExecutionState
+from software.network.session_policy import SubmitProxyUnavailableError
 from software.providers import registry
 from software.providers.adapter_base import CallableProviderAdapter, ProviderAdapterHooks
 from software.providers.common import (
@@ -16,9 +20,6 @@ from software.providers.contracts import (
     ProviderSubmissionRejectedError,
     ProviderSubmissionResult,
 )
-from surveycore.providers.contracts import SurveyDefinition
-from surveycore.providers.errors import SubmissionVerificationRequiredError
-from software.network.session_policy import SubmitProxyUnavailableError
 
 
 async def test_parse_survey_routes_detected_provider_directly() -> None:

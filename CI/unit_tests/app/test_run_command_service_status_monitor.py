@@ -4,8 +4,8 @@ import threading
 import time
 from typing import Any
 
-from software.core.task import ExecutionState
 from software.application.run_service import RunApplicationService
+from software.core.task import ExecutionState
 
 
 def test_status_snapshot_monitor_publishes_thread_progress_changes() -> None:

@@ -228,10 +228,3 @@ class WizardCardsHelperTests:
         assert stored["option_index"] == 1
         assert stored["select_options"] == ["A", "B"]
         assert [slider.value() for slider in stored["sliders"]] == [0, 4]
-
-
-def _async_result(value):
-    async def _runner(*_args, **_kwargs):
-        return value
-
-    return _runner

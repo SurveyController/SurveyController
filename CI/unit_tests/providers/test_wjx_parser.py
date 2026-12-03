@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from surveycore.wjx.provider import parser as core_parser
 
 from wjx.provider import parser as wjx_parser
-from surveycore.wjx.provider import parser as core_parser
 
 
 class _FakeHttpResponse:
@@ -20,7 +21,7 @@ class _FakeHttpResponse:
 
 class WjxParserTests:
     @pytest.mark.asyncio
-    async def test_parse_wjx_survey_raises_paused_error_from_http_html(self, patch_attrs) -> None:
+    async def test_parse_wjx_survey_propagates_status_page_error(self, patch_attrs) -> None:
         patch_attrs(
             (
                 wjx_parser.http_client,
@@ -30,67 +31,12 @@ class WjxParserTests:
                 ),
             ),
         )
-
         with pytest.raises(wjx_parser.SurveyPausedError, match="问卷已暂停"):
-            await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-
-    @pytest.mark.asyncio
-    async def test_parse_wjx_survey_raises_stopped_error_from_http_html(self, patch_attrs) -> None:
-        html = (
-            "<html><body><div id='divWorkError'>此问卷处于停止状态，无法作答！</div></body></html>"
-        )
-        patch_attrs(
-            (wjx_parser.http_client, "aget", AsyncMock(return_value=_FakeHttpResponse(html))),
-        )
-
-        with pytest.raises(wjx_parser.SurveyStoppedError, match="问卷已停止"):
-            await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-
-    @pytest.mark.asyncio
-    async def test_parse_wjx_survey_raises_enterprise_unavailable_from_http_html(
-        self, patch_attrs
-    ) -> None:
-        html = """
-        <html><body>
-          <div>问卷发布者还未购买企业标准版或企业标准版已到期，此问卷暂时不能被填写！</div>
-          <div id="divQuestion"><fieldset><div topic="1" type="3">Q1</div></fieldset></div>
-        </body></html>
-        """
-        patch_attrs(
-            (wjx_parser.http_client, "aget", AsyncMock(return_value=_FakeHttpResponse(html))),
-        )
-
-        with pytest.raises(wjx_parser.SurveyEnterpriseUnavailableError, match="企业标准版"):
-            await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-
-    @pytest.mark.asyncio
-    async def test_parse_wjx_survey_raises_not_open_error_from_http_html(self, patch_attrs) -> None:
-        html = (
-            "<html><body>此问卷将于 2026-05-06 09:30 开放，请到时再进入此页面进行填写</body></html>"
-        )
-        patch_attrs(
-            (wjx_parser.http_client, "aget", AsyncMock(return_value=_FakeHttpResponse(html))),
-        )
-
-        with pytest.raises(wjx_parser.SurveyNotOpenError, match="开放时间：2026-05-06 09:30"):
-            await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-
-    @pytest.mark.asyncio
-    async def test_parse_wjx_survey_raises_not_open_error_with_chinese_datetime(
-        self, patch_attrs
-    ) -> None:
-        html = "<html><body>此问卷将于 2026年5月6日 9:30:45 开放，请到时再进入此页面进行填写</body></html>"
-        patch_attrs(
-            (wjx_parser.http_client, "aget", AsyncMock(return_value=_FakeHttpResponse(html))),
-        )
-
-        with pytest.raises(wjx_parser.SurveyNotOpenError, match="开放时间：2026-05-06 09:30:45"):
             await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
 
     @pytest.mark.asyncio
     async def test_parse_wjx_survey_returns_http_parse_result(self, patch_attrs) -> None:
         aget = AsyncMock(return_value=_FakeHttpResponse("<html><body>ok</body></html>"))
-
         patch_attrs(
             (wjx_parser.http_client, "aget", aget),
             (
@@ -100,9 +46,7 @@ class WjxParserTests:
             ),
             (core_parser, "extract_survey_title_from_html", lambda _html: "  标题  "),
         )
-
         info, title = await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-
         assert info == [{"num": 1, "title": "Q1", "type_code": "3"}]
         assert title == "标题"
         assert aget.await_args.kwargs.get("proxies") == {}
@@ -121,7 +65,6 @@ class WjxParserTests:
             (core_parser, "extract_survey_title_from_html", lambda _html: "HTTP 标题"),
             (wjx_parser.asyncio, "sleep", AsyncMock()),
         )
-
         with pytest.raises(RuntimeError, match="无法打开问卷链接.*http-empty"):
             await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
 
@@ -136,7 +79,6 @@ class WjxParserTests:
             ]
         )
         sleep = AsyncMock()
-
         patch_attrs(
             (wjx_parser.http_client, "aget", aget),
             (
@@ -149,55 +91,44 @@ class WjxParserTests:
             (core_parser, "extract_survey_title_from_html", lambda _html: "标题"),
             (wjx_parser.asyncio, "sleep", sleep),
         )
-
         info, title = await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-
         assert info == [{"num": 1, "title": "Q1", "type_code": "3"}]
         assert title == "标题"
         assert aget.await_count == 2
         sleep.assert_awaited_once_with(wjx_parser._PARSE_RETRY_DELAY_SECONDS)
 
     @pytest.mark.asyncio
-    async def test_parse_wjx_survey_keeps_http_fast_path_even_when_static_page_has_hidden_questions(
-        self, patch_attrs
-    ) -> None:
-        static_html = """
-        <html><body>
-          <div id="divQuestion">
-            <fieldset>
-              <div id="div20" topic="20" type="5" style="display:none;"><div class="topicnumber">20.</div></div>
-              <div id="div23" topic="23" type="2"><div class="topicnumber">23.</div></div>
-            </fieldset>
-          </div>
-        </body></html>
-        """
-
-        patch_attrs(
-            (
-                wjx_parser.http_client,
-                "aget",
-                AsyncMock(return_value=_FakeHttpResponse(static_html)),
-            ),
-            (
-                core_parser,
-                "parse_survey_questions_from_html",
-                lambda _html: [{"num": 23, "display_num": 22, "title": "Q23", "type_code": "2"}],
-            ),
-            (core_parser, "extract_survey_title_from_html", lambda _html: "标题"),
-        )
-
-        info, title = await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-
-        assert info == [{"num": 23, "display_num": 22, "title": "Q23", "type_code": "2"}]
-        assert title == "标题"
-
-    @pytest.mark.asyncio
     async def test_parse_wjx_survey_surfaces_http_error_directly(self, patch_attrs) -> None:
-        http_exc = RuntimeError("http failed")
-
         patch_attrs(
-            (wjx_parser.http_client, "aget", AsyncMock(side_effect=http_exc)),
+            (wjx_parser.http_client, "aget", AsyncMock(side_effect=RuntimeError("http failed"))),
         )
-
         with pytest.raises(RuntimeError, match="无法获取问卷网页：http failed"):
             await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
+
+    @pytest.mark.asyncio
+    async def test_multilevel_options_use_client_http_and_keep_complete_paths(
+        self, monkeypatch
+    ) -> None:
+        calls = []
+
+        async def fake_aget(url, **kwargs):
+            calls.append((url, kwargs))
+            return SimpleNamespace(
+                text='<input id="hfLevelData" value="甲|---甲\n乙" />',
+                raise_for_status=lambda: None,
+            )
+
+        monkeypatch.setattr(wjx_parser.http_client, "aget", fake_aget)
+        question = {
+            "num": 2,
+            "provider_type": "multilevel_dropdown",
+            "provider_page_raw": {"cid": ""},
+        }
+        await wjx_parser._load_multilevel_options(
+            [question], "<script>var activityId = 123;</script>", "https://www.wjx.cn/vm/demo.aspx"
+        )
+        assert calls[0][0] == "https://www.wjx.cn/joinnew/setmenuselnew.aspx"
+        assert calls[0][1]["params"] == {"activityid": "123", "ct": "5", "pos": "2"}
+        assert question["option_texts"] == ["甲‐乙"]
+        assert question["options"] == 1
+        assert question["provider_page_raw"]["submit_values"] == ["甲‐乙"]

@@ -1,22 +1,9 @@
-from typing import TYPE_CHECKING, Any, Dict, List, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Tuple, cast
 
-from PySide6.QtCore import (
-    QByteArray,
-    QEasingCurve,
-    QPropertyAnimation,
-    Qt,
-    QTimer,
-)
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import (
-    BodyLabel,
-    CardWidget,
-    InfoBadge,
-    LineEdit,
-    PushButton,
-    SegmentedWidget,
-)
+from PySide6.QtWidgets import QVBoxLayout, QWidget
+from qfluentwidgets import BodyLabel, CardWidget, InfoBadge, LineEdit, PushButton, SegmentedWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -27,18 +14,12 @@ from .constants import ANSWER_WEIGHT_MAX, ANSWER_WEIGHT_MIN, MULTIPLE_OPTION_WEI
 from .fill_mode_selector import (
     FILL_MODE_AI,
     FILL_MODE_ID_CARD,
-    FILL_MODE_INTEGER,
     FILL_MODE_MOBILE,
     FILL_MODE_NAME,
-    FILL_MODE_NONE,
     FillModeSelector,
 )
-from .psycho_config import (
-    BIAS_PRESET_CHOICES,
-    build_bias_weights,
-    entry_supports_psycho_presets,
-)
-from .utils import _apply_label_color, _bind_slider_input
+from .psycho_config import entry_supports_psycho_presets
+from .utils import _apply_label_color
 from .wizard_sections_common import _TEXT_RANDOM_NONE
 
 
@@ -62,13 +43,47 @@ class WizardSectionsSliderMixin:
         def _resolve_option_fill_int_range(
             raw_value: Any,
         ) -> tuple[int | None, int | None]: ...
-        def _refresh_ratio_preview_label(
+        def _add_ratio_preview_label(
             self,
-            label: BodyLabel,
+            parent: QWidget,
+            target_layout: QVBoxLayout,
             sliders: List[NoWheelSlider],
             option_names: List[str],
             prefix: str,
+        ) -> BodyLabel: ...
+        @staticmethod
+        def _build_weight_slider_row(
+            parent: QWidget,
+            *,
+            header_widgets: List[Tuple[QWidget, int]],
+            slider_min: int,
+            slider_max: int,
+            slider_value: int,
+            show_percent: bool = False,
+        ) -> Tuple[QWidget, NoWheelSlider]: ...
+        @staticmethod
+        def _build_bias_preset_row(
+            parent: QWidget, target_layout: QVBoxLayout, current_bias: str
+        ) -> SegmentedWidget: ...
+        @staticmethod
+        def _wire_bias_preset_sliders(
+            seg: SegmentedWidget, sliders: List[NoWheelSlider]
         ) -> None: ...
+        @staticmethod
+        def _build_single_fill_list_editor(
+            parent: QWidget,
+            target_layout: QVBoxLayout,
+            *,
+            list_label: str,
+            initial_mode: str,
+            min_value: int | None,
+            max_value: int | None,
+            initial_texts: List[str],
+            placeholder_text: str,
+            symbolic_placeholders: Dict[str, str],
+            strip_default_text: str | None = None,
+            on_mode_changed: Any = None,
+        ) -> Tuple[FillModeSelector, PushButton, QWidget, LineEdit, List[LineEdit]]: ...
         def _build_media_text_widget(
             self,
             parent: QWidget,
@@ -94,23 +109,11 @@ class WizardSectionsSliderMixin:
             slider_min, slider_max = self._resolve_slider_bounds(idx, entry)
         options = max(1, int(entry.option_count or 1))
 
-        _preset_seg = None
+        preset_seg = None
         if entry_supports_psycho_presets(entry, option_texts):
-            preset_row = QHBoxLayout()
-            preset_row.setSpacing(8)
-            preset_label = BodyLabel("倾向预设：", card)
-            apply_font(preset_label, px=12)
-            _apply_label_color(preset_label, "#666666", "#bfbfbf")
-            preset_row.addWidget(preset_label)
-            _preset_seg = SegmentedWidget(card)
-            for value, text in BIAS_PRESET_CHOICES:
-                _preset_seg.addItem(routeKey=value, text=text)
             current_bias = getattr(entry, "psycho_bias", "custom") or "custom"
-            _preset_seg.setCurrentItem(current_bias)
-            preset_row.addWidget(_preset_seg)
-            preset_row.addStretch(1)
-            card_layout.addLayout(preset_row)
-            self.bias_preset_map[idx] = _preset_seg
+            preset_seg = self._build_bias_preset_row(card, card_layout, current_bias)
+            self.bias_preset_map[idx] = preset_seg
         if entry.question_type == "multiple":
             default_weight = 50
         elif entry.question_type == "slider":
@@ -119,54 +122,44 @@ class WizardSectionsSliderMixin:
             default_weight = 1
         raw_weights: Any = entry.custom_weights
         if not isinstance(raw_weights, (list, tuple)) or not raw_weights:
-            if isinstance(entry.probabilities, (list, tuple)):
-                raw_weights = entry.probabilities
-            else:
-                raw_weights = []
+            raw_weights = (
+                entry.probabilities if isinstance(entry.probabilities, (list, tuple)) else []
+            )
         weights = cast(List[float], list(raw_weights or []))
         if len(weights) < options:
             weights += [default_weight] * (options - len(weights))
 
         sliders: List[NoWheelSlider] = []
         is_multiple = entry.question_type == "multiple"
+        if entry.question_type == "slider":
+            range_min_v, range_max_v = slider_min, slider_max
+        elif is_multiple:
+            range_min_v, range_max_v = ANSWER_WEIGHT_MIN, MULTIPLE_OPTION_WEIGHT_MAX
+        else:
+            range_min_v, range_max_v = ANSWER_WEIGHT_MIN, ANSWER_WEIGHT_MAX
 
         jump_map: Dict[int, int] = {}
         info_entry = self._get_entry_info(idx)
         fillable_option_indices = self._normalize_fillable_option_indices(
             info_entry.get("fillable_options"), options
+        ) or self._normalize_fillable_option_indices(
+            getattr(entry, "fillable_option_indices", None), options
         )
-        if not fillable_option_indices:
-            fillable_option_indices = self._normalize_fillable_option_indices(
-                getattr(entry, "fillable_option_indices", None),
-                options,
-            )
         fillable_option_set = set(fillable_option_indices)
         saved_option_fill_texts = list(getattr(entry, "option_fill_texts", []) or [])
         option_fill_edits: Dict[int, List[LineEdit]] = {}
         option_fill_states: Dict[int, Dict[str, Any]] = {}
         for rule in info_entry.get("jump_rules") or []:
-            oi = rule.get("option_index")
-            jt = rule.get("jumpto")
+            oi, jt = rule.get("option_index"), rule.get("jumpto")
             if oi is not None and jt is not None:
                 jump_map[oi] = jt
 
+        has_jump = bool(info_entry.get("has_jump"))
         for opt_idx in range(options):
-            opt_widget = QWidget(card)
-            opt_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-            opt_layout = QVBoxLayout(opt_widget)
-            opt_layout.setContentsMargins(0, 0, 0, 2)
-            opt_layout.setSpacing(2)
-            opt_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
-
-            header_row = QHBoxLayout()
-            header_row.setContentsMargins(0, 0, 0, 0)
-            header_row.setSpacing(8)
-
             num_label = BodyLabel(f"{opt_idx + 1}.", card)
             num_label.setFixedWidth(24)
             apply_font(num_label, px=12)
             _apply_label_color(num_label, "#888888", "#a6a6a6")
-            header_row.addWidget(num_label)
 
             opt_text = option_texts[opt_idx] if opt_idx < len(option_texts) else "选项"
             option_widget = self._build_media_text_widget(
@@ -178,74 +171,36 @@ class WizardSectionsSliderMixin:
                 text_width=0,
                 font_style="font-size: 13px;",
             )
-            header_row.addWidget(option_widget)
-
+            header_widgets: List[Tuple[QWidget, int]] = [(num_label, 0), (option_widget, 0)]
             if opt_idx in fillable_option_set:
-                fill_badge = InfoBadge.custom(
-                    "附带填空",
-                    QColor("#038387"),
-                    QColor("#4fd1c5"),
-                    parent=card,
-                )
-                header_row.addWidget(fill_badge)
-
-            has_jump = bool(info_entry.get("has_jump"))
-            if has_jump and opt_idx in jump_map:
-                jumpto = jump_map[opt_idx]
-                total_questions = len(self.entries)
-                jump_text = "提前结束" if jumpto > total_questions else f"跳至第{jumpto}题"
-                jump_badge = InfoBadge.custom(
-                    jump_text,
-                    QColor("#d93025"),
-                    QColor("#ff6b6b"),
-                    parent=card,
-                )
-                header_row.addWidget(jump_badge)
-
-            slider = NoWheelSlider(Qt.Orientation.Horizontal, card)
-            if entry.question_type == "slider":
-                slider.setRange(slider_min, slider_max)
-            elif is_multiple:
-                slider.setRange(ANSWER_WEIGHT_MIN, MULTIPLE_OPTION_WEIGHT_MAX)
-            else:
-                slider.setRange(ANSWER_WEIGHT_MIN, ANSWER_WEIGHT_MAX)
-            slider.setValue(
-                int(
-                    min(
-                        slider.maximum(),
-                        max(slider.minimum(), int(weights[opt_idx])),
+                header_widgets.append(
+                    (
+                        InfoBadge.custom(
+                            "附带填空", QColor("#038387"), QColor("#4fd1c5"), parent=card
+                        ),
+                        0,
                     )
                 )
-            )
-            header_row.addStretch(1)
-
-            control_row = QHBoxLayout()
-            control_row.setContentsMargins(18, 0, 0, 0)
-            control_row.setSpacing(8)
-
-            value_input = LineEdit(card)
-            value_input.setFixedWidth(52)
-            value_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            value_input.setText(str(slider.value()))
-            _bind_slider_input(slider, value_input)
-            percent_label = None
-            if is_multiple:
-                percent_label = BodyLabel("%", card)
-                percent_label.setFixedWidth(12)
-                percent_label.setAlignment(
-                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            if has_jump and opt_idx in jump_map:
+                jumpto = jump_map[opt_idx]
+                jump_text = "提前结束" if jumpto > len(self.entries) else f"跳至第{jumpto}题"
+                header_widgets.append(
+                    (
+                        InfoBadge.custom(
+                            jump_text, QColor("#d93025"), QColor("#ff6b6b"), parent=card
+                        ),
+                        0,
+                    )
                 )
-                _apply_label_color(percent_label, "#666666", "#bfbfbf")
 
-            slider.setMinimumWidth(48)
-            slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            opt_layout.addLayout(header_row)
-            control_row.addWidget(slider, 1)
-            control_row.addWidget(value_input)
-            if percent_label is not None:
-                control_row.addWidget(percent_label)
-            opt_layout.addLayout(control_row)
-
+            opt_widget, slider = self._build_weight_slider_row(
+                card,
+                header_widgets=header_widgets,
+                slider_min=range_min_v,
+                slider_max=range_max_v,
+                slider_value=int(weights[opt_idx]),
+                show_percent=is_multiple,
+            )
             card_layout.addWidget(opt_widget)
             sliders.append(slider)
 
@@ -266,126 +221,31 @@ class WizardSectionsSliderMixin:
                 fill_layout.setContentsMargins(18, 2, 0, 6)
                 fill_layout.setSpacing(4)
 
-                selector = FillModeSelector(
-                    fill_container,
-                    list_label="指定文本",
-                    min_value=range_min,
-                    max_value=range_max,
-                )
-
-                add_btn = PushButton("+ 添加答案", selector)
-                add_btn.setFixedWidth(100)
-                selector.add_inline_widget(add_btn)
-
-                symbolic_edit = LineEdit(selector)
-                symbolic_edit.setEnabled(False)
-                selector.add_inline_widget(symbolic_edit, 1)
-                fill_layout.addWidget(selector)
-
-                rows_container = QWidget(fill_container)
-                rows_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-                rows_container.setAutoFillBackground(False)
-                rows_container.setSizePolicy(
-                    QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum
-                )
-                rows_layout = QVBoxLayout(rows_container)
-                rows_layout.setContentsMargins(0, 2, 0, 0)
-                rows_layout.setSpacing(4)
-                fill_layout.addWidget(rows_container)
-
-                fill_edits: List[LineEdit] = []
-
-                def _make_row_helpers(
-                    container_w: QWidget = rows_container,
-                    container_l: QVBoxLayout = rows_layout,
-                    edits_list: List[LineEdit] = fill_edits,
-                ):
-                    def renumber_rows() -> None:
-                        for r_idx in range(container_l.count()):
-                            r_item = container_l.itemAt(r_idx)
-                            r_widget = r_item.widget() if r_item is not None else None
-                            if r_widget is None:
-                                continue
-                            labels = r_widget.findChildren(BodyLabel)
-                            if labels:
-                                labels[0].setText(f"{r_idx + 1}.")
-
-                    def add_row(initial_text: str = "") -> None:
-                        row_widget = QWidget(container_w)
-                        row_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-                        row_widget.setAutoFillBackground(False)
-                        row_layout = QHBoxLayout(row_widget)
-                        row_layout.setContentsMargins(0, 2, 0, 2)
-                        row_layout.setSpacing(8)
-
-                        num_lbl = BodyLabel(f"{len(edits_list) + 1}.", row_widget)
-                        num_lbl.setFixedWidth(24)
-                        apply_font(num_lbl, px=12)
-                        _apply_label_color(num_lbl, "#888888", "#a6a6a6")
-                        row_layout.addWidget(num_lbl)
-
-                        edit = LineEdit(row_widget)
-                        edit.setText(str(initial_text or ""))
-                        edit.setPlaceholderText("请输入补充内容")
-                        row_layout.addWidget(edit, 1)
-
-                        del_btn = PushButton("×", row_widget)
-                        del_btn.setFixedWidth(32)
-                        row_layout.addWidget(del_btn)
-
-                        container_l.addWidget(row_widget)
-                        edits_list.append(edit)
-
-                        def remove_row() -> None:
-                            if len(edits_list) > 1:
-                                edits_list.remove(edit)
-                                row_widget.deleteLater()
-                                QTimer.singleShot(0, renumber_rows)
-
-                        del_btn.clicked.connect(remove_row)
-
-                    return add_row
-
-                add_fill_row = _make_row_helpers()
                 if isinstance(raw_fill_value, list) and raw_fill_value:
-                    for item_text in raw_fill_value:
-                        add_fill_row(str(item_text or ""))
+                    initial_fill_texts = [str(item_text or "") for item_text in raw_fill_value]
                 elif fill_mode == _TEXT_RANDOM_NONE and not fill_ai_enabled and scalar_fill:
-                    add_fill_row(scalar_fill)
+                    initial_fill_texts = [scalar_fill]
                 else:
-                    add_fill_row("")
+                    initial_fill_texts = [""]
 
-                add_btn.clicked.connect(lambda _checked=False, fn=add_fill_row: fn(""))
-
-                mode_placeholders = {
-                    FILL_MODE_AI: "AI 生成",
-                    FILL_MODE_NAME: "随机姓名",
-                    FILL_MODE_MOBILE: "随机手机号",
-                    FILL_MODE_ID_CARD: "随机身份证",
-                }
-                active_mode = FILL_MODE_AI if fill_ai_enabled else fill_mode
-                selector.set_mode(active_mode, emit=False)
-
-                def _sync_option_fill(
-                    mode: str,
-                    btn: PushButton = add_btn,
-                    sym_edit: LineEdit = symbolic_edit,
-                    rows_w: QWidget = rows_container,
-                    sel: FillModeSelector = selector,
-                    placeholders: Dict[str, str] = mode_placeholders,
-                ) -> None:
-                    is_text = mode == FILL_MODE_NONE
-                    is_integer = mode == FILL_MODE_INTEGER
-                    is_symbolic = not is_text and not is_integer
-                    btn.setVisible(is_text)
-                    rows_w.setVisible(is_text)
-                    sym_edit.setVisible(is_symbolic)
-                    if is_symbolic:
-                        sym_edit.setPlaceholderText(placeholders.get(mode, ""))
-                    sel.set_trailing_stretch(is_text or is_integer)
-
-                _sync_option_fill(active_mode)
-                selector.modeChanged.connect(_sync_option_fill)
+                selector, add_btn, rows_container, symbolic_edit, fill_edits = (
+                    self._build_single_fill_list_editor(
+                        fill_container,
+                        fill_layout,
+                        list_label="指定文本",
+                        initial_mode=FILL_MODE_AI if fill_ai_enabled else fill_mode,
+                        min_value=range_min,
+                        max_value=range_max,
+                        initial_texts=initial_fill_texts,
+                        placeholder_text="请输入补充内容",
+                        symbolic_placeholders={
+                            FILL_MODE_AI: "AI 生成",
+                            FILL_MODE_NAME: "随机姓名",
+                            FILL_MODE_MOBILE: "随机手机号",
+                            FILL_MODE_ID_CARD: "随机身份证",
+                        },
+                    )
+                )
 
                 card_layout.addWidget(fill_container)
                 option_fill_edits[opt_idx] = fill_edits
@@ -412,69 +272,8 @@ class WizardSectionsSliderMixin:
             self.option_fill_state_map[idx] = option_fill_states
 
         if entry.question_type in ("single", "dropdown", "scale", "score"):
-            ratio_preview_label = BodyLabel("", card)
-            ratio_preview_label.setWordWrap(True)
-            ratio_preview_label.setSizePolicy(
-                QSizePolicy.Policy.Expanding,
-                QSizePolicy.Policy.Maximum,
+            self._add_ratio_preview_label(
+                card, card_layout, sliders, option_texts, "预计占比（仅供参考）："
             )
-            apply_font(ratio_preview_label, px=12)
-            _apply_label_color(ratio_preview_label, "#666666", "#bfbfbf")
-            card_layout.addWidget(ratio_preview_label)
-
-            def _update_option_preview(_value: int = 0):
-                self._refresh_ratio_preview_label(
-                    ratio_preview_label,
-                    sliders,
-                    option_texts,
-                    "预计占比（仅供参考）：",
-                )
-
-            for slider in sliders:
-                slider.valueChanged.connect(_update_option_preview)
-            _update_option_preview()
-
-        if _preset_seg is not None:
-            _applying_preset = [False]
-
-            _slider_anims: Dict[object, QPropertyAnimation] = {}
-
-            def _on_preset_changed(
-                route_key: str,
-                _sliders=sliders,
-                _flag=_applying_preset,
-                _sa=_slider_anims,
-            ):
-                if route_key == "custom":
-                    return
-                _flag[0] = True
-                weights = build_bias_weights(len(_sliders), route_key)
-                for si, sl in enumerate(_sliders):
-                    old = _sa.get(sl)
-                    if old:
-                        old.stop()
-                    target = int(weights[si]) if si < len(weights) else 1
-                    anim = QPropertyAnimation(sl, QByteArray(b"value"), sl)
-                    anim.setDuration(300)
-                    anim.setStartValue(sl.value())
-                    anim.setEndValue(target)
-                    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-                    anim.start()
-                    _sa[sl] = anim
-                QTimer.singleShot(320, lambda: _flag.__setitem__(0, False))
-
-            _preset_seg.currentItemChanged.connect(_on_preset_changed)
-
-            def _make_slider_cb(_seg=_preset_seg, _flag=_applying_preset):
-                def _cb(value):
-                    _ = value
-                    if _flag[0]:
-                        return
-                    if _seg.currentRouteKey() != "custom":
-                        _seg.setCurrentItem("custom")
-
-                return _cb
-
-            _slider_cb = _make_slider_cb()
-            for sl in sliders:
-                sl.valueChanged.connect(_slider_cb)
+        if preset_seg is not None:
+            self._wire_bias_preset_sliders(preset_seg, sliders)

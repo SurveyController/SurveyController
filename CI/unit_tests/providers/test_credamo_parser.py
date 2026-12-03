@@ -1,8 +1,8 @@
 from __future__ import annotations
+
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 
 from credamo.provider import parser
 
@@ -48,9 +48,11 @@ class CredamoParserTests:
 
     @pytest.mark.asyncio
     async def test_parse_credamo_survey_rejects_empty_detail_questions(self) -> None:
-        with patch(
-            "credamo.provider.parser._fetch_detail",
-            new=AsyncMock(return_value={"surveyTitle": "空问卷", "questions": []}),
+        with (
+            patch(
+                "credamo.provider.parser._fetch_detail",
+                new=AsyncMock(return_value={"surveyTitle": "空问卷", "questions": []}),
+            ),
+            pytest.raises(parser.CredamoParseError, match="未返回可解析题目"),
         ):
-            with pytest.raises(parser.CredamoParseError, match="未返回可解析题目"):
-                await parser.parse_credamo_survey("https://www.credamo.com/answer.html#/s/demo_")
+            await parser.parse_credamo_survey("https://www.credamo.com/answer.html#/s/demo_")

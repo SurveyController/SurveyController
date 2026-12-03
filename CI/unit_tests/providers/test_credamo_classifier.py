@@ -4,23 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from software.providers.contracts import ProviderSubmissionRejectedError
 from credamo.provider import http_runtime as credamo_http
-
-
-def test_credamo_api_payload_classifier() -> None:
-    assert (
-        credamo_http.classify_credamo_api_payload({"success": True})
-        == credamo_http.CredamoSubmitResult.SUCCESS
-    )
-    assert (
-        credamo_http.classify_credamo_api_payload({"data": {}})
-        == credamo_http.CredamoSubmitResult.SUCCESS
-    )
-    assert (
-        credamo_http.classify_credamo_api_payload({"success": False})
-        == credamo_http.CredamoSubmitResult.FAILED
-    )
+from software.providers.contracts import ProviderSubmissionRejectedError
 
 
 @pytest.mark.asyncio

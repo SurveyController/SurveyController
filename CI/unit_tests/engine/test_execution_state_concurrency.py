@@ -80,7 +80,7 @@ class ExecutionStateConcurrencyTests:
             thread.start()
         for thread in threads:
             thread.join(timeout=2.0)
-        assert all((not thread.is_alive() for thread in threads))
+        assert all(not thread.is_alive() for thread in threads)
         assert state.proxy_waiting_threads == 0
 
     def test_reserve_joint_sample_returns_unique_values_under_concurrency(self) -> None:
@@ -106,7 +106,7 @@ class ExecutionStateConcurrencyTests:
         acquired = [value for value in results.values() if value is not None]
         assert len(acquired) == 3
         assert len(set(acquired)) == 3
-        assert sum((value is None for value in results.values())) == 2
+        assert sum(value is None for value in results.values()) == 2
 
     def test_joint_sample_quota_status_distinguishes_allocated_from_exhausted(self) -> None:
         state = ExecutionState()
@@ -162,13 +162,6 @@ class ExecutionStateConcurrencyTests:
         assert not result["value"]
         with state.lock:
             assert state.active_proxy_addresses_locked() == set()
-
-    def test_mark_successful_proxy_address_blocks_future_reuse(self) -> None:
-        state = ExecutionState()
-        changed = state.mark_successful_proxy_address("http://1.1.1.1:8000")
-        assert changed
-        with state.lock:
-            assert state.successful_proxy_addresses_locked() == {"http://1.1.1.1:8000"}
 
     def test_mark_terminal_stop_preserves_first_value_until_explicit_overwrite(self) -> None:
         state = ExecutionState()

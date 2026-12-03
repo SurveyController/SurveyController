@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
-from dataclasses import dataclass
-from typing import Any, Dict, Iterator, Literal, Optional, Union, cast, overload
+from collections.abc import Iterator
+from typing import Any, Literal, Optional, Union, cast, overload
 
 import httpx
 from packaging.version import InvalidVersion, Version
@@ -12,17 +11,13 @@ from packaging.version import InvalidVersion, Version
 from software.logging.log_utils import log_suppressed_exception
 from software.network.http.client_policy import (
     CLIENT_LIMITS as _CLIENT_LIMITS,
-)
-from software.network.http.client_policy import (
     CLIENT_TTL_SECONDS as _CLIENT_TTL,
-)
-from software.network.http.client_policy import (
     MAX_CLIENTS as _MAX_CLIENTS,
-)
-from software.network.http.client_policy import (
+    BaseClientPool,
+    BaseStreamResponse,
+    ClientEntry as _ClientEntry,
+    ClientKey as _ClientKey,
     normalize_timeout as _normalize_timeout,
-)
-from software.network.http.client_policy import (
     resolve_proxy as _resolve_proxy,
 )
 
@@ -60,55 +55,7 @@ RemoteProtocolError = httpx.RemoteProtocolError
 HTTPError = httpx.HTTPStatusError
 
 
-@dataclass(frozen=True)
-class _ClientKey:
-    proxy: Optional[str]
-    verify: Union[bool, str]
-    follow_redirects: bool
-    trust_env: bool
-
-
-@dataclass
-class _ClientEntry:
-    client: httpx.Client
-    last_used: float
-    active_requests: int = 0
-
-
-class _StreamResponse:
-    def __init__(
-        self,
-        response: httpx.Response,
-        stream_ctx: Any,
-        release: Any,
-    ):
-        self._response = response
-        self._stream_ctx = stream_ctx
-        self._release = release
-        self._closed = False
-
-    @property
-    def status_code(self) -> int:
-        return self._response.status_code
-
-    @property
-    def headers(self) -> httpx.Headers:
-        return self._response.headers
-
-    @property
-    def text(self) -> str:
-        return self._response.text
-
-    @property
-    def content(self) -> bytes:
-        return self._response.content
-
-    def json(self) -> Any:
-        return self._response.json()
-
-    def raise_for_status(self) -> None:
-        self._response.raise_for_status()
-
+class _StreamResponse(BaseStreamResponse):
     def iter_content(self, chunk_size: int = 8192) -> Iterator[bytes]:
         try:
             for chunk in self._response.iter_bytes(chunk_size=max(int(chunk_size), 1)):
@@ -139,11 +86,7 @@ class _StreamResponse:
         self.close()
 
 
-class _SyncClientManager:
-    def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self._clients: Dict[_ClientKey, _ClientEntry] = {}
-
+class _SyncClientManager(BaseClientPool[_ClientKey, httpx.Client]):
     def _create_client(
         self,
         *,
@@ -161,30 +104,6 @@ class _SyncClientManager:
             limits=_CLIENT_LIMITS,
         )
 
-    def _cleanup_stale_clients_locked(self) -> list[httpx.Client]:
-        now = time.time()
-        stale_keys = [
-            key
-            for key, entry in self._clients.items()
-            if entry.active_requests <= 0 and (now - entry.last_used) > _CLIENT_TTL
-        ]
-        closed: list[httpx.Client] = []
-        for key in stale_keys:
-            entry = self._clients.pop(key, None)
-            if entry is not None:
-                closed.append(entry.client)
-        return closed
-
-    def _evict_oldest_idle_client_locked(self) -> Optional[httpx.Client]:
-        idle_items = [
-            (key, entry) for key, entry in self._clients.items() if entry.active_requests <= 0
-        ]
-        if not idle_items:
-            return None
-        oldest_key, oldest_entry = min(idle_items, key=lambda item: item[1].last_used)
-        self._clients.pop(oldest_key, None)
-        return oldest_entry.client
-
     def _close_clients(self, clients: list[httpx.Client]) -> None:
         for client in clients:
             try:
@@ -201,49 +120,29 @@ class _SyncClientManager:
         verify: Union[bool, str],
         follow_redirects: bool,
         trust_env: bool,
-    ) -> tuple[_ClientKey, _ClientEntry]:
+    ) -> tuple[_ClientKey, _ClientEntry[httpx.Client]]:
         key = _ClientKey(
             proxy=proxy,
             verify=verify,
             follow_redirects=follow_redirects,
             trust_env=trust_env,
         )
-
-        clients_to_close: list[httpx.Client] = []
-        now = time.time()
-        with self._lock:
-            clients_to_close.extend(self._cleanup_stale_clients_locked())
-
-            entry = self._clients.get(key)
-            if entry is None:
-                if len(self._clients) >= _MAX_CLIENTS:
-                    evicted = self._evict_oldest_idle_client_locked()
-                    if evicted is not None:
-                        clients_to_close.append(evicted)
-                entry = _ClientEntry(
-                    client=self._create_client(
-                        proxy=proxy,
-                        verify=verify,
-                        follow_redirects=follow_redirects,
-                        trust_env=trust_env,
-                    ),
-                    last_used=now,
-                )
-                self._clients[key] = entry
-
-            entry.last_used = now
-            entry.active_requests += 1
-
+        entry, clients_to_close = self._acquire_entry(
+            key,
+            lambda: self._create_client(
+                proxy=proxy,
+                verify=verify,
+                follow_redirects=follow_redirects,
+                trust_env=trust_env,
+            ),
+            max_clients=_MAX_CLIENTS,
+            ttl_seconds=_CLIENT_TTL,
+        )
         self._close_clients(clients_to_close)
         return key, entry
 
     def release(self, key: _ClientKey) -> None:
-        with self._lock:
-            entry = self._clients.get(key)
-            if entry is None:
-                return
-            entry.active_requests = max(0, entry.active_requests - 1)
-            entry.last_used = time.time()
+        self._release_entry(key)
 
     def request(
         self,
@@ -271,39 +170,25 @@ class _SyncClientManager:
             follow_redirects=allow_redirects,
             trust_env=trust_env,
         )
-        normalized_timeout = _normalize_timeout(timeout)
-
+        req_kwargs: dict[str, Any] = {
+            "method": method,
+            "url": url,
+            "params": params,
+            "content": content,
+            "data": data,
+            "headers": headers,
+            "cookies": cookies,
+            "files": files,
+            "auth": auth,
+            "json": json,
+            "timeout": _normalize_timeout(timeout),
+        }
         try:
             if stream:
-                stream_ctx = entry.client.stream(
-                    method=method,
-                    url=url,
-                    params=params,
-                    content=content,
-                    data=data,
-                    headers=headers,
-                    cookies=cookies,
-                    files=files,
-                    auth=auth,
-                    json=json,
-                    timeout=normalized_timeout,
-                )
+                stream_ctx = entry.client.stream(**req_kwargs)
                 response = stream_ctx.__enter__()
                 return _StreamResponse(response, stream_ctx, lambda: self.release(key))
-
-            response = entry.client.request(
-                method=method,
-                url=url,
-                params=params,
-                content=content,
-                data=data,
-                headers=headers,
-                cookies=cookies,
-                files=files,
-                auth=auth,
-                json=json,
-                timeout=normalized_timeout,
-            )
+            response = entry.client.request(**req_kwargs)
             self.release(key)
             return response
         except Exception:
@@ -321,22 +206,16 @@ _client_manager = _SyncClientManager()
 
 
 def prewarm() -> None:
-
     global _PREWARMED
-
     if _PREWARMED:
         return
-
     with _PREWARM_LOCK:
         if _PREWARMED:
             return
         temp_client: httpx.Client | None = None
         try:
             temp_client = httpx.Client(
-                timeout=None,
-                limits=_CLIENT_LIMITS,
-                verify=False,
-                trust_env=False,
+                timeout=None, limits=_CLIENT_LIMITS, verify=False, trust_env=False
             )
             _PREWARMED = True
         except Exception as exc:
@@ -354,7 +233,6 @@ def prewarm() -> None:
 
 
 def close() -> None:
-
     try:
         _client_manager.close()
     except Exception as exc:

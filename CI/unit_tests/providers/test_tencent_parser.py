@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-
 from tencent.provider import parser as qq_parser
 
 

@@ -1,7 +1,11 @@
 from __future__ import annotations
+
 from collections import Counter
 
 import pytest
+from surveycore.core.questions.schema import QuestionEntry
+from surveycore.core.reverse_fill.schema import REVERSE_FILL_FORMAT_WJX_SEQUENCE
+from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.app.config import DEFAULT_USER_AGENT, USER_AGENT_PRESETS
 from software.core.config.codec import (
@@ -15,14 +19,11 @@ from software.core.config.codec import (
     serialize_runtime_config,
 )
 from software.core.config.schema import RuntimeConfig
-from surveycore.core.questions.schema import QuestionEntry
-from surveycore.core.reverse_fill.schema import REVERSE_FILL_FORMAT_WJX_SEQUENCE
-from surveycore.providers.contracts import SurveyQuestionMeta
 
 
 class ConfigCodecTests:
     def test_default_user_agent_is_pc_web(self) -> None:
-        assert DEFAULT_USER_AGENT == USER_AGENT_PRESETS["pc_web"]["ua"]
+        assert USER_AGENT_PRESETS["pc_web"]["ua"] == DEFAULT_USER_AGENT
         assert "Windows NT" in DEFAULT_USER_AGENT
 
     def test_runtime_config_roundtrip_keeps_reverse_fill_fields(self) -> None:

@@ -8,15 +8,15 @@ import pytest
 import software.core.engine.async_engine as async_engine
 from software.core.task import ExecutionConfig, ExecutionState
 
-from CI.unit_tests.engine.async_engine_fakes import build_engine
-
 
 class AsyncRuntimeEngineRunTests:
     @pytest.mark.asyncio
     async def test_run_starts_slots_and_closes_scheduler_when_runner_fails(
         self, monkeypatch
     ) -> None:
-        engine = build_engine()
+        engine = async_engine.AsyncRuntimeEngine(
+            status_bus=SimpleNamespace(emit=lambda _event: None)
+        )
         config = ExecutionConfig(num_threads=2, target_num=5, survey_provider="wjx")
         state = ExecutionState(config=config)
         bus_events: list[dict[str, object]] = []

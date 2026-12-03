@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from PySide6.QtCore import QObject, QMimeData, Signal
+from PySide6.QtCore import QMimeData, QObject, Signal
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import QApplication
 
@@ -54,12 +54,12 @@ def isolate_qsettings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     settings_file = tmp_path / "qsettings.ini"
     monkeypatch.setenv("SURVEYCONTROLLER_QSETTINGS_FILE", os.fspath(settings_file))
 
-    from software.integrations.ai import settings as ai_settings
     from software.app.settings_store import app_settings
     from software.app.user_paths import (
         get_default_runtime_config_path,
         get_legacy_runtime_config_path,
     )
+    from software.integrations.ai import settings as ai_settings
     from software.io.runtime_environment import configure_runtime_environment
 
     configure_runtime_environment(

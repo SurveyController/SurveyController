@@ -4,8 +4,8 @@ import asyncio
 import threading
 from types import SimpleNamespace
 
-import pytest
 import httpx
+import pytest
 from surveycore.core.engine.async_events import AsyncRunContext
 from surveycore.core.engine.async_scheduler import AsyncScheduler
 

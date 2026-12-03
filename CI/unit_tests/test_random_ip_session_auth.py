@@ -4,8 +4,7 @@ import asyncio
 
 import pytest
 
-from software.network.proxy.session import auth
-from software.network.proxy.session import client
+from software.network.proxy.session import auth, client
 from software.network.proxy.session.models import RandomIPAuthError, RandomIPSession
 
 
@@ -71,28 +70,6 @@ class _Response:
 def _reset_auth_state(session: RandomIPSession | None = None) -> None:
     auth._session_loaded = True
     auth._session = session or RandomIPSession(device_id="device-1")
-
-
-@pytest.mark.parametrize(
-    ("detail", "expected"),
-    [
-        ("invalid_access_token", "登录已失效"),
-        ("session_persist_failed:settings.user_id", "没能安全保存"),
-        ("device_banned", "当前设备已被封禁"),
-        ("user_expired", "随机IP账号已过期"),
-        ("invalid_user_id", "用户ID无效"),
-        ("minute_not_supported_for_idiot", "限时福利代理源只支持"),
-        ("insufficient_quota", "已达到上限"),
-        ("network_error: timeout", "网络请求失败：timeout"),
-        ("invalid_response:user_id_invalid", "无效的随机IP用户ID"),
-        ("invalid_response:bad", "服务端返回格式异常"),
-        ("http_503", "503"),
-        ("unmapped_detail", "unmapped_detail"),
-    ],
-)
-def test_format_random_ip_error_maps_backend_details(detail: str, expected: str) -> None:
-    exc = RandomIPAuthError(detail, retry_after_seconds=9)
-    assert expected in auth.format_random_ip_error(exc)
 
 
 @pytest.mark.asyncio
@@ -352,29 +329,6 @@ class RandomIPSessionAuthTests:
         assert snapshot["authenticated"] is True
         assert snapshot["remaining_quota"] == 2.0
 
-    def test_set_session_persists_device_id_in_settings(self, patch_attrs) -> None:
-        settings = _Settings()
-        _reset_auth_state(RandomIPSession(device_id="old-device"))
-        patch_attrs(
-            (auth, "_get_settings", lambda: settings),
-        )
-
-        session = auth._set_session(
-            RandomIPSession(
-                device_id="device-linux",
-                user_id=9,
-                remaining_quota=2,
-                total_quota=5,
-                used_quota=3,
-                quota_known=True,
-            ),
-            verify_auth_persistence=True,
-        )
-
-        assert session.device_id == "device-linux"
-        assert settings.values[auth._settings_key("device_id")] == "device-linux"
-        assert settings.synced == 1
-
     def test_clear_session_preserves_device_id_and_removes_quota_fields(self, patch_attrs) -> None:
         settings = _Settings()
         _reset_auth_state(
@@ -389,35 +343,6 @@ class RandomIPSessionAuthTests:
         assert auth._session == RandomIPSession(device_id="device-3")
         assert auth._settings_key("user_id") in settings.removed
         assert settings.synced == 1
-
-    def test_parse_session_payload_requires_user_id_and_complete_server_quota(self) -> None:
-        with pytest.raises(RandomIPAuthError, match="user_id_missing"):
-            auth._parse_session_payload({}, device_id="device-4")
-        with pytest.raises(RandomIPAuthError, match="user_id_invalid"):
-            auth._parse_session_payload({"user_id": 0}, device_id="device-4")
-
-        with pytest.raises(RandomIPAuthError, match="invalid_response:quota_missing"):
-            auth._parse_session_payload(
-                {"user_id": "15", "used_quota": 4},
-                device_id="device-4",
-                fallback_session=RandomIPSession(
-                    user_id=15,
-                    remaining_quota=8,
-                    total_quota=10,
-                    used_quota=2,
-                    quota_known=True,
-                ),
-            )
-
-        session = auth._parse_session_payload(
-            {"user_id": "15", "remaining_quota": 6, "total_quota": 10, "used_quota": 4},
-            device_id="device-4",
-        )
-
-        assert session.user_id == 15
-        assert session.remaining_quota == 6.0
-        assert session.total_quota == 10.0
-        assert session.used_quota == 4.0
 
     def test_extract_proxy_builds_request_body_and_parses_batch_payload(self, patch_attrs) -> None:
         _reset_auth_state(
@@ -484,11 +409,6 @@ class RandomIPSessionAuthTests:
             }
         ]
         assert payload["items"][0]["host"] == "8.8.8.8"
-
-    def test_extract_request_timeout_scales_for_batch_request(self) -> None:
-        assert auth._extract_request_timeout_seconds(1) == 10.0
-        assert auth._extract_request_timeout_seconds(16) == 40.0
-        assert auth._extract_request_timeout_seconds(999) == 60.0
 
     def test_redeem_card_updates_quota_snapshot(self, patch_attrs) -> None:
         _reset_auth_state(

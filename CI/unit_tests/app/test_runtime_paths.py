@@ -1,5 +1,7 @@
 from __future__ import annotations
+
 from unittest.mock import patch
+
 import software.app.runtime_paths as runtime_paths
 
 

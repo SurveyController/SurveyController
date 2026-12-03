@@ -4,15 +4,16 @@ from typing import Any, Dict, List
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, CardWidget, HorizontalSeparator, LineEdit
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout
+from qfluentwidgets import BodyLabel, CardWidget, HorizontalSeparator
 from surveycore.core.questions.config import QuestionEntry
 
 from software.ui.helpers.theme_style import apply_font
 from software.ui.widgets.no_wheel import NoWheelSlider
 
 from .constants import ANSWER_WEIGHT_MIN, MULTIPLE_OPTION_WEIGHT_MAX
-from .utils import _apply_label_color, _bind_slider_input, _shorten_text
+from .utils import _apply_label_color, _shorten_text
+from .wizard_sections_common import WizardSectionsCommonMixin
 
 
 def build_attached_select_section(
@@ -79,22 +80,10 @@ def build_attached_select_section(
 
         sliders: List[NoWheelSlider] = []
         for opt_idx, select_text in enumerate(select_options):
-            row_widget = QWidget(card)
-            row_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-            row_layout = QVBoxLayout(row_widget)
-            row_layout.setContentsMargins(0, 0, 0, 2)
-            row_layout.setSpacing(2)
-            row_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
-
-            header_row = QHBoxLayout()
-            header_row.setContentsMargins(0, 0, 0, 0)
-            header_row.setSpacing(8)
-
             num_label = BodyLabel(f"{opt_idx + 1}.", card)
             num_label.setFixedWidth(24)
             apply_font(num_label, px=12)
             _apply_label_color(num_label, "#888888", "#a6a6a6")
-            header_row.addWidget(num_label)
 
             text_label = BodyLabel(select_text, card)
             text_label.setWordWrap(True)
@@ -102,67 +91,20 @@ def build_attached_select_section(
             text_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             text_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             apply_font(text_label, px=13)
-            header_row.addWidget(text_label, 1)
 
-            slider = NoWheelSlider(Qt.Orientation.Horizontal, card)
-            slider.setRange(ANSWER_WEIGHT_MIN, MULTIPLE_OPTION_WEIGHT_MAX)
-            slider.setValue(
-                int(
-                    min(
-                        MULTIPLE_OPTION_WEIGHT_MAX,
-                        max(ANSWER_WEIGHT_MIN, round(weights[opt_idx])),
-                    )
-                )
+            row_widget, slider = WizardSectionsCommonMixin._build_weight_slider_row(
+                card,
+                header_widgets=[(num_label, 0), (text_label, 1)],
+                slider_min=ANSWER_WEIGHT_MIN,
+                slider_max=MULTIPLE_OPTION_WEIGHT_MAX,
+                slider_value=round(weights[opt_idx]),
             )
-            header_row.addStretch(1)
-
-            control_row = QHBoxLayout()
-            control_row.setContentsMargins(18, 0, 0, 0)
-            control_row.setSpacing(8)
-
-            value_input = LineEdit(card)
-            value_input.setFixedWidth(52)
-            value_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            value_input.setText(str(slider.value()))
-            _bind_slider_input(slider, value_input)
-
-            slider.setMinimumWidth(48)
-            slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            row_layout.addLayout(header_row)
-            control_row.addWidget(slider, 1)
-            control_row.addWidget(value_input)
-            row_layout.addLayout(control_row)
-
             card_layout.addWidget(row_widget)
             sliders.append(slider)
 
-        ratio_preview_label = BodyLabel("", card)
-        ratio_preview_label.setWordWrap(True)
-        ratio_preview_label.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Maximum,
+        WizardSectionsCommonMixin._add_ratio_preview_label(
+            wizard, card, card_layout, sliders, select_options, "下拉占比："
         )
-        apply_font(ratio_preview_label, px=12)
-        _apply_label_color(ratio_preview_label, "#666666", "#bfbfbf")
-        card_layout.addWidget(ratio_preview_label)
-
-        def _update_option_preview(
-            _value: int = 0,
-            _label=ratio_preview_label,
-            _sliders=sliders,
-            _options=select_options,
-        ):
-            wizard._refresh_ratio_preview_label(
-                _label,
-                _sliders,
-                _options,
-                "下拉占比：",
-            )
-
-        for slider in sliders:
-            slider.valueChanged.connect(_update_option_preview)
-        _update_option_preview()
-
         stored_configs.append(
             {
                 "option_index": option_index,

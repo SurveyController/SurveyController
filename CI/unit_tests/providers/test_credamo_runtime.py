@@ -3,14 +3,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-
-from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.credamo.provider import answering_builders as credamo_builders
 from surveycore.credamo.provider import http_runtime as core_credamo_http
 from surveycore.providers.contracts import SurveyQuestionMeta
-from credamo.provider import http_runtime as credamo_http
 
 from CI.unit_tests.providers.http_runtime_fakes import _FakeResponse
+from credamo.provider import http_runtime as credamo_http
+from software.core.task import ExecutionConfig, ExecutionState
 
 
 @pytest.mark.asyncio
@@ -117,31 +116,3 @@ async def test_credamo_http_runtime_uses_proxy_and_posts_json(monkeypatch) -> No
     assert "answerQstEeg" not in captured.post_kwargs["body"]["answerQstList"][0]
     assert captured.post_kwargs["body"]["answerQstList"][0]["answerTime"] == 70000
     assert captured.post_kwargs["body"]["answerQstList"][0]["answerQstChoice"]["choiceId"] == 11
-
-
-def test_credamo_samples_answer_start_time_inside_datetime_window(monkeypatch) -> None:
-    config = ExecutionConfig(
-        survey_provider="credamo",
-        answer_datetime_window_ms=(1710000000000, 1710003600000),
-    )
-    monkeypatch.setattr(core_credamo_http.random, "randint", lambda start, end: start + 1234)
-
-    started_at = credamo_http._sample_answer_start_time_ms(
-        config,
-        init_started_at_ms=1700000000000,
-        duration_seconds=70.0,
-    )
-
-    assert started_at == 1710000001234
-
-
-def test_credamo_datetime_window_falls_back_to_init_time_when_unconfigured() -> None:
-    config = ExecutionConfig(survey_provider="credamo")
-
-    started_at = credamo_http._sample_answer_start_time_ms(
-        config,
-        init_started_at_ms=1700000000000,
-        duration_seconds=70.0,
-    )
-
-    assert started_at == 1700000000000

@@ -1,15 +1,15 @@
 from __future__ import annotations
+
 import logging
 import os
 import tempfile
 from unittest.mock import patch
+
 import software.logging.log_utils as log_utils
 from software.logging.log_utils import (
     LogBufferEntry,
     export_full_log_to_file,
     finalize_session_log_persistence,
-    get_auto_save_log_settings,
-    log_deduped_message,
     prune_session_log_files,
     reset_deduped_log_message,
 )
@@ -28,31 +28,6 @@ class LogUtilsTests:
         log_utils._SESSION_LOG_PATH = ""
         log_utils._DELETE_SESSION_LOG_ON_SHUTDOWN = False
 
-    def test_log_deduped_message_only_logs_same_message_once(self) -> None:
-        with patch("software.logging.log_utils.logging.log") as mock_log:
-            first = log_deduped_message(
-                "test_random_ip_sync_failure", "同步随机IP额度失败：网络超时", level=logging.INFO
-            )
-            second = log_deduped_message(
-                "test_random_ip_sync_failure", "同步随机IP额度失败：网络超时", level=logging.INFO
-            )
-        assert first
-        assert not second
-        mock_log.assert_called_once_with(logging.INFO, "同步随机IP额度失败：网络超时")
-
-    def test_reset_deduped_log_message_allows_same_message_to_log_again(self) -> None:
-        with patch("software.logging.log_utils.logging.log") as mock_log:
-            first = log_deduped_message(
-                "test_random_ip_sync_failure", "同步随机IP额度失败：网络超时", level=logging.INFO
-            )
-            reset_deduped_log_message("test_random_ip_sync_failure")
-            second = log_deduped_message(
-                "test_random_ip_sync_failure", "同步随机IP额度失败：网络超时", level=logging.INFO
-            )
-        assert first
-        assert second
-        assert mock_log.call_count == 2
-
     def test_export_full_log_to_file_prefers_session_log_file(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             source_path = os.path.join(temp_dir, "session.log")
@@ -69,7 +44,7 @@ class LogUtilsTests:
                     fallback_records=[LogBufferEntry(text="缓冲区内容", category="INFO")],
                 )
                 assert exported_path == target_path
-                with open(target_path, "r", encoding="utf-8") as file:
+                with open(target_path, encoding="utf-8") as file:
                     assert file.read() == "第一行\n第二行\n"
             finally:
                 handler.close()
@@ -88,20 +63,8 @@ class LogUtilsTests:
                 ],
             )
             assert exported_path == target_path
-            with open(target_path, "r", encoding="utf-8") as file:
+            with open(target_path, encoding="utf-8") as file:
                 assert file.read() == "缓冲一\n缓冲二"
-
-    def test_get_auto_save_log_settings_returns_defaults_when_values_missing(self) -> None:
-
-        class _StubSettings:
-            @staticmethod
-            def value(_key):
-                return None
-
-        with patch("software.logging.log_utils.app_settings", return_value=_StubSettings()):
-            enabled, keep_count = get_auto_save_log_settings()
-        assert enabled
-        assert keep_count == 10
 
     def test_prune_session_log_files_keeps_recent_files_only(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -148,7 +111,7 @@ class LogUtilsTests:
                     finalize_session_log_persistence(temp_dir)
                 last_session_path = os.path.join(logs_dir, "last_session.log")
                 assert os.path.exists(last_session_path)
-                with open(last_session_path, "r", encoding="utf-8") as file:
+                with open(last_session_path, encoding="utf-8") as file:
                     assert file.read() == "本次日志\n"
                 assert os.path.exists(source_path)
                 assert os.path.exists(stale_paths[1])

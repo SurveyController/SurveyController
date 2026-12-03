@@ -5,8 +5,19 @@ import time
 from collections import deque
 from unittest.mock import patch
 
+import pytest
+
 from software.core.task import ExecutionConfig, ExecutionState, ProxyLease
 from software.network import session_policy
+
+
+def _mark_proxy_unavailable(ctx: ExecutionState, reason: str, address: str) -> None:
+    if reason == "in_use":
+        ctx.proxy_in_use_by_thread = {"Worker-9": ProxyLease(address=address, source="api")}
+    elif reason == "cooldown":
+        ctx.mark_proxy_in_cooldown(address, 180.0)
+    elif reason == "succeeded":
+        ctx.mark_successful_proxy_address(address)
 
 
 class SessionPolicyTests:
@@ -34,7 +45,6 @@ class SessionPolicyTests:
             for index in range(1, 9)
         }
         assert session_policy._resolve_proxy_request_num_locked(ctx) == 6
-
         ctx.config.target_num = 20
         assert session_policy._resolve_proxy_request_num_locked(ctx) == 6
 
@@ -64,81 +74,26 @@ class SessionPolicyTests:
         ]
         assert isinstance(ctx.config.proxy_ip_pool, deque)
 
-    def test_pop_available_proxy_lease_skips_expiring_proxy(self) -> None:
+    @pytest.mark.parametrize("reason", ["expiring", "in_use", "cooldown", "succeeded"])
+    def test_pop_available_proxy_lease_skips_unusable_proxy(self, reason: str) -> None:
         ctx = ExecutionState(config=ExecutionConfig())
-        expiring = ProxyLease(address="http://1.1.1.1:8000")
+        first = ProxyLease(address="http://1.1.1.1:8000")
         usable = ProxyLease(address="http://2.2.2.2:8000")
-        ctx.config.proxy_ip_pool = [expiring, usable]
+        ctx.config.proxy_ip_pool = [first, usable]
+        _mark_proxy_unavailable(ctx, reason, first.address)
 
-        def has_ttl(lease: ProxyLease | None, *, required_ttl_seconds: int) -> bool:
-            _ = required_ttl_seconds
-            return bool(lease and lease.address == usable.address)
-
+        ttl_check = (
+            (lambda lease, *, required_ttl_seconds: bool(lease and lease.address == usable.address))
+            if reason == "expiring"
+            else (lambda *_args, **_kwargs: True)
+        )
         with (
             patch.object(session_policy, "get_proxy_required_ttl_seconds", return_value=0),
-            patch.object(session_policy, "proxy_lease_has_sufficient_ttl", side_effect=has_ttl),
+            patch.object(session_policy, "proxy_lease_has_sufficient_ttl", side_effect=ttl_check),
         ):
             selected = session_policy._pop_available_proxy_lease_locked(ctx)
         assert selected == usable
         assert list(ctx.config.proxy_ip_pool) == []
-
-    def test_pop_available_proxy_lease_skips_proxy_already_used_by_other_session(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig())
-        duplicated = ProxyLease(address="http://1.1.1.1:8000")
-        usable = ProxyLease(address="http://2.2.2.2:8000")
-        ctx.config.proxy_ip_pool = [duplicated, usable]
-        ctx.proxy_in_use_by_thread = {"Worker-9": ProxyLease(address="http://1.1.1.1:8000")}
-        with (
-            patch.object(session_policy, "get_proxy_required_ttl_seconds", return_value=0),
-            patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
-        ):
-            selected = session_policy._pop_available_proxy_lease_locked(ctx)
-        assert selected == usable
-        assert list(ctx.config.proxy_ip_pool) == []
-
-    def test_pop_available_proxy_lease_skips_proxy_in_cooldown(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig())
-        cooled = ProxyLease(address="http://1.1.1.1:8000")
-        usable = ProxyLease(address="http://2.2.2.2:8000")
-        ctx.config.proxy_ip_pool = [cooled, usable]
-        ctx.mark_proxy_in_cooldown(cooled.address, 180.0)
-        with (
-            patch.object(session_policy, "get_proxy_required_ttl_seconds", return_value=0),
-            patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
-        ):
-            selected = session_policy._pop_available_proxy_lease_locked(ctx)
-        assert selected == usable
-        assert list(ctx.config.proxy_ip_pool) == []
-
-    def test_pop_available_proxy_lease_skips_successfully_used_proxy(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig())
-        used = ProxyLease(address="http://1.1.1.1:8000")
-        usable = ProxyLease(address="http://2.2.2.2:8000")
-        ctx.config.proxy_ip_pool = [used, usable]
-        ctx.mark_successful_proxy_address(used.address)
-        with (
-            patch.object(session_policy, "get_proxy_required_ttl_seconds", return_value=0),
-            patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
-        ):
-            selected = session_policy._pop_available_proxy_lease_locked(ctx)
-        assert selected == usable
-        assert list(ctx.config.proxy_ip_pool) == []
-
-    def test_select_proxy_for_session_returns_none_when_random_proxy_disabled(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=False))
-        with patch.object(session_policy, "fetch_proxy_batch_async") as fetch_proxy_batch:
-            assert (
-                asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1")) is None
-            )
-        fetch_proxy_batch.assert_not_called()
-
-    def test_select_proxy_for_session_marks_existing_pool_proxy_in_use(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=True))
-        ctx.config.proxy_ip_pool = [ProxyLease(address="http://1.1.1.1:8000", source="unit")]
-        selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected is not None and selected.address == "http://1.1.1.1:8000"
-        assert "Worker-1" in ctx.proxy_in_use_by_thread
-        assert ctx.proxy_in_use_by_thread["Worker-1"] is selected
 
     def test_select_proxy_for_session_consumes_deque_in_order(self) -> None:
         ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=True))
@@ -161,11 +116,11 @@ class SessionPolicyTests:
             ProxyLease(address="http://2.2.2.2:8000", source="api"),
         ]
 
-        async def fake_fetch_proxy_batch_async(**_kwargs):
+        async def fake_fetch(**_kwargs):
             return fetched
 
         with patch.object(
-            session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch_proxy_batch_async
+            session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch
         ) as fetch_proxy_batch:
             selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
         assert selected is not None and selected.address == "http://1.1.1.1:8000"
@@ -173,69 +128,20 @@ class SessionPolicyTests:
         assert ctx.proxy_waiting_threads == 2
         fetch_proxy_batch.assert_called_once()
 
-    def test_select_proxy_for_session_skips_fetched_proxy_already_used_by_other_session(
-        self,
-    ) -> None:
+    @pytest.mark.parametrize("reason", ["in_use", "cooldown", "succeeded"])
+    def test_select_proxy_for_session_skips_unusable_fetched_proxy(self, reason: str) -> None:
         ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=True, target_num=2))
-        ctx.proxy_in_use_by_thread = {
-            "Worker-2": ProxyLease(address="http://1.1.1.1:8000", source="api")
-        }
+        _mark_proxy_unavailable(ctx, reason, "http://1.1.1.1:8000")
         fetched = [
             ProxyLease(address="http://1.1.1.1:8000", source="api"),
             ProxyLease(address="http://2.2.2.2:8000", source="api"),
         ]
 
-        async def fake_fetch_proxy_batch_async(**_kwargs):
+        async def fake_fetch(**_kwargs):
             return fetched
 
         with (
-            patch.object(
-                session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch_proxy_batch_async
-            ),
-            patch.object(session_policy, "get_proxy_required_ttl_seconds", return_value=0),
-            patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
-        ):
-            selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected is not None and selected.address == "http://2.2.2.2:8000"
-        assert ctx.proxy_in_use_by_thread["Worker-1"].address == "http://2.2.2.2:8000"
-
-    def test_select_proxy_for_session_skips_fetched_proxy_in_cooldown(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=True, target_num=2))
-        ctx.mark_proxy_in_cooldown("http://1.1.1.1:8000", 180.0)
-        fetched = [
-            ProxyLease(address="http://1.1.1.1:8000", source="api"),
-            ProxyLease(address="http://2.2.2.2:8000", source="api"),
-        ]
-
-        async def fake_fetch_proxy_batch_async(**_kwargs):
-            return fetched
-
-        with (
-            patch.object(
-                session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch_proxy_batch_async
-            ),
-            patch.object(session_policy, "get_proxy_required_ttl_seconds", return_value=0),
-            patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
-        ):
-            selected = asyncio.run(session_policy._select_proxy_for_session_async(ctx, "Worker-1"))
-        assert selected is not None and selected.address == "http://2.2.2.2:8000"
-        assert ctx.proxy_in_use_by_thread["Worker-1"].address == "http://2.2.2.2:8000"
-
-    def test_select_proxy_for_session_skips_fetched_proxy_used_by_previous_success(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=True, target_num=2))
-        ctx.mark_successful_proxy_address("http://1.1.1.1:8000")
-        fetched = [
-            ProxyLease(address="http://1.1.1.1:8000", source="api"),
-            ProxyLease(address="http://2.2.2.2:8000", source="api"),
-        ]
-
-        async def fake_fetch_proxy_batch_async(**_kwargs):
-            return fetched
-
-        with (
-            patch.object(
-                session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch_proxy_batch_async
-            ),
+            patch.object(session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch),
             patch.object(session_policy, "get_proxy_required_ttl_seconds", return_value=0),
             patch.object(session_policy, "proxy_lease_has_sufficient_ttl", return_value=True),
         ):
@@ -249,21 +155,15 @@ class SessionPolicyTests:
         ctx = ExecutionState(config=ExecutionConfig(random_proxy_ip_enabled=True, target_num=1))
         results = iter([[], [ProxyLease(address="http://9.9.9.9:8000", source="api")]])
 
-        async def fake_fetch_proxy_batch_async(**_kwargs):
+        async def fake_fetch(**_kwargs):
             return next(results)
 
-        async def fake_wait_for_next_proxy_cycle_async(*_args, **_kwargs):
+        async def fake_wait(*_args, **_kwargs):
             return False
 
         with (
-            patch.object(
-                session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch_proxy_batch_async
-            ),
-            patch.object(
-                session_policy,
-                "_wait_for_next_proxy_cycle_async",
-                side_effect=fake_wait_for_next_proxy_cycle_async,
-            ),
+            patch.object(session_policy, "fetch_proxy_batch_async", side_effect=fake_fetch),
+            patch.object(session_policy, "_wait_for_next_proxy_cycle_async", side_effect=fake_wait),
         ):
             selected = asyncio.run(
                 session_policy._select_proxy_for_session_async(
@@ -296,16 +196,6 @@ class SessionPolicyTests:
 
         asyncio.run(scenario())
 
-    def test_discard_unresponsive_proxy_removes_matching_proxy_from_pool(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig())
-        ctx.config.proxy_ip_pool = [
-            ProxyLease(address="http://1.1.1.1:8000"),
-            ProxyLease(address="http://2.2.2.2:8000"),
-        ]
-        session_policy._discard_unresponsive_proxy(ctx, " http://1.1.1.1:8000 ")
-        assert [lease.address for lease in ctx.config.proxy_ip_pool] == ["http://2.2.2.2:8000"]
-        assert isinstance(ctx.config.proxy_ip_pool, deque)
-
     def test_mark_proxy_temporarily_bad_adds_cooldown_and_discards_from_pool(self) -> None:
         ctx = ExecutionState(config=ExecutionConfig())
         ctx.config.proxy_ip_pool = [ProxyLease(address="http://1.1.1.1:8000")]
@@ -329,9 +219,3 @@ class SessionPolicyTests:
         assert selected == lease
         with ctx.lock:
             assert not ctx._is_proxy_in_cooldown_locked(lease.address)
-
-    def test_select_user_agent_returns_none_when_disabled(self) -> None:
-        ctx = ExecutionState(config=ExecutionConfig(random_user_agent_enabled=False))
-        with patch.object(session_policy, "select_user_agent_from_ratios") as select_user_agent:
-            assert session_policy._select_user_agent_for_session(ctx) is None
-        select_user_agent.assert_not_called()

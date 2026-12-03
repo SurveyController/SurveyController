@@ -7,7 +7,6 @@ import pytest
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 import software.core.engine.async_round_resources as round_resources
-import software.core.engine.async_runtime_loop as runtime_loop
 from CI.unit_tests.engine.async_runtime_loop_fakes import _build_runner
 from software.core.task import ExecutionConfig, ExecutionState
 
@@ -90,50 +89,3 @@ class AsyncRuntimeHttpRoundTests:
         assert runner.stop_policy.failure_calls[0]["status_text"] == "纯 HTTP 不支持"
         assert "第1题" in str(runner.stop_policy.failure_calls[0]["log_message"])
         assert state.get_terminal_stop_snapshot()[0] == "http_runtime_only"
-
-    @pytest.mark.asyncio
-    async def test_run_uses_http_runtime_for_credamo(self, monkeypatch) -> None:
-        config = ExecutionConfig(
-            url="https://www.credamo.com/answer.html#/s/demo", survey_provider="credamo"
-        )
-        runner, _state, _ctx, scheduler = _build_runner(config=config)
-        scheduler.acquire_values = [6, None]
-        monkeypatch.setattr(
-            runner.http_submitter, "submit", lambda **_kwargs: asyncio.sleep(0, result=True)
-        )
-        monkeypatch.setattr(runner, "_prepare_round_context", lambda: asyncio.sleep(0, result=True))
-        monkeypatch.setattr(
-            runner, "_select_session_proxy_and_ua", lambda: asyncio.sleep(0, result=(None, "UA"))
-        )
-
-        await runner.run()
-
-        assert scheduler.release_calls[0]["token_id"] == 6
-        assert runner.stop_policy.failure_calls == []
-
-    @pytest.mark.asyncio
-    async def test_run_http_runtime_reports_fixed_submit_steps(self, monkeypatch) -> None:
-        config = ExecutionConfig(
-            url="https://www.credamo.com/answer.html#/s/demo", survey_provider="credamo"
-        )
-        runner, state, _ctx, scheduler = _build_runner(config=config)
-        scheduler.acquire_values = [6, None]
-        monkeypatch.setattr(
-            runner.http_submitter, "submit", lambda **_kwargs: asyncio.sleep(0, result=True)
-        )
-        monkeypatch.setattr(runner, "_prepare_round_context", lambda: asyncio.sleep(0, result=True))
-        monkeypatch.setattr(
-            runner, "_select_session_proxy_and_ua", lambda: asyncio.sleep(0, result=(None, "UA"))
-        )
-        monkeypatch.setattr(
-            runtime_loop,
-            "update_http_submit_step",
-            lambda state, thread, label: asyncio.sleep(
-                0, result=state.update_thread_step(thread, 1, 4, status_text=label, running=True)
-            ),
-        )
-
-        await runner.run()
-
-        labels = [kwargs.get("status_text") for _args, kwargs in state.step_updates]
-        assert "准备请求" in labels

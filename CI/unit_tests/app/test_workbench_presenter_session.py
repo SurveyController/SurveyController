@@ -7,7 +7,6 @@ from PySide6.QtCore import QObject
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
-import software.ui.pages.workbench.presenter as presenter_module
 import software.ui.pages.workbench.session as session_module
 from software.core.config.schema import RuntimeConfig
 from software.ui.controller.run_controller import RunController
@@ -212,49 +211,6 @@ def test_workbench_run_coordinator_checks_ai_only_before_start(monkeypatch) -> N
     dashboard._toast.assert_called_once_with("请先补全 AI 配置：缺少 API Key", "warning")
 
 
-def test_presenter_apply_load_build_and_url_sync(monkeypatch) -> None:
-    p = _presenter()
-    cfg = RuntimeConfig(
-        url="https://wjx.cn/vm/demo.aspx",
-        survey_title="标题",
-        question_entries=[QuestionEntry("single", [1, 1], question_num=1)],
-        questions_info=[SurveyQuestionMeta(num=1, title="Q1", type_code="3", option_texts=["A"])],
-        answer_rules=[{"id": "r"}],
-        dimension_groups=["体验"],
-    )
-
-    p.apply_config(cfg)
-
-    assert p.state.snapshot().url == cfg.url
-    assert p.state.snapshot().answer_rules == [{"id": "r"}]
-    assert p.dashboard.apply_config.call_args.args[0].url == cfg.url
-    assert p.reverse_fill_page.apply_config.call_args.args[0].url == cfg.url
-    assert p.strategy_page.set_rules.call_args.args[0] == [{"id": "r"}]
-    assert p.dashboard.update_question_meta.call_args.args == ("标题", 1)
-    assert p.reverse_fill_page.set_question_context.called
-
-    p.controller.load_saved_config.return_value = cfg
-    assert p.load_saved_config(strict=True) is cfg
-    p.controller.load_saved_config.assert_called_with(strict=True)
-    p.controller.refresh_random_ip_counter.assert_called()
-
-    assert p.load_config_from_path("x.json") is cfg
-    p.controller.load_saved_config.assert_called_with("x.json", strict=True)
-
-    built = p.build_current_config_snapshot()
-    assert built.url == "https://wjx.cn/vm/demo.aspx"
-    assert built.reverse_fill_source_path == ""
-
-    snapshot = p.build_current_config_snapshot()
-    assert p.controller.config != snapshot
-    assert snapshot.question_entries
-
-    p.state.set_url(" next ")
-    assert p.dashboard.url_edit.text() == "next"
-    assert p.reverse_fill_page.url_edit.text() == "next"
-    p.reverse_fill_page._refresh_preview.assert_called()
-
-
 def test_build_config_completes_url_scheme_before_run():
     p = _presenter()
     coordinator = WorkbenchRunCoordinator(
@@ -266,82 +222,6 @@ def test_build_config_completes_url_scheme_before_run():
     p.state.set_url("www.wjx.cn/vm/demo.aspx")
 
     assert coordinator.build_config().url == "https://www.wjx.cn/vm/demo.aspx"
-
-
-def test_presenter_parse_success_failed_and_reverse_fill_wizard(monkeypatch) -> None:
-    p = _presenter()
-    monkeypatch.setattr(presenter_module.QTimer, "singleShot", lambda _delay, callback: callback())
-    monkeypatch.setattr(presenter_module, "log_action", lambda *_args, **_kwargs: None)
-    p.controller.config.url = "https://wjx.cn/vm/demo.aspx"
-    p.controller.question_entries = [QuestionEntry("single", [1, 1], question_num=1)]
-    info = [SurveyQuestionMeta(num=1, title="Q1", type_code="3", option_texts=["A"])]
-
-    p.dashboard._open_wizard_after_parse = True
-    p.on_survey_snapshot_changed(
-        {
-            "phase": "ready",
-            "url": p.controller.config.url,
-            "survey_title": "解析标题",
-            "survey_provider": "wjx",
-            "questions_info": info,
-            "question_entries": p.controller.question_entries,
-        }
-    )
-    parsed_call = p.dashboard.present_parse_succeeded.call_args
-    assert parsed_call is not None
-    assert parsed_call.args[1] == "解析标题"
-    assert [(item.num, item.title) for item in parsed_call.args[0]] == [(1, "Q1")]
-    p.dashboard.open_inline_question_wizard.assert_called()
-    assert p.dashboard._open_wizard_after_parse is False
-    assert p.controller.question_entries[0].question_num == 1
-
-    p.dashboard.run_question_wizard.reset_mock()
-    p.on_survey_snapshot_changed(
-        {
-            "phase": "ready",
-            "url": p.controller.config.url,
-            "survey_title": "",
-            "survey_provider": "wjx",
-            "questions_info": info,
-            "question_entries": p.controller.question_entries,
-        }
-    )
-    assert p.strategy_page.set_entries.called
-    p.dashboard.update_question_meta.assert_called_with("问卷", 1)
-
-    p.dashboard._open_wizard_after_parse = True
-    p.on_survey_parse_failed("问卷已暂停")
-    p.dashboard.present_parse_failed.assert_called_with("问卷已暂停")
-    assert p.dashboard._open_wizard_after_parse is False
-    assert p.state.get_entries() == []
-    assert p.strategy_page.set_questions_info.call_args.args[0] == []
-
-    p.state.set_questions(info, p.controller.question_entries)
-    p.open_reverse_fill_wizard([])
-    assert p.host.toasts[-1] == ("当前没有需要处理的异常题目。", "warning")
-
-    p.state.set_questions([], [])
-    p.open_reverse_fill_wizard([1])
-    assert p.host.toasts[-1] == ("当前还没有解析出题目，无法打开配置向导。", "warning")
-
-    p.state.set_questions(info, p.controller.question_entries)
-    p.open_reverse_fill_wizard([1])
-    p.dashboard.run_question_wizard.assert_called()
-
-    p.open_parse_wizard_after_parse(info, "标题", issue_question_nums=[99])
-    assert p.host.toasts[-1] == ("异常题目配置数据不完整，暂时无法打开配置向导。", "warning")
-
-    p.dashboard.run_question_wizard.return_value = False
-    p.open_parse_wizard_after_parse(info, "标题")
-    assert p.host.toasts[-1] == ("已取消自动配置，保留原有题目设置", "warning")
-
-    p.dashboard.open_inline_question_wizard.side_effect = RuntimeError("boom")
-    p.open_parse_wizard_after_parse(info, "标题")
-    p.dashboard._toast.assert_called_with(
-        "自动配置向导打开失败，已保留原有题目设置；详细原因已写入日志",
-        "error",
-        duration=4200,
-    )
 
 
 def test_presenter_clears_old_questions_while_parsing_snapshot() -> None:

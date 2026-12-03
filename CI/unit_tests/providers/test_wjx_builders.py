@@ -1,16 +1,15 @@
 from __future__ import annotations
 
 import pytest
-
-from software.core.task import ExecutionConfig, ExecutionState
-from surveycore.providers.contracts import SurveyQuestionMeta
-from wjx.provider import answering_builders as wjx_builders
-from wjx.provider import http_runtime as wjx_http
 from surveycore.core.persona.context import get_answered, reset_context
 from surveycore.core.questions import consistency
-from software.core.ai import batch_runtime
+from surveycore.providers.contracts import SurveyQuestionMeta
 
 from CI.unit_tests.providers.http_runtime_fakes import _async_result
+from software.core.ai import batch_runtime
+from software.core.task import ExecutionConfig, ExecutionState
+from wjx.provider import answering_builders as wjx_builders
+from wjx.provider import http_runtime as wjx_http
 
 
 @pytest.mark.asyncio

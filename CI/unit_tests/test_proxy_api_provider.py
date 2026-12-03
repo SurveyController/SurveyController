@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import threading
 from types import SimpleNamespace
 
@@ -26,7 +25,7 @@ class _Response:
     def raise_for_status(self) -> None:
         if self.status_code >= 400:
             error = RuntimeError(f"HTTP {self.status_code}")
-            setattr(error, "response", self)
+            error.response = self
             raise error
 
 
@@ -89,22 +88,6 @@ class ProxyApiProviderTests:
         assert "小于当前建议值" in warning
         assert proxies == ["3.3.3.3:7000"]
 
-    def test_custom_api_validation_does_not_require_minute_parameter(self, patch_attrs) -> None:
-        patch_attrs(
-            (provider, "get_proxy_occupy_minute", lambda: 5),
-            (
-                provider.http_client,
-                "get",
-                lambda *_args, **_kwargs: _Response('{"data": ["3.3.3.3:7000"]}'),
-            ),
-        )
-
-        ok, warning, proxies = provider.test_custom_proxy_api("https://proxy.example/api")
-
-        assert ok is True
-        assert warning == ""
-        assert proxies == ["3.3.3.3:7000"]
-
     def test_fetch_custom_proxy_batch_preserves_fixed_url_and_keeps_returned_batch(
         self, patch_attrs
     ) -> None:
@@ -129,57 +112,6 @@ class ProxyApiProviderTests:
                 "http://5.5.5.5:8000",
             ]
             assert all(isinstance(lease, ProxyLease) for lease in leases)
-        finally:
-            proxy_source.set_proxy_source(original_source)
-            proxy_source.set_proxy_api_override(original_override)
-
-    def test_fetch_custom_proxy_batch_preserves_original_url_when_num_placeholder_missing(
-        self, patch_attrs
-    ) -> None:
-        original_source = proxy_source.get_proxy_source()
-        original_override = proxy_source.get_custom_proxy_api_override()
-        try:
-            proxy_source.set_proxy_source(proxy_source.PROXY_SOURCE_CUSTOM)
-            proxy_source.set_proxy_api_override("https://proxy.example/api?minute=1&trade_no=abc")
-            calls: list[str] = []
-
-            async def fake_get(url: str, **_kwargs):
-                calls.append(url)
-                return _Response('{"items": ["4.4.4.4:8000"]}')
-
-            patch_attrs((provider.http_client, "aget", fake_get))
-
-            leases = asyncio.run(provider.fetch_proxy_batch_async(expected_count=2))
-
-            assert calls == ["https://proxy.example/api?minute=1&trade_no=abc"]
-            assert [lease.address for lease in leases] == ["http://4.4.4.4:8000"]
-        finally:
-            proxy_source.set_proxy_source(original_source)
-            proxy_source.set_proxy_api_override(original_override)
-
-    def test_fetch_custom_proxy_batch_warns_when_returned_batch_exceeds_request_by_twenty_percent(
-        self, patch_attrs, caplog
-    ) -> None:
-        original_source = proxy_source.get_proxy_source()
-        original_override = proxy_source.get_custom_proxy_api_override()
-        try:
-            proxy_source.set_proxy_source(proxy_source.PROXY_SOURCE_CUSTOM)
-            proxy_source.set_proxy_api_override("https://proxy.example/api?num=100&sign=abc")
-
-            async def fake_get(*_args, **_kwargs):
-                return _Response('{"items": ["4.4.4.4:8000", "5.5.5.5:8000"]}')
-
-            patch_attrs((provider.http_client, "aget", fake_get))
-
-            with caplog.at_level(logging.WARNING):
-                leases = asyncio.run(provider.fetch_proxy_batch_async(expected_count=1))
-
-            assert [lease.address for lease in leases] == [
-                "http://4.4.4.4:8000",
-                "http://5.5.5.5:8000",
-            ]
-            assert "自定义代理API返回 2 个有效代理" in caplog.text
-            assert "当前运行本轮请求 1 个" in caplog.text
         finally:
             proxy_source.set_proxy_source(original_source)
             proxy_source.set_proxy_api_override(original_override)

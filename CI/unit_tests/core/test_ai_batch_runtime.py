@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 import pytest
+from surveycore.providers.answering import AnswerAction
+from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.core.ai import batch_runtime
 from software.core.ai.runtime import (
-    AIRuntimeError,
     AIErrorKind,
+    AIRuntimeError,
     build_pending_ai_option_fill_answer,
     build_pending_ai_text_answer,
 )
 from software.core.task import ExecutionConfig, ExecutionState
 from software.integrations.ai.errors import AIConfigurationError
-from surveycore.providers.answering import AnswerAction
-from surveycore.providers.contracts import SurveyQuestionMeta
 
 
 @pytest.mark.asyncio

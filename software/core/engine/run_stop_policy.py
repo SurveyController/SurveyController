@@ -17,6 +17,13 @@ from software.core.engine.runtime_control_port import (
 from software.core.task import ExecutionConfig, ExecutionState
 
 
+def _safe_run(action, error_message: str) -> None:
+    try:
+        action()
+    except Exception:
+        logging.info(error_message, exc_info=True)
+
+
 class RunStopPolicy:
     def __init__(
         self,
@@ -56,117 +63,90 @@ class RunStopPolicy:
         reverse_fill_max_retries: int = 1,
     ) -> bool:
         with self.state.submission_attempt_lock:
-            return self._record_failure(
-                stop_signal,
-                thread_name,
-                failure_reason=failure_reason,
-                status_text=status_text,
-                log_message=log_message,
-                threshold_override=threshold_override,
-                terminal_stop_category=terminal_stop_category,
-                force_stop_when_threshold_reached=force_stop_when_threshold_reached,
-                consume_reverse_fill_attempt=consume_reverse_fill_attempt,
-                reverse_fill_max_retries=reverse_fill_max_retries,
-            )
-
-    def _record_failure(
-        self,
-        stop_signal: Optional[StopSignalLike],
-        thread_name: Optional[str] = None,
-        *,
-        failure_reason: FailureReason = FailureReason.FILL_FAILED,
-        status_text: str = "失败重试",
-        log_message: str = "",
-        threshold_override: Optional[int] = None,
-        terminal_stop_category: str = "fail_threshold",
-        force_stop_when_threshold_reached: bool = False,
-        consume_reverse_fill_attempt: bool = True,
-        reverse_fill_max_retries: int = 1,
-    ) -> bool:
-        stop_threshold = max(1, int(threshold_override or self.failure_threshold()))
-        is_proxy_unavailable = failure_reason == FailureReason.PROXY_UNAVAILABLE
-        with self.state.lock:
-            if is_proxy_unavailable:
-                self.state.proxy_unavailable_fail_count = (
-                    max(0, int(self.state.proxy_unavailable_fail_count or 0)) + 1
-                )
-                consecutive_failures = int(self.state.proxy_unavailable_fail_count or 0)
-            else:
-                self.state.cur_fail += 1
-                consecutive_failures = int(self.state.cur_fail or 0)
-            if failure_reason == FailureReason.DEVICE_QUOTA_LIMIT:
-                self.state.device_quota_fail_count = (
-                    max(0, int(self.state.device_quota_fail_count or 0)) + 1
-                )
-            message = str(log_message or "").strip()
-            if message:
-                logging.warning("%s", message)
+            stop_threshold = max(1, int(threshold_override or self.failure_threshold()))
             threshold_enabled = bool(
                 self.config.stop_on_fail_enabled or force_stop_when_threshold_reached
             )
-            if threshold_enabled:
-                logging.warning(
-                    "已连续失败%s次，连续失败达到%s次将强制停止",
-                    consecutive_failures,
-                    stop_threshold,
-                )
-            else:
-                logging.warning("已连续失败%s次（失败止损已关闭）", consecutive_failures)
-        if thread_name:
-            try:
-                self.state.release_joint_sample(thread_name)
-            except Exception:
-                logging.info("失败后释放联合信效度样本槽位失败", exc_info=True)
-            try:
-                if consume_reverse_fill_attempt:
-                    row_number, discarded = self.state.mark_reverse_fill_submission_failed(
-                        thread_name,
-                        max_retries=max(0, int(reverse_fill_max_retries or 0)),
+            message = str(log_message or "").strip()
+            with self.state.lock:
+                if failure_reason == FailureReason.PROXY_UNAVAILABLE:
+                    self.state.proxy_unavailable_fail_count = (
+                        max(0, int(self.state.proxy_unavailable_fail_count or 0)) + 1
                     )
-                    if row_number is not None:
-                        if discarded:
-                            logging.warning("反填样本第%s行已连续失败 2 次，已作废。", row_number)
-                        else:
-                            logging.info(
-                                "反填样本第%s行提交失败，已回队准备重试 1 次。", row_number
-                            )
+                    consecutive_failures = int(self.state.proxy_unavailable_fail_count or 0)
                 else:
-                    row_number = self.state.release_reverse_fill_sample(thread_name, requeue=True)
-                    if row_number is not None:
-                        logging.info(
-                            "反填样本第%s行已回队，本次失败不计入样本作废次数。", row_number
+                    self.state.cur_fail += 1
+                    consecutive_failures = int(self.state.cur_fail or 0)
+                if failure_reason == FailureReason.DEVICE_QUOTA_LIMIT:
+                    self.state.device_quota_fail_count = (
+                        max(0, int(self.state.device_quota_fail_count or 0)) + 1
+                    )
+                if message:
+                    logging.warning("%s", message)
+                if threshold_enabled:
+                    logging.warning(
+                        "已连续失败%s次，连续失败达到%s次将强制停止",
+                        consecutive_failures,
+                        stop_threshold,
+                    )
+                else:
+                    logging.warning("已连续失败%s次（失败止损已关闭）", consecutive_failures)
+            if thread_name:
+                _safe_run(
+                    lambda: self.state.release_joint_sample(thread_name),
+                    "失败后释放联合信效度样本槽位失败",
+                )
+
+                def _recycle_reverse_fill() -> None:
+                    if consume_reverse_fill_attempt:
+                        row_number, discarded = self.state.mark_reverse_fill_submission_failed(
+                            thread_name, max_retries=max(0, int(reverse_fill_max_retries or 0))
                         )
-            except Exception:
-                logging.info("失败后回收反填样本失败", exc_info=True)
-            try:
-                self.state.increment_thread_fail(thread_name, status_text=status_text)
-            except Exception:
-                logging.info("更新线程失败计数失败", exc_info=True)
-        if self.state.is_reverse_fill_target_unreachable():
-            message = "反填样本已耗尽，剩余样本不足以完成目标份数"
-            logging.critical("%s", message)
-            self.state.mark_terminal_stop(
-                "reverse_fill_exhausted",
-                failure_reason=FailureReason.FILL_FAILED.value,
-                message=message,
-            )
-            if stop_signal:
-                stop_signal.set()
-            return True
-        threshold_enabled = bool(
-            self.config.stop_on_fail_enabled or force_stop_when_threshold_reached
-        )
-        if threshold_enabled and consecutive_failures >= stop_threshold:
-            logging.critical("连续失败次数过多，强制停止，请检查配置是否正确")
-            self.state.mark_terminal_stop(
-                terminal_stop_category,
-                failure_reason=getattr(failure_reason, "value", str(failure_reason or "")),
-                message=message or status_text,
-            )
-            if stop_signal:
-                stop_signal.set()
-            return True
-        return False
+                        if row_number is not None:
+                            if discarded:
+                                logging.warning(
+                                    "反填样本第%s行已连续失败 2 次，已作废。", row_number
+                                )
+                            else:
+                                logging.info(
+                                    "反填样本第%s行提交失败，已回队准备重试 1 次。", row_number
+                                )
+                    else:
+                        row_number = self.state.release_reverse_fill_sample(
+                            thread_name, requeue=True
+                        )
+                        if row_number is not None:
+                            logging.info(
+                                "反填样本第%s行已回队，本次失败不计入样本作废次数。", row_number
+                            )
+
+                _safe_run(_recycle_reverse_fill, "失败后回收反填样本失败")
+                _safe_run(
+                    lambda: self.state.increment_thread_fail(thread_name, status_text=status_text),
+                    "更新线程失败计数失败",
+                )
+            if self.state.is_reverse_fill_target_unreachable():
+                exhausted_msg = "反填样本已耗尽，剩余样本不足以完成目标份数"
+                logging.critical("%s", exhausted_msg)
+                self.state.mark_terminal_stop(
+                    "reverse_fill_exhausted",
+                    failure_reason=FailureReason.FILL_FAILED.value,
+                    message=exhausted_msg,
+                )
+                if stop_signal:
+                    stop_signal.set()
+                return True
+            if threshold_enabled and consecutive_failures >= stop_threshold:
+                logging.critical("连续失败次数过多，强制停止，请检查配置是否正确")
+                self.state.mark_terminal_stop(
+                    terminal_stop_category,
+                    failure_reason=getattr(failure_reason, "value", str(failure_reason or "")),
+                    message=message or status_text,
+                )
+                if stop_signal:
+                    stop_signal.set()
+                return True
+            return False
 
     def record_success(
         self,
@@ -178,77 +158,64 @@ class RunStopPolicy:
     ) -> bool:
         with self.state.submission_attempt_lock:
             self.state.consecutive_unknown_submissions = 0
-            return self._record_success(
-                stop_signal,
-                thread_name,
-                status_text=status_text,
-                terminal_message=terminal_message,
-            )
+            should_handle_random_ip = False
+            trigger_target_stop = False
+            should_break = False
+            record_thread_success = False
 
-    def _record_success(
-        self,
-        stop_signal: StopSignalLike,
-        thread_name: Optional[str] = None,
-        *,
-        status_text: str = "提交成功",
-        terminal_message: str = "目标份数已达成",
-    ) -> bool:
-        should_handle_random_ip = False
-        trigger_target_stop = False
-        should_break = False
-        record_thread_success = False
-        previous_consecutive_failures = 0
-
-        with self.state.lock:
-            if self.config.target_num <= 0 or self.state.cur_num < self.config.target_num:
-                previous_consecutive_failures = int(self.state.cur_fail or 0)
-                self.state.cur_num += 1
-                self.state.cur_fail = 0
-                self.state.proxy_unavailable_fail_count = 0
-                record_thread_success = True
-                logging.info(
-                    "[OK] 已填写%s份 - 连续失败%s次 - %s",
-                    self.state.cur_num,
-                    self.state.cur_fail,
-                    time.strftime("%H:%M:%S", time.localtime(time.time())),
-                )
-                if previous_consecutive_failures > 0:
+            with self.state.lock:
+                if self.config.target_num <= 0 or self.state.cur_num < self.config.target_num:
+                    previous_consecutive_failures = int(self.state.cur_fail or 0)
+                    self.state.cur_num += 1
+                    self.state.cur_fail = 0
+                    self.state.proxy_unavailable_fail_count = 0
+                    record_thread_success = True
                     logging.info(
-                        "提交成功，连续失败计数已清零（重置前=%s）", previous_consecutive_failures
+                        "[OK] 已填写%s份 - 连续失败%s次 - %s",
+                        self.state.cur_num,
+                        self.state.cur_fail,
+                        time.strftime("%H:%M:%S", time.localtime(time.time())),
                     )
-                should_handle_random_ip = self.config.random_proxy_ip_enabled
-                if self.config.target_num > 0 and self.state.cur_num >= self.config.target_num:
-                    trigger_target_stop = True
-            else:
-                should_break = True
+                    if previous_consecutive_failures > 0:
+                        logging.info(
+                            "提交成功，连续失败计数已清零（重置前=%s）",
+                            previous_consecutive_failures,
+                        )
+                    should_handle_random_ip = self.config.random_proxy_ip_enabled
+                    if self.config.target_num > 0 and self.state.cur_num >= self.config.target_num:
+                        trigger_target_stop = True
+                else:
+                    should_break = True
 
-        if record_thread_success and thread_name:
-            try:
-                self.state.commit_joint_sample(thread_name)
-            except Exception:
-                logging.info("提交成功后核销联合信效度样本槽位失败", exc_info=True)
-            try:
-                self.state.commit_reverse_fill_sample(thread_name)
-            except Exception:
-                logging.info("提交成功后核销反填样本失败", exc_info=True)
-            try:
-                self.state.commit_pending_distribution(thread_name)
-            except Exception:
-                logging.info("提交成功后写入比例统计失败", exc_info=True)
-            try:
-                self.state.increment_thread_success(thread_name, status_text=status_text)
-            except Exception:
-                logging.info("更新线程成功计数失败", exc_info=True)
-        if should_break:
-            stop_signal.set()
-        if trigger_target_stop:
-            self.trigger_target_reached_stop(stop_signal, message=terminal_message)
-        if should_handle_random_ip:
-            try:
-                trigger_random_ip_submission(self.runtime_bridge, stop_signal)
-            except Exception:
-                logging.info("提交成功后刷新随机IP失败", exc_info=True)
-        return should_break or trigger_target_stop
+            if record_thread_success and thread_name:
+                _safe_run(
+                    lambda: self.state.commit_joint_sample(thread_name),
+                    "提交成功后核销联合信效度样本槽位失败",
+                )
+                _safe_run(
+                    lambda: self.state.commit_reverse_fill_sample(thread_name),
+                    "提交成功后核销反填样本失败",
+                )
+                _safe_run(
+                    lambda: self.state.commit_pending_distribution(thread_name),
+                    "提交成功后写入比例统计失败",
+                )
+                _safe_run(
+                    lambda: self.state.increment_thread_success(
+                        thread_name, status_text=status_text
+                    ),
+                    "更新线程成功计数失败",
+                )
+            if should_break:
+                stop_signal.set()
+            if trigger_target_stop:
+                self.trigger_target_reached_stop(stop_signal, message=terminal_message)
+            if should_handle_random_ip:
+                _safe_run(
+                    lambda: trigger_random_ip_submission(self.runtime_bridge, stop_signal),
+                    "提交成功后刷新随机IP失败",
+                )
+            return should_break or trigger_target_stop
 
     def trigger_target_reached_stop(
         self,

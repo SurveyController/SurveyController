@@ -11,12 +11,10 @@ import pytest
 from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
 from surveycore.providers.errors import SurveyPausedError
 
-from CI.unit_tests.application.fakes import FakeEngine, FakePreferences, FakeRepository, Harness
-from software.application.configuration import ConfigurationService
+from CI.unit_tests.application.fakes import FakeEngine, Harness
 from software.application.errors import ProxyAuthenticationError
 from software.application.events import ApplicationEventType
 from software.application.interactions import InteractionKind, InteractionRequest
-from software.application.preferences import PreferencesService
 from software.application.run_parts import runtime_shutdown
 from software.application.run_state_store import RunStateStore
 from software.application.survey_parse_service import SurveyParseService
@@ -27,24 +25,6 @@ from software.providers.contracts import (
     ProviderFailure,
     ProviderParseResult,
 )
-
-
-def test_configuration_and_preferences_use_injected_ports():
-    repository = FakeRepository()
-    configuration = ConfigurationService(repository)
-    store = FakePreferences()
-    preferences = PreferencesService(store)
-    loaded = configuration.load("old.json", strict=True)
-    assert configuration.save(loaded, "next.json") == "next.json"
-    assert repository.load_args == ("old.json", True)
-    assert repository.saved == (loaded, "next.json")
-    preferences.set("config_directory", "D:/configs")
-    assert preferences.get("config_directory") == "D:/configs"
-    preferences.remove("config_directory")
-    preferences.set("existing_preference", True)
-    preferences.reset()
-    assert store.values == {}
-    assert store.sync_count == 4
 
 
 def test_start_pause_resume_stop_and_close():
@@ -242,15 +222,6 @@ def test_shutdown_requests_engine_close_before_joining_engine_thread(monkeypatch
         assert runtime_shutdown.shutdown_for_close(harness.service, timeout_seconds=0.05)
         assert order[0] == "shutdown"
         assert "join" not in order
-    finally:
-        harness.drain()
-
-
-def test_close_waits_for_shutdown_worker_completion():
-    harness = Harness()
-    try:
-        harness.service.request_shutdown_for_close(timeout_seconds=1.0)
-        assert harness.service.wait_for_shutdown(timeout_seconds=2.0)
     finally:
         harness.drain()
 

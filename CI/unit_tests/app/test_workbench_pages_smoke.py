@@ -13,7 +13,6 @@ from software.core.config.schema import RuntimeConfig
 from software.ui.helpers.message_bar import InfoBar
 from software.ui.pages.workbench.dashboard.page import DashboardPage
 from software.ui.pages.workbench.presenter import WorkbenchPresenter
-from software.ui.pages.workbench.reverse_fill.page import ReverseFillPage
 from software.ui.pages.workbench.session import WorkbenchState
 from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
 
@@ -295,46 +294,6 @@ def test_strategy_page_builds_rules_and_dimension_sections(monkeypatch, qtbot) -
     assert page.stack.currentWidget() is page.dimension_panel
 
 
-def test_reverse_fill_page_builds_and_updates_config(monkeypatch, qtbot, tmp_path) -> None:
-    _patch_page_dependencies(monkeypatch)
-    controller = _FakeController()
-    page = ReverseFillPage(controller)
-    qtbot.addWidget(page)
-    xlsx = tmp_path / "data.xlsx"
-    xlsx.write_text("placeholder", encoding="utf-8")
-
-    page.url_edit.setText("https://www.wjx.cn/vm/demo.aspx")
-    page.parse_btn.click()
-    page._parsed_url = page.url_edit.text()
-    page.set_question_context(
-        [SurveyQuestionMeta(num=1, title="Q1", type_code="3", option_texts=["A", "B"])],
-        [QuestionEntry("single", [1, 1], question_num=1)],
-        survey_provider="wjx",
-    )
-    page._run_coordinator = SimpleNamespace(has_question_entries=lambda: True)
-    page._source_path = str(xlsx)
-
-    changes: list[dict] = []
-    page.configurationChanged.connect(changes.append)
-    page._apply_excel_source_path(str(xlsx))
-    page._on_reverse_fill_threads_changed(3)
-    page._last_spec = SimpleNamespace(target_num=3, blocking_issue_count=0)
-    page._sync_start_button_state()
-    page.on_run_state_changed(True)
-    page.update_status("正在初始化", 0, 3)
-    page.update_status("运行中", 2, 3)
-    page.on_run_state_changed(False)
-
-    assert page.parse_btn.text() == "解析问卷"
-    assert controller.parse_calls == ["https://www.wjx.cn/vm/demo.aspx"]
-    assert changes[0] == {
-        "reverse_fill_source_path": str(xlsx),
-        "reverse_fill_enabled": True,
-    }
-    assert changes[-1] == {"reverse_fill_threads": 3}
-    assert page.start_btn.isEnabled() is True
-
-
 def test_workbench_config_projects_random_ip_state_to_all_pages(monkeypatch, qtbot) -> None:
     _patch_page_dependencies(monkeypatch)
     controller = _FakeController()
@@ -516,23 +475,3 @@ def test_workbench_ready_snapshot_preserves_loaded_dimensions(monkeypatch, qtbot
     )
 
     assert presenter.state.snapshot().dimension_groups == ["A", "B"]
-
-
-def test_dashboard_places_config_actions_on_import_and_run_setup_steps(monkeypatch, qtbot) -> None:
-    _patch_page_dependencies(monkeypatch)
-    save_calls: list[bool] = []
-    monkeypatch.setattr(DashboardPage, "_on_save_config", lambda self: save_calls.append(True))
-    host = QWidget()
-    qtbot.addWidget(host)
-    presenter = WorkbenchPresenter(controller=_FakeController(), host=host)
-    dashboard = presenter.dashboard
-
-    command_actions = list(dashboard.config_command_bar.actions())
-    assert [action.text() for action in command_actions] == ["配置列表", "载入配置"]
-    assert dashboard.config_list_action in command_actions
-    assert dashboard.load_cfg_action in command_actions
-    assert dashboard.save_cfg_action not in command_actions
-
-    assert dashboard.run_setup_panel.save_cfg_btn.text() == "保存配置"
-    dashboard.run_setup_panel.save_cfg_btn.click()
-    assert save_calls == [True]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from unittest.mock import patch
+
 from PySide6.QtCore import QSettings
 
 import software.app.settings_store as settings_store

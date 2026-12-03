@@ -58,6 +58,23 @@ class WizardSectionsTextMixin:
         ) -> Tuple[Optional[int], Optional[int]]: ...
         @staticmethod
         def _resolve_text_random_mode(entry: QuestionEntry) -> str: ...
+        @staticmethod
+        def _renumber_rows(layout: QVBoxLayout) -> None: ...
+        @staticmethod
+        def _build_single_fill_list_editor(
+            parent: QWidget,
+            target_layout: QVBoxLayout,
+            *,
+            list_label: str,
+            initial_mode: str,
+            min_value: Optional[int],
+            max_value: Optional[int],
+            initial_texts: List[str],
+            placeholder_text: str,
+            symbolic_placeholders: Dict[str, str],
+            strip_default_text: Optional[str] = None,
+            on_mode_changed: Any = None,
+        ) -> Tuple[FillModeSelector, PushButton, QWidget, LineEdit, List[LineEdit]]: ...
 
     def _build_text_section(
         self,
@@ -80,102 +97,25 @@ class WizardSectionsTextMixin:
         ai_enabled = bool(getattr(entry, "ai_enabled", False)) and random_mode == _TEXT_RANDOM_NONE
         initial_mode = FILL_MODE_AI if ai_enabled else random_mode
 
-        selector = FillModeSelector(
-            card,
-            list_label="答案列表",
-            min_value=random_int_min,
-            max_value=random_int_max,
+        selector, add_btn, text_rows_container, _symbolic_edit, edits = (
+            self._build_single_fill_list_editor(
+                card,
+                card_layout,
+                list_label="答案列表",
+                initial_mode=initial_mode,
+                min_value=random_int_min,
+                max_value=random_int_max,
+                initial_texts=list(entry.texts or [DEFAULT_FILL_TEXT]),
+                placeholder_text=DEFAULT_FILL_TEXT,
+                symbolic_placeholders=_MODE_PLACEHOLDERS,
+                strip_default_text=DEFAULT_FILL_TEXT,
+            )
         )
-        selector.set_mode(initial_mode, emit=False)
-
-        add_btn = PushButton("+ 添加答案", selector)
-        add_btn.setFixedWidth(100)
-        selector.add_inline_widget(add_btn)
-
-        symbolic_edit = LineEdit(selector)
-        symbolic_edit.setEnabled(False)
-        selector.add_inline_widget(symbolic_edit, 1)
-        card_layout.addWidget(selector)
-
-        text_rows_container = QWidget(card)
-        text_rows_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        text_rows_container.setAutoFillBackground(False)
-        text_rows_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        text_rows_layout = QVBoxLayout(text_rows_container)
-        text_rows_layout.setContentsMargins(0, 2, 0, 0)
-        text_rows_layout.setSpacing(4)
-        card_layout.addWidget(text_rows_container)
-
-        texts = list(entry.texts or [DEFAULT_FILL_TEXT])
-        edits: List[LineEdit] = []
-
-        def renumber_single_text_rows() -> None:
-            for row_index in range(text_rows_layout.count()):
-                row_item = text_rows_layout.itemAt(row_index)
-                row_widget = row_item.widget() if row_item is not None else None
-                if row_widget is None:
-                    continue
-                labels = row_widget.findChildren(BodyLabel)
-                if labels:
-                    labels[0].setText(f"{row_index + 1}.")
-
-        def add_row(initial_text: str = "") -> None:
-            row_widget = QWidget(text_rows_container)
-            row_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-            row_widget.setAutoFillBackground(False)
-            row_layout = QHBoxLayout(row_widget)
-            row_layout.setContentsMargins(0, 2, 0, 2)
-            row_layout.setSpacing(8)
-
-            num_lbl = BodyLabel(f"{len(edits) + 1}.", row_widget)
-            num_lbl.setFixedWidth(24)
-            apply_font(num_lbl, px=12)
-            _apply_label_color(num_lbl, "#888888", "#a6a6a6")
-            row_layout.addWidget(num_lbl)
-
-            edit = LineEdit(row_widget)
-            normalized_initial = str(initial_text or "").strip()
-            edit.setText("" if normalized_initial == DEFAULT_FILL_TEXT else normalized_initial)
-            edit.setPlaceholderText(DEFAULT_FILL_TEXT)
-            row_layout.addWidget(edit, 1)
-
-            del_btn = PushButton("×", row_widget)
-            del_btn.setFixedWidth(32)
-            row_layout.addWidget(del_btn)
-
-            text_rows_layout.addWidget(row_widget)
-            edits.append(edit)
-
-            def remove_row() -> None:
-                if len(edits) > 1:
-                    edits.remove(edit)
-                    row_widget.deleteLater()
-                    QTimer.singleShot(0, renumber_single_text_rows)
-
-            del_btn.clicked.connect(remove_row)
-
-        for txt in texts:
-            add_row(txt)
-
-        add_btn.clicked.connect(lambda checked=False: add_row(""))
-
-        def sync_single_text_visibility(mode: str) -> None:
-            is_list = mode == FILL_MODE_NONE
-            is_integer = mode == FILL_MODE_INTEGER
-            show_symbolic = not is_list and not is_integer
-            add_btn.setVisible(is_list)
-            text_rows_container.setVisible(is_list)
-            symbolic_edit.setVisible(show_symbolic)
-            symbolic_edit.setPlaceholderText(_MODE_PLACEHOLDERS.get(mode, ""))
-            selector.set_trailing_stretch(is_list or is_integer)
-
-        sync_single_text_visibility(initial_mode)
-
-        def on_mode_changed(mode: str) -> None:
-            self.text_random_mode_map[idx] = selector.random_mode()
-            sync_single_text_visibility(mode)
-
-        selector.modeChanged.connect(on_mode_changed)
+        selector.modeChanged.connect(
+            lambda _mode, _sel=selector: self.text_random_mode_map.__setitem__(
+                idx, _sel.random_mode()
+            )
+        )
 
         self.text_container_map[idx] = text_rows_container
         self.text_add_btn_map[idx] = add_btn
@@ -294,16 +234,6 @@ class WizardSectionsTextMixin:
         row_edits: List[List[LineEdit]] = []
         texts = list(entry.texts or [DEFAULT_FILL_TEXT])
 
-        def renumber_multi_text_rows() -> None:
-            for row_index in range(rows_layout.count()):
-                row_item = rows_layout.itemAt(row_index)
-                row_widget = row_item.widget() if row_item is not None else None
-                if row_widget is None:
-                    continue
-                labels = row_widget.findChildren(BodyLabel)
-                if labels:
-                    labels[0].setText(f"{row_index + 1}.")
-
         def sync_column_states() -> None:
             any_list = any(sel.current_mode() == FILL_MODE_NONE for sel in blank_selectors)
             matrix_panel.setVisible(any_list)
@@ -355,7 +285,7 @@ class WizardSectionsTextMixin:
                 if len(row_edits) > 1:
                     row_edits.remove(edits_in_row)
                     row_widget.deleteLater()
-                    QTimer.singleShot(0, renumber_multi_text_rows)
+                    QTimer.singleShot(0, lambda: self._renumber_rows(rows_layout))
 
             del_btn.clicked.connect(remove_row)
             sync_column_states()
