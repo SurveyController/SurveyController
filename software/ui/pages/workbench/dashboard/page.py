@@ -52,6 +52,7 @@ class DashboardPage(
     question_search_slot: Any
     question_mode_stack: Any
     reverse_fill_host: Any
+    config_command_bar: Any
     config_list_action: Any
     load_cfg_action: Any
     save_cfg_action: Any

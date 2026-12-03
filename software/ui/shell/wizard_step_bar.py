@@ -14,6 +14,8 @@ from qfluentwidgets import (
 from software.ui.helpers.theme_style import apply_transparent_surface
 
 
+STEP_BAR_HEIGHT = 52
+
 WIZARD_STEPS: tuple[tuple[str, str], ...] = (
     ("import", "1 导入问卷"),
     ("questions", "2 题目配置"),
@@ -38,22 +40,22 @@ class WizardStepBar(QWidget):
         self._unlocked_steps: set[str] = {self._current_step} if self._current_step else set()
         self._locked_all: bool = False
         apply_transparent_surface(self)
-        self.setFixedHeight(40)
+        self.setFixedHeight(STEP_BAR_HEIGHT)
         self._build_ui()
 
     def _build_ui(self) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 4, 16, 4)
-        layout.setSpacing(6)
+        layout.setContentsMargins(20, 8, 20, 8)
+        layout.setSpacing(8)
 
         for idx, (step_key, label) in enumerate(self._steps):
             if idx > 0:
                 chevron = IconWidget(FluentIcon.CHEVRON_RIGHT, self)
-                chevron.setFixedSize(QSize(10, 10))
+                chevron.setFixedSize(QSize(12, 12))
                 layout.addWidget(chevron, 0, Qt.AlignmentFlag.AlignVCenter)
 
             btn = PillPushButton(label, self)
-            btn.setFixedHeight(28)
+            btn.setFixedHeight(32)
             btn.setCheckable(True)
             btn.clicked.connect(lambda _checked=False, key=step_key: self._on_step_clicked(key))
             self._buttons[step_key] = btn

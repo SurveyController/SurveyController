@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QWidget
 
 from software.ui.pages.workbench.dashboard.execution_panel import DashboardExecutionPanel
 from software.ui.shell.top_fluent_window import TopFluentWindow
-from software.ui.shell.wizard_step_bar import WizardStepBar
+from software.ui.shell.wizard_step_bar import STEP_BAR_HEIGHT, WizardStepBar
 
 
 def test_wizard_step_bar_enforces_unlock_and_lock_constraints(qtbot) -> None:
@@ -13,6 +13,7 @@ def test_wizard_step_bar_enforces_unlock_and_lock_constraints(qtbot) -> None:
     requested: list[str] = []
     bar.stepRequested.connect(requested.append)
 
+    assert bar.height() == STEP_BAR_HEIGHT
     assert bar.current_step() == "import"
     assert bar.step_button("import").isEnabled()
     assert not bar.step_button("questions").isEnabled()
@@ -41,6 +42,11 @@ def test_top_fluent_window_switches_workbench_and_auxiliary_pages(qtbot) -> None
     qtbot.addWidget(window)
     workbench = QWidget(window)
     settings_page = QWidget(window)
+
+    assert window.header_stack.height() == STEP_BAR_HEIGHT
+    assert window.step_bar.height() == STEP_BAR_HEIGHT
+    assert window.aux_header.height() == STEP_BAR_HEIGHT
+    assert not hasattr(window.top_title_bar, "config_btn")
 
     window.set_workbench_widget(workbench)
     assert window.stackedWidget.currentWidget() is workbench

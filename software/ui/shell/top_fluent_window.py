@@ -10,7 +10,6 @@ from qfluentwidgets import (
     HorizontalSeparator,
     PopUpAniStackedWidget,
     SubtitleLabel,
-    TransparentDropDownPushButton,
     TransparentToolButton,
     qconfig,
 )
@@ -22,7 +21,7 @@ from software.ui.helpers.theme_style import (
     apply_transparent_stacked_widget,
     apply_transparent_surface,
 )
-from software.ui.shell.wizard_step_bar import WizardStepBar
+from software.ui.shell.wizard_step_bar import STEP_BAR_HEIGHT, WizardStepBar
 
 
 class TopFluentTitleBar(FluentWidgetTitleBar):
@@ -38,13 +37,6 @@ class TopFluentTitleBar(FluentWidgetTitleBar):
         self.toolbar_layout = QHBoxLayout(self.toolbar_widget)
         self.toolbar_layout.setContentsMargins(0, 0, 8, 0)
         self.toolbar_layout.setSpacing(4)
-
-        self.config_btn = TransparentDropDownPushButton(
-            FluentIcon.DOCUMENT, "配置", self.toolbar_widget
-        )
-        self.config_btn.setFixedHeight(30)
-        self.config_btn.setIconSize(QSize(14, 14))
-        self.toolbar_layout.addWidget(self.config_btn)
 
         self.settings_btn = TransparentToolButton(FluentIcon.SETTING, self.toolbar_widget)
         self.settings_btn.setFixedSize(32, 30)
@@ -90,13 +82,13 @@ class AuxiliaryPageHeader(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         apply_transparent_surface(self)
-        self.setFixedHeight(40)
+        self.setFixedHeight(STEP_BAR_HEIGHT)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 4, 16, 4)
+        layout.setContentsMargins(20, 8, 20, 8)
         layout.setSpacing(10)
 
         self.back_btn = TransparentToolButton(FluentIcon.RETURN, self)
-        self.back_btn.setFixedSize(30, 30)
+        self.back_btn.setFixedSize(34, 34)
         self.back_btn.setToolTip("返回工作台")
         install_tooltip_filter(self.back_btn)
         self.back_btn.clicked.connect(self.backRequested.emit)
@@ -122,7 +114,7 @@ class TopFluentWindow(FluentWidget):
 
         self.header_stack = QStackedWidget(self)
         apply_transparent_stacked_widget(self.header_stack)
-        self.header_stack.setFixedHeight(40)
+        self.header_stack.setFixedHeight(STEP_BAR_HEIGHT)
 
         self.step_bar = WizardStepBar(parent=self.header_stack)
         self.aux_header = AuxiliaryPageHeader(parent=self.header_stack)

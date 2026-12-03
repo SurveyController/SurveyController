@@ -516,3 +516,23 @@ def test_workbench_ready_snapshot_preserves_loaded_dimensions(monkeypatch, qtbot
     )
 
     assert presenter.state.snapshot().dimension_groups == ["A", "B"]
+
+
+def test_dashboard_places_config_actions_on_import_and_run_setup_steps(monkeypatch, qtbot) -> None:
+    _patch_page_dependencies(monkeypatch)
+    save_calls: list[bool] = []
+    monkeypatch.setattr(DashboardPage, "_on_save_config", lambda self: save_calls.append(True))
+    host = QWidget()
+    qtbot.addWidget(host)
+    presenter = WorkbenchPresenter(controller=_FakeController(), host=host)
+    dashboard = presenter.dashboard
+
+    command_actions = list(dashboard.config_command_bar.actions())
+    assert [action.text() for action in command_actions] == ["配置列表", "载入配置"]
+    assert dashboard.config_list_action in command_actions
+    assert dashboard.load_cfg_action in command_actions
+    assert dashboard.save_cfg_action not in command_actions
+
+    assert dashboard.run_setup_panel.save_cfg_btn.text() == "保存配置"
+    dashboard.run_setup_panel.save_cfg_btn.click()
+    assert save_calls == [True]

@@ -30,13 +30,6 @@ class MainWindowLazyPagesMixin:
     def _init_top_navigation(self) -> None:
         self.set_workbench_widget(self.dashboard)
 
-        config_menu = RoundMenu(parent=self)
-        config_menu.addAction(self.dashboard.config_list_action)
-        config_menu.addAction(self.dashboard.load_cfg_action)
-        config_menu.addAction(self.dashboard.save_cfg_action)
-        self.top_title_bar.config_btn.setMenu(config_menu)
-        self._config_menu = config_menu
-
         self.top_title_bar.settings_btn.clicked.connect(
             lambda: self._switch_to_auxiliary_page("设置", self._get_settings_page())
         )

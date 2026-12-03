@@ -6,6 +6,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import (
     Action,
+    CommandBar,
     FluentIcon,
     LineEdit,
     PrimaryPushButton,
@@ -32,8 +33,6 @@ def build_dashboard_page_ui(page: Any) -> None:
     root_layout.setContentsMargins(0, 0, 0, 0)
     root_layout.setSpacing(0)
 
-    page.config_list_action = Action(FluentIcon.MENU, "配置列表", page)
-    page.load_cfg_action = Action(FluentIcon.DOCUMENT, "载入配置", page)
     page.save_cfg_action = Action(FluentIcon.SAVE, "保存配置", page)
 
     main_stack = HorizontalSlideStackedWidget(page)
@@ -71,6 +70,18 @@ def _build_import_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> N
     layout = QVBoxLayout(inner)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
+
+    actions_row = QHBoxLayout()
+    actions_row.setContentsMargins(0, 0, 0, 0)
+    actions_row.addStretch(1)
+    page.config_command_bar = CommandBar(inner)
+    page.config_command_bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    page.config_list_action = Action(FluentIcon.MENU, "配置列表", page.config_command_bar)
+    page.load_cfg_action = Action(FluentIcon.DOCUMENT, "载入配置", page.config_command_bar)
+    page.config_command_bar.addActions([page.config_list_action, page.load_cfg_action])
+    page.config_command_bar.resizeToSuitableWidth()
+    actions_row.addWidget(page.config_command_bar)
+    layout.addLayout(actions_row)
 
     content = QWidget(inner)
     apply_transparent_surface(content)
@@ -249,6 +260,7 @@ def _build_run_setup_step(page: Any, main_stack: HorizontalSlideStackedWidget) -
     page.run_setup_panel = run_setup_panel
 
     run_setup_panel.backRequested.connect(page._return_from_run_setup)
+    run_setup_panel.saveConfigRequested.connect(page.save_cfg_action.trigger)
     run_setup_panel.startRequested.connect(lambda: page._on_start_clicked())
 
 

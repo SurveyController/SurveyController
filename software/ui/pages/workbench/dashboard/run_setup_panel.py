@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 
 class DashboardRunSetupPanel(QWidget):
     backRequested = Signal()
+    saveConfigRequested = Signal()
     startRequested = Signal()
 
     back_btn: TransparentToolButton
@@ -72,6 +73,7 @@ class DashboardRunSetupPanel(QWidget):
     alpha_edit: LineEdit
     ai_section_container: QWidget
     ai_section: RuntimeAISection
+    save_cfg_btn: PushButton
     start_btn: PrimaryPushButton
 
     def __init__(self, dashboard: Any, parent: Optional[QWidget] = None) -> None:
@@ -101,6 +103,7 @@ class DashboardRunSetupPanel(QWidget):
 
     def _bind_events(self) -> None:
         self.back_btn.clicked.connect(self.backRequested.emit)
+        self.save_cfg_btn.clicked.connect(self.saveConfigRequested.emit)
         self.start_btn.clicked.connect(self.startRequested.emit)
 
         self.get_quota_btn.clicked.connect(self._on_get_quota_clicked)
