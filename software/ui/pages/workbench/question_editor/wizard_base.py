@@ -9,14 +9,12 @@ from PySide6.QtWidgets import (
     QLayout,
     QSizePolicy,
     QSplitter,
-    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
-    FluentStyleSheet,
     LineEdit,
     PopUpAniStackedWidget,
     PrimaryPushButton,
@@ -84,15 +82,6 @@ class _CurrentPagePopUpStackedWidget(PopUpAniStackedWidget):
 
     def setCurrentWidget(self, *args, **kwargs) -> None:
         super().setCurrentWidget(*args, **kwargs)
-        self.updateGeometry()
-
-    def addWidgetFast(self, widget: QWidget) -> int:
-        return QStackedWidget.addWidget(self, widget)
-
-    def setCurrentWidgetFast(self, widget: QWidget) -> None:
-        idx = self.indexOf(widget)
-        if idx >= 0:
-            QStackedWidget.setCurrentIndex(self, idx)
         self.updateGeometry()
 
 
@@ -244,7 +233,6 @@ class QuestionWizardBase(
         detail_scroll.setWidgetResizable(True)
         detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         detail_stack = _CurrentPagePopUpStackedWidget(right_card)
-        FluentStyleSheet.LINE_EDIT.apply(detail_stack)
         cast(QLayout, detail_stack.layout()).setSizeConstraint(
             QLayout.SizeConstraint.SetNoConstraint
         )
@@ -432,15 +420,9 @@ class QuestionWizardBase(
             card.installEventFilter(cast(Any, self))
             self._entry_card_widgets[self._current_question_idx] = card
             self._question_cards[self._current_question_idx] = card
-            if hasattr(self._detail_stack, "addWidgetFast"):
-                cast(_CurrentPagePopUpStackedWidget, self._detail_stack).addWidgetFast(card)
-            else:
-                self._detail_stack.addWidget(card)
+            self._detail_stack.addWidget(card)
             page = card
-        if hasattr(self._detail_stack, "setCurrentWidgetFast"):
-            cast(_CurrentPagePopUpStackedWidget, self._detail_stack).setCurrentWidgetFast(page)
-        else:
-            self._detail_stack.setCurrentWidget(page)
+        self._detail_stack.setCurrentWidget(page)
         if not self._detail_sync_pending:
             self._detail_sync_pending = True
             QTimer.singleShot(0, self._sync_detail_content_width)

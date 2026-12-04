@@ -3,17 +3,15 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
-    QLabel,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
-from qfluentwidgets import ProgressBar
+from qfluentwidgets import BodyLabel, ProgressBar, StrongBodyLabel
 from shiboken6 import isValid
 
 from software.ui.helpers.theme_style import apply_transparent_surface
@@ -37,12 +35,6 @@ class ExecutionSessionGrid:
         self.layout.setVerticalSpacing(20)
         self.rows: dict[str, dict[str, Any]] = {}
         self.order: list[str] = []
-        base_font = self.container.font()
-        self._strong_font = QFont(base_font)
-        self._strong_font.setPixelSize(14)
-        self._strong_font.setWeight(QFont.Weight.DemiBold)
-        self._body_font = QFont(base_font)
-        self._body_font.setPixelSize(14)
 
     def update(self, payload: dict[str, Any], *, default_paused: bool) -> None:
         data = payload or {}
@@ -179,12 +171,9 @@ class ExecutionSessionGrid:
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(8)
-        name_label = QLabel(display_name, cell)
-        name_label.setFont(self._strong_font)
-        status_label = QLabel("等待中", cell)
-        status_label.setFont(self._body_font)
-        pct_label = QLabel("0%", cell)
-        pct_label.setFont(self._strong_font)
+        name_label = StrongBodyLabel(display_name, cell)
+        status_label = BodyLabel("等待中", cell)
+        pct_label = StrongBodyLabel("0%", cell)
         pct_label.setMinimumWidth(42)
         pct_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
@@ -249,7 +238,7 @@ class ExecutionSessionGrid:
         bar_stack: QStackedWidget = row["bar_stack"]
         step_bar: ProgressBar = row["step_bar"]
         step_busy_bar: IndeterminateProgressBar | None = row["step_busy_bar"]
-        pct_label: QLabel = row["pct"]
+        pct_label: StrongBodyLabel = row["pct"]
         prev_mode = row["visual_mode"]
 
         if mode == "loading":

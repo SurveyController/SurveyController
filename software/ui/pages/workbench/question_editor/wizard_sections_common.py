@@ -3,9 +3,8 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt, QTimer
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, LineEdit, PushButton, SegmentedWidget, setFont
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from qfluentwidgets import BodyLabel, LineEdit, PushButton, SegmentedWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.utils import (
     OPTION_FILL_AI_TOKEN,
@@ -41,30 +40,6 @@ _TEXT_RANDOM_NAME_TOKEN = "__RANDOM_NAME__"
 _TEXT_RANDOM_MOBILE_TOKEN = "__RANDOM_MOBILE__"
 
 _TEXT_RANDOM_ID_CARD_TOKEN = "__RANDOM_ID_CARD__"
-
-
-class _WeightLineEdit(LineEdit):
-    def __init__(self, parent: QWidget | None = None) -> None:
-        QLineEdit.__init__(self, parent=parent)
-        self._isClearButtonEnabled = False
-        self._completer = None
-        self._completerMenu = None
-        self._isError = False
-        self.lightFocusedBorderColor = QColor()
-        self.darkFocusedBorderColor = QColor()
-        self.leftButtons = []
-        self.rightButtons = []
-        self.clearButton = None
-        self.setProperty("transparent", True)
-        self.setFixedHeight(33)
-        self.setAttribute(Qt.WidgetAttribute.WA_MacShowFocusRect, False)
-        setFont(self)
-
-    def focusOutEvent(self, e) -> None:
-        QLineEdit.focusOutEvent(self, e)
-
-    def focusInEvent(self, e) -> None:
-        QLineEdit.focusInEvent(self, e)
 
 
 class WizardSectionsCommonMixin:
@@ -191,7 +166,7 @@ class WizardSectionsCommonMixin:
         control_row = QHBoxLayout()
         control_row.setContentsMargins(18, 0, 0, 2)
         control_row.setSpacing(8)
-        value_input = _WeightLineEdit(parent)
+        value_input = LineEdit(parent)
         value_input.setFixedWidth(52)
         value_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         value_input.setText(str(slider.value()))
@@ -201,7 +176,7 @@ class WizardSectionsCommonMixin:
         control_row.addWidget(slider, 1)
         control_row.addWidget(value_input)
         if show_percent:
-            percent_label = QLabel("%", parent)
+            percent_label = BodyLabel("%", parent)
             percent_label.setFixedWidth(12)
             percent_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             _apply_label_color(percent_label, "#666666", "#bfbfbf")
@@ -414,7 +389,7 @@ class WizardSectionsCommonMixin:
     ) -> QWidget:
         media_items = self._media_items_for(idx, scope, media_index)
         if not media_items:
-            label = QLabel(text, parent)
+            label = BodyLabel(text, parent)
             label.setWordWrap(True)
             if text_width > 0:
                 label.setMinimumWidth(min(96, text_width))

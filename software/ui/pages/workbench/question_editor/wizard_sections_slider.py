@@ -2,7 +2,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, InfoBadge, LineEdit, PushButton, SegmentedWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
@@ -157,7 +157,7 @@ class WizardSectionsSliderMixin:
 
         has_jump = bool(info_entry.get("has_jump"))
         for opt_idx in range(options):
-            num_label = QLabel(f"{opt_idx + 1}.", card)
+            num_label = BodyLabel(f"{opt_idx + 1}.", card)
             num_label.setFixedWidth(24)
             apply_font(num_label, px=12)
             _apply_label_color(num_label, "#888888", "#a6a6a6")

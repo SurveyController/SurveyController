@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
@@ -11,7 +11,7 @@ from qfluentwidgets import (
     InfoBadge,
     LineEdit,
     MessageBox,
-    isDarkTheme,
+    SubtitleLabel,
 )
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_meta
@@ -27,7 +27,6 @@ from .multilevel_editor import MultilevelDropdownEditor
 from .question_media_preview import MediaFetcher, QuestionMediaStrip
 from .utils import _apply_label_color, resolve_config_question_num
 from .wizard_attached_select import build_attached_select_section
-from .wizard_tree import _tree_badge_style
 from .wizard_validation import (
     validate_before_accept,
 )
@@ -211,10 +210,12 @@ class WizardCardsMixin:
         entry: QuestionEntry,
         info_entry: SurveyQuestionMeta,
         parent: QWidget,
-    ) -> list[QWidget]:
-        badge_specs = [
-            (_get_entry_type_label(entry), "#0f6cbd", "#63b3ff"),
-            ("必答" if bool(info_entry.required) else "非必答", "#8a3ffc", "#c7a8ff"),
+    ) -> list[InfoBadge]:
+        badges = [
+            self._make_badge(_get_entry_type_label(entry), "#0f6cbd", "#63b3ff", parent),
+            self._make_badge(
+                "必答" if bool(info_entry.required) else "非必答", "#8a3ffc", "#c7a8ff", parent
+            ),
         ]
 
         media_items = info_entry.question_media
@@ -228,20 +229,13 @@ class WizardCardsMixin:
                     has_media = True
                     break
         if has_media:
-            badge_specs.append(("图片题", "#0f766e", "#4fd1c5"))
+            badges.append(self._make_badge("图片题", "#0f766e", "#4fd1c5", parent))
         if bool(info_entry.has_display_condition):
-            badge_specs.append(("条件显示", "#166534", "#4ade80"))
+            badges.append(self._make_badge("条件显示", "#166534", "#4ade80", parent))
         if bool(info_entry.has_dependent_display_logic):
-            badge_specs.append(("控制后续", "#0f766e", "#67e8f9"))
+            badges.append(self._make_badge("控制后续", "#0f766e", "#67e8f9", parent))
         if bool(info_entry.has_jump):
-            badge_specs.append(("跳题", "#b45309", "#fbbf24"))
-        dark = isDarkTheme()
-        badges: list[QWidget] = []
-        for text, light, dark_color in badge_specs:
-            badge = QLabel(text, parent)
-            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            badge.setStyleSheet(_tree_badge_style(dark_color if dark else light, dark))
-            badges.append(badge)
+            badges.append(self._make_badge("跳题", "#b45309", "#fbbf24", parent))
         return badges
 
     def _show_validation_error(
@@ -330,7 +324,7 @@ class WizardCardsMixin:
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(10)
-        title = QLabel(f"{qnum or idx + 1}.", card)
+        title = SubtitleLabel(f"{qnum or idx + 1}.", card)
         if entry.question_type != "multilevel_dropdown":
             apply_font(title, px=16, weight=QFont.Weight.DemiBold)
         title_row.addWidget(title)
@@ -340,7 +334,7 @@ class WizardCardsMixin:
         card_layout.addLayout(title_row)
 
         if title_text:
-            desc = QLabel(title_text, card)
+            desc = BodyLabel(title_text, card)
             desc.setWordWrap(True)
             desc.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
             if entry.question_type != "multilevel_dropdown":

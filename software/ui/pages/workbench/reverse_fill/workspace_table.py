@@ -2,41 +2,41 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QTableWidgetItem
-from qfluentwidgets import TableWidget
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QTableWidgetItem, QWidget
+from qfluentwidgets import BodyLabel, TableWidget
 
+from software.ui.helpers.theme_style import apply_transparent_surface
 from software.ui.pages.workbench.reverse_fill.logic import ReverseFillPlanItem
+from software.ui.pages.workbench.reverse_fill.workspace_views import make_status_badge
 from software.ui.pages.workbench.shared.table_helpers import set_table_text
 
-_STATUS_ICON_COLORS = {
-    "success": "#16a34a",
-    "warning": "#d97706",
-    "error": "#dc2626",
-    "info": "#2563eb",
-}
-_STATUS_ICON_CACHE: dict[str, QIcon] = {}
 
+class _StatusCellWidget(QWidget):
+    def __init__(self, label: str, badge_level: str, parent: QWidget) -> None:
+        super().__init__(parent)
+        apply_transparent_surface(self)
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(8, 0, 8, 0)
+        self._layout.setSpacing(6)
+        self._layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        self.badge_level = badge_level
+        self.badge = make_status_badge(badge_level, self)
+        self.label = BodyLabel(label, self)
+        self._layout.addWidget(self.badge)
+        self._layout.addWidget(self.label)
+        self._layout.addStretch(1)
 
-def _status_icon(badge_level: str) -> QIcon:
-    normalized = str(badge_level or "info").strip().lower()
-    if normalized not in _STATUS_ICON_COLORS:
-        normalized = "info"
-    cached = _STATUS_ICON_CACHE.get(normalized)
-    if cached is not None:
-        return cached
-    pixmap = QPixmap(14, 14)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(_STATUS_ICON_COLORS[normalized]))
-    painter.drawEllipse(2, 2, 10, 10)
-    painter.end()
-    icon = QIcon(pixmap)
-    _STATUS_ICON_CACHE[normalized] = icon
-    return icon
+    def update_status(self, label: str, badge_level: str) -> None:
+        if self.label.text() != label:
+            self.label.setText(label)
+        if self.badge_level != badge_level:
+            new_badge = make_status_badge(badge_level, self)
+            old_badge = self.badge
+            self._layout.replaceWidget(old_badge, new_badge)
+            old_badge.deleteLater()
+            self.badge = new_badge
+            self.badge_level = badge_level
 
 
 def render_mapping_table_rows(
@@ -57,7 +57,6 @@ def render_mapping_table_rows(
         vheader = table.verticalHeader()
         if vheader is not None and vheader.defaultSectionSize() < 40:
             vheader.setDefaultSectionSize(40)
-        table.setIconSize(QSize(14, 14))
         table.setRowCount(len(visible_items))
         for row_index, item in enumerate(visible_items):
             set_table_text(table, row_index, 0, item.question_label)
@@ -84,17 +83,13 @@ def set_status_cell(
 ) -> None:
     item = table.item(row, column)
     if item is None:
-        item = QTableWidgetItem(label)
-        item.setIcon(_status_icon(badge_level))
-        item.setData(Qt.ItemDataRole.UserRole, label)
-        item.setData(Qt.ItemDataRole.UserRole + 1, badge_level)
-        item.setToolTip(label)
+        item = QTableWidgetItem("")
         table.setItem(row, column, item)
-        return
-    if item.text() != label:
-        item.setText(label)
+    if item.data(Qt.ItemDataRole.UserRole) != label:
         item.setData(Qt.ItemDataRole.UserRole, label)
         item.setToolTip(label)
-    if item.data(Qt.ItemDataRole.UserRole + 1) != badge_level:
-        item.setIcon(_status_icon(badge_level))
-        item.setData(Qt.ItemDataRole.UserRole + 1, badge_level)
+    existing = table.cellWidget(row, column)
+    if isinstance(existing, _StatusCellWidget):
+        existing.update_status(label, badge_level)
+        return
+    table.setCellWidget(row, column, _StatusCellWidget(label, badge_level, table))

@@ -4,8 +4,10 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QTreeWidgetItem, QWidget
-from qfluentwidgets import BodyLabel, TreeWidget, isDarkTheme
+from PySide6.QtWidgets import QHBoxLayout, QTreeWidgetItem, QWidget
+from qfluentwidgets import BodyLabel, TreeWidget
+
+from software.ui.helpers.theme_style import apply_font
 
 from .constants import _get_entry_type_label
 from .utils import _shorten_text, resolve_config_question_num
@@ -14,24 +16,6 @@ _VIEW_LOGIC = "logic"
 _VIEW_SEQUENTIAL = "sequential"
 _TREE_INDEX_ROLE = int(Qt.ItemDataRole.UserRole) + 101
 _TREE_RELATION_TARGET_ROLE = _TREE_INDEX_ROLE + 1
-
-_TREE_BADGE_STYLES: dict[tuple[str, bool], str] = {}
-
-
-def _tree_badge_style(bg: str, dark: bool) -> str:
-    key = (bg, dark)
-    cached = _TREE_BADGE_STYLES.get(key)
-    if cached is not None:
-        return cached
-    fg = "#111827" if dark else "#ffffff"
-    style = (
-        f"background-color: {bg}; color: {fg}; border-radius: 9px;"
-        " padding: 1px 6px; font-size: 11px; font-weight: 600;"
-    )
-    _TREE_BADGE_STYLES[key] = style
-    return style
-
-
 _TREE_IMMEDIATE_WIDGET_LIMIT = 24
 
 
@@ -54,24 +38,7 @@ class WizardTreeMixin:
     def _visible_indices_for_mode(self) -> list[int]:
         return list(range(len(self.entries)))
 
-    def _make_tree_badge(
-        self, text: str, light: str, dark: str, parent: QWidget, is_dark: bool
-    ) -> QLabel:
-        badge = QLabel(text, parent)
-        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        badge.setStyleSheet(_tree_badge_style(dark if is_dark else light, is_dark))
-        return badge
-
-    def _build_tree_question_widget(
-        self,
-        idx: int,
-        parent: QWidget,
-        *,
-        num_font: QFont,
-        title_font: QFont,
-        is_dark: bool,
-        lightweight: bool = False,
-    ) -> QWidget:
+    def _build_tree_question_widget(self, idx: int, parent: QWidget) -> QWidget:
         info = self._get_entry_info(idx)
         entry = self.entries[idx]
         qnum = resolve_config_question_num(info, idx + 1) or idx + 1
@@ -82,30 +49,19 @@ class WizardTreeMixin:
         row_layout.setContentsMargins(0, 0, 0, 0)
         row_layout.setSpacing(6)
 
-        label_cls = QLabel if lightweight else BodyLabel
-        number_label = label_cls(f"{qnum}.", row)
-        number_label.setFont(num_font)
+        number_label = BodyLabel(f"{qnum}.", row)
+        apply_font(number_label, px=13, weight=QFont.Weight.DemiBold)
         row_layout.addWidget(number_label, 0, Qt.AlignmentFlag.AlignLeft)
 
-        type_badge = self._make_tree_badge(
-            _get_entry_type_label(entry), "#0f6cbd", "#63b3ff", row, is_dark
-        )
+        type_badge = self._make_badge(_get_entry_type_label(entry), "#0f6cbd", "#63b3ff", row)
         row_layout.addWidget(type_badge, 0, Qt.AlignmentFlag.AlignLeft)
 
-        title_label = label_cls(_shorten_text(title, 12), row)
-        title_label.setFont(title_font)
+        title_label = BodyLabel(_shorten_text(title, 12), row)
+        apply_font(title_label, px=13)
         row_layout.addWidget(title_label, 1)
         return row
 
-    def _build_tree_relation_widget(
-        self,
-        relation: Any,
-        parent: QWidget,
-        *,
-        rel_font: QFont,
-        is_dark: bool,
-        lightweight: bool = False,
-    ) -> QWidget:
+    def _build_tree_relation_widget(self, relation: Any, parent: QWidget) -> QWidget:
         row = QWidget(parent)
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
@@ -113,15 +69,14 @@ class WizardTreeMixin:
 
         relation_kind = str(getattr(relation, "kind", "") or "").strip().lower()
         if relation_kind == "jump":
-            badge = self._make_tree_badge("跳题", "#b45309", "#fbbf24", row, is_dark)
+            badge = self._make_badge("跳题", "#b45309", "#fbbf24", row)
             row_layout.addWidget(badge, 0, Qt.AlignmentFlag.AlignLeft)
         elif relation_kind == "display":
-            badge = self._make_tree_badge("条件", "#166534", "#4ade80", row, is_dark)
+            badge = self._make_badge("条件", "#166534", "#4ade80", row)
             row_layout.addWidget(badge, 0, Qt.AlignmentFlag.AlignLeft)
 
-        label_cls = QLabel if lightweight else BodyLabel
-        label = label_cls(_shorten_text(str(getattr(relation, "label", "") or ""), 24), row)
-        label.setFont(rel_font)
+        label = BodyLabel(_shorten_text(str(getattr(relation, "label", "") or ""), 24), row)
+        apply_font(label, px=12)
         row_layout.addWidget(label, 1)
         return row
 
@@ -135,35 +90,13 @@ class WizardTreeMixin:
         item = deferred.pop(idx, None)
         if item is None:
             return
-        num_font, title_font, rel_font, is_dark = self._tree_render_context
         item.setText(0, "")
-        tree.setItemWidget(
-            item,
-            0,
-            self._build_tree_question_widget(
-                idx,
-                tree,
-                num_font=num_font,
-                title_font=title_font,
-                is_dark=is_dark,
-                lightweight=True,
-            ),
-        )
+        tree.setItemWidget(item, 0, self._build_tree_question_widget(idx, tree))
         deferred_rels = getattr(self, "_deferred_tree_relations", None)
         if deferred_rels:
             for rel_item, relation in deferred_rels.pop(idx, ()):
                 rel_item.setText(0, "")
-                tree.setItemWidget(
-                    rel_item,
-                    0,
-                    self._build_tree_relation_widget(
-                        relation,
-                        tree,
-                        rel_font=rel_font,
-                        is_dark=is_dark,
-                        lightweight=True,
-                    ),
-                )
+                tree.setItemWidget(rel_item, 0, self._build_tree_relation_widget(relation, tree))
 
     def _populate_tree(self) -> None:
         tree = self._tree_widget
@@ -176,16 +109,6 @@ class WizardTreeMixin:
         self._deferred_tree_items: dict[int, QTreeWidgetItem] = {}
         self._deferred_tree_relations: dict[int, list[tuple[QTreeWidgetItem, Any]]] = {}
 
-        base_font = tree.font()
-        num_font = QFont(base_font)
-        num_font.setPixelSize(13)
-        num_font.setWeight(QFont.Weight.DemiBold)
-        title_font = QFont(base_font)
-        title_font.setPixelSize(13)
-        rel_font = QFont(base_font)
-        rel_font.setPixelSize(12)
-        is_dark = isDarkTheme()
-        self._tree_render_context = (num_font, title_font, rel_font, is_dark)
         show_logic = (
             self._current_view_mode == _VIEW_LOGIC and not self._logic_tree_state.has_unknown_logic
         )
@@ -225,17 +148,7 @@ class WizardTreeMixin:
                     page_item.addChild(item)
                     self._tree_question_items[idx] = item
                     if mount_now:
-                        tree.setItemWidget(
-                            item,
-                            0,
-                            self._build_tree_question_widget(
-                                idx,
-                                tree,
-                                num_font=num_font,
-                                title_font=title_font,
-                                is_dark=is_dark,
-                            ),
-                        )
+                        tree.setItemWidget(item, 0, self._build_tree_question_widget(idx, tree))
                     else:
                         self._deferred_tree_items[idx] = item
                     mounted_count += 1
@@ -276,12 +189,7 @@ class WizardTreeMixin:
                                     tree.setItemWidget(
                                         relation_item,
                                         0,
-                                        self._build_tree_relation_widget(
-                                            relation,
-                                            tree,
-                                            rel_font=rel_font,
-                                            is_dark=is_dark,
-                                        ),
+                                        self._build_tree_relation_widget(relation, tree),
                                     )
                                 else:
                                     deferred_rel_list.append((relation_item, relation))
