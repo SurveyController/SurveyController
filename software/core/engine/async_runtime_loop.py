@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from typing import Any, Optional
+from typing import Any
 
 from surveycore.core.engine.async_events import AsyncRunContext, ThreadEventProxy
 from surveycore.core.engine.async_scheduler import AsyncScheduler
@@ -60,6 +60,7 @@ class AsyncSlotRunner:
         run_context: AsyncRunContext,
         scheduler: AsyncScheduler,
         runtime_bridge: RuntimeControlPort | None = None,
+        precomputed_block_reason: str | None = None,
     ) -> None:
         self.slot_id = max(1, int(slot_id or 1))
         self.slot_label = f"Slot-{self.slot_id}"
@@ -68,6 +69,7 @@ class AsyncSlotRunner:
         self.run_context = run_context
         self.scheduler = scheduler
         self.runtime_bridge = runtime_bridge
+        self._precomputed_block_reason = precomputed_block_reason
         self.stop_proxy = ThreadEventProxy(run_context.stop_event, loop=asyncio.get_running_loop())
         self.stop_policy = RunStopPolicy(config, state, runtime_bridge)
         self.proxy_session = AsyncProxySession(state=state)
@@ -175,7 +177,7 @@ class AsyncSlotRunner:
     def _release_round_resources(self, *, requeue_reverse_fill: bool) -> None:
         self.round_resources.release_round_resources(requeue_reverse_fill=requeue_reverse_fill)
 
-    async def _select_session_proxy_and_ua(self) -> tuple[Optional[str], Optional[str]]:
+    async def _select_session_proxy_and_ua(self) -> tuple[str | None, str | None]:
         return None, await self.proxy_session.select_user_agent()
 
     def _release_session_proxy(self) -> None:
@@ -481,7 +483,11 @@ class AsyncSlotRunner:
 
     async def run(self) -> None:
         try:
-            block_reason = self.http_submitter.resolve_block_reason()
+            block_reason = (
+                self._precomputed_block_reason
+                if self._precomputed_block_reason is not None
+                else self.http_submitter.resolve_block_reason()
+            )
             if block_reason:
                 self._block_http_runtime(block_reason)
                 return

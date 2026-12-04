@@ -1,5 +1,5 @@
 import html
-from typing import TYPE_CHECKING, Any, List, Tuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import (
     QEvent,
@@ -16,29 +16,29 @@ from PySide6.QtWidgets import (
 )
 from qfluentwidgets import ListWidget, SearchLineEdit, isDarkTheme
 from shiboken6 import isValid
-
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from .constants import _get_entry_type_label
-from .wizard_search_popup import (
-    QuestionSearchCompleterDelegate,
-    SEARCH_RESULT_DETAIL_ROLE,
-    SEARCH_RESULT_INDEX_ROLE,
-    SEARCH_RESULT_TITLE_ROLE,
-    apply_search_popup_style,
-)
 from .utils import (
     _apply_label_color,
     _shorten_text,
     resolve_config_question_num,
 )
+from .wizard_search_popup import (
+    SEARCH_RESULT_DETAIL_ROLE,
+    SEARCH_RESULT_INDEX_ROLE,
+    SEARCH_RESULT_TITLE_ROLE,
+    QuestionSearchCompleterDelegate,
+    apply_search_popup_style,
+)
 
 
 class WizardSearchMixin:
     if TYPE_CHECKING:
-        entries: List[Any]
+        entries: list[Any]
         _question_search_cache: dict[int, str]
-        _search_match_indices: List[int]
+        _searchable_sections_cache: dict[int, list[tuple[str, str, str]]]
+        _search_match_indices: list[int]
         _last_search_keyword: str
         _last_search_match_cursor: int
         _search_status_label: Any
@@ -59,7 +59,9 @@ class WizardSearchMixin:
         return "".join(raw.lower().split())
 
     @staticmethod
-    def _build_search_highlight_html(text: str, keyword: str) -> str:
+    def _build_search_highlight_html(
+        text: str, keyword: str, *, highlight_style: str | None = None
+    ) -> str:
         raw_text = str(text or "")
         raw_keyword = str(keyword or "").strip()
         if not raw_text:
@@ -69,36 +71,40 @@ class WizardSearchMixin:
 
         lower_text = raw_text.lower()
         lower_keyword = raw_keyword.lower()
-        pieces: List[str] = []
-        cursor = 0
-        if isDarkTheme():
-            highlight_style = (
-                "background-color: rgba(99, 179, 255, 0.30); "
-                "color: #ffffff; border-radius: 3px; font-weight: 600;"
-            )
-        else:
-            highlight_style = (
-                "background-color: rgba(15, 108, 189, 0.16); "
-                "color: #0f6cbd; border-radius: 3px; font-weight: 600;"
-            )
+        start = lower_text.find(lower_keyword)
+        if start < 0:
+            return html.escape(raw_text)
 
-        while True:
-            start = lower_text.find(lower_keyword, cursor)
-            if start < 0:
-                pieces.append(html.escape(raw_text[cursor:]))
-                break
+        pieces: list[str] = []
+        cursor = 0
+        if highlight_style is None:
+            if isDarkTheme():
+                highlight_style = (
+                    "background-color: rgba(99, 179, 255, 0.30); "
+                    "color: #ffffff; border-radius: 3px; font-weight: 600;"
+                )
+            else:
+                highlight_style = (
+                    "background-color: rgba(15, 108, 189, 0.16); "
+                    "color: #0f6cbd; border-radius: 3px; font-weight: 600;"
+                )
+
+        kw_len = len(raw_keyword)
+        while start >= 0:
             if start > cursor:
                 pieces.append(html.escape(raw_text[cursor:start]))
-            matched = raw_text[start : start + len(raw_keyword)]
-            escaped = html.escape(matched)
-            pieces.append(f'<span style="{highlight_style}">{escaped}</span>')
-            cursor = start + len(raw_keyword)
+            matched = raw_text[start : start + kw_len]
+            pieces.append(f'<span style="{highlight_style}">{html.escape(matched)}</span>')
+            cursor = start + kw_len
+            start = lower_text.find(lower_keyword, cursor)
+        if cursor < len(raw_text):
+            pieces.append(html.escape(raw_text[cursor:]))
         return "".join(pieces)
 
-    def _iter_searchable_sections(self, idx: int) -> List[Tuple[str, str]]:
+    def _iter_searchable_sections(self, idx: int) -> list[tuple[str, str]]:
         info = self._get_entry_info(idx)
         entry = self.entries[idx] if 0 <= idx < len(self.entries) else None
-        sections: List[Tuple[str, str]] = []
+        sections: list[tuple[str, str]] = []
 
         title_text = str(info.get("title") or getattr(entry, "question_title", "") or "").strip()
         if title_text:
@@ -138,21 +144,36 @@ class WizardSearchMixin:
                 sections.append((label, text))
         return sections
 
+    def _get_cached_searchable_sections(self, idx: int) -> list[tuple[str, str, str]]:
+        cache = getattr(self, "_searchable_sections_cache", None)
+        if cache is None:
+            cache = {}
+            self._searchable_sections_cache = cache
+        cached = cache.get(idx)
+        if cached is not None:
+            return cached
+        sections = [
+            (label, text, self._normalize_search_text(text))
+            for label, text in self._iter_searchable_sections(idx)
+        ]
+        cache[idx] = sections
+        return sections
+
     def _build_question_search_text(self, idx: int) -> str:
         cached = self._question_search_cache.get(idx)
         if cached is not None:
             return cached
 
         info = self._get_entry_info(idx)
-        chunks: List[str] = [str(resolve_config_question_num(info, idx + 1) or idx + 1)]
-        for _label, text in self._iter_searchable_sections(idx):
-            chunks.append(text)
+        chunks: list[str] = [str(resolve_config_question_num(info, idx + 1) or idx + 1)]
+        for _label, _text, normalized_text in self._get_cached_searchable_sections(idx):
+            chunks.append(normalized_text)
 
-        normalized = self._normalize_search_text(" ".join(chunks))
+        normalized = "".join(chunks)
         self._question_search_cache[idx] = normalized
         return normalized
 
-    def _find_matching_question_indices(self, keyword: str) -> List[int]:
+    def _find_matching_question_indices(self, keyword: str) -> list[int]:
         normalized_keyword = self._normalize_search_text(keyword)
         if not normalized_keyword:
             return []
@@ -248,7 +269,14 @@ class WizardSearchMixin:
 
         return cast(Any, super()).eventFilter(watched, event)
 
-    def _build_search_result_item(self, idx: int, keyword: str) -> QListWidgetItem:
+    def _build_search_result_item(
+        self,
+        idx: int,
+        keyword: str,
+        *,
+        normalized_keyword: str | None = None,
+        highlight_style: str | None = None,
+    ) -> QListWidgetItem:
         info = self._get_entry_info(idx)
         entry = self.entries[idx] if 0 <= idx < len(self.entries) else None
         qnum = str(resolve_config_question_num(info, idx + 1) or idx + 1)
@@ -257,22 +285,29 @@ class WizardSearchMixin:
         title_preview = _shorten_text(title_text or f"[{type_text}]", 48)
         title_line = f"第{qnum}题  [{type_text}] {title_preview}"
 
-        normalized_keyword = self._normalize_search_text(keyword)
+        norm_kw = (
+            self._normalize_search_text(keyword)
+            if normalized_keyword is None
+            else normalized_keyword
+        )
         detail_line = f"题号：第{qnum}题"
-        for label, text in self._iter_searchable_sections(idx):
-            if normalized_keyword and normalized_keyword in self._normalize_search_text(text):
-                detail_line = f"{label}：{_shorten_text(text, 80)}"
-                break
+        if norm_kw:
+            for label, text, norm_text in self._get_cached_searchable_sections(idx):
+                if norm_kw in norm_text:
+                    detail_line = f"{label}：{_shorten_text(text, 80)}"
+                    break
 
         item = QListWidgetItem(title_line)
         item.setData(SEARCH_RESULT_INDEX_ROLE, idx)
         item.setData(
             SEARCH_RESULT_TITLE_ROLE,
-            self._build_search_highlight_html(title_line, keyword),
+            self._build_search_highlight_html(title_line, keyword, highlight_style=highlight_style),
         )
         item.setData(
             SEARCH_RESULT_DETAIL_ROLE,
-            self._build_search_highlight_html(detail_line, keyword),
+            self._build_search_highlight_html(
+                detail_line, keyword, highlight_style=highlight_style
+            ),
         )
         return item
 
@@ -283,7 +318,7 @@ class WizardSearchMixin:
             return
         popup.hide()
 
-    def _refresh_search_popup(self, raw_keyword: str, matches: List[int]) -> None:
+    def _refresh_search_popup(self, raw_keyword: str, matches: list[int]) -> None:
         if not self._is_alive_widget(self._search_popup):
             self._search_popup = None
             return
@@ -291,15 +326,36 @@ class WizardSearchMixin:
             return
 
         popup = self._search_popup
-        popup.clear()
         raw_keyword = str(raw_keyword or "").strip()
         if not raw_keyword or not matches:
+            popup.clear()
             self._hide_search_popup()
             return
 
+        normalized_keyword = self._normalize_search_text(raw_keyword)
+        highlight_style = (
+            "background-color: rgba(99, 179, 255, 0.30); "
+            "color: #ffffff; border-radius: 3px; font-weight: 600;"
+            if isDarkTheme()
+            else "background-color: rgba(15, 108, 189, 0.16); "
+            "color: #0f6cbd; border-radius: 3px; font-weight: 600;"
+        )
         visible_matches = matches[:30]
-        for idx in visible_matches:
-            popup.addItem(self._build_search_result_item(idx, raw_keyword))
+        prev_updates = popup.updatesEnabled()
+        popup.setUpdatesEnabled(False)
+        try:
+            popup.clear()
+            for idx in visible_matches:
+                popup.addItem(
+                    self._build_search_result_item(
+                        idx,
+                        raw_keyword,
+                        normalized_keyword=normalized_keyword,
+                        highlight_style=highlight_style,
+                    )
+                )
+        finally:
+            popup.setUpdatesEnabled(prev_updates)
 
         if not self.isVisible() or not self._search_edit.isVisible():
             self._hide_search_popup()
@@ -307,9 +363,7 @@ class WizardSearchMixin:
 
         popup.setCurrentRow(-1)
         popup_width = max(520, self._search_edit.width())
-        content_height = 0
-        for row in range(popup.count()):
-            content_height += max(44, popup.sizeHintForRow(row))
+        content_height = popup.count() * 52
         popup_height = min(320, content_height + popup.frameWidth() * 2 + 4)
         popup.resize(popup_width, max(52, popup_height))
         search_pos = self._search_edit.mapToGlobal(QPoint(0, self._search_edit.height() + 4))
@@ -321,7 +375,7 @@ class WizardSearchMixin:
     def _jump_to_question_from_search(
         self,
         target_idx: int,
-        matches: List[int],
+        matches: list[int],
         raw_keyword: str,
         match_cursor: int,
     ) -> None:

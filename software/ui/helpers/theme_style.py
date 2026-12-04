@@ -5,6 +5,10 @@ from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import ScrollArea, isDarkTheme
 
+from software.ui.helpers.qfluent_compat import install_qfluent_stylesheet_cache
+
+install_qfluent_stylesheet_cache()
+
 
 def apply_transparent_surface(widget: QWidget, *, borderless: bool = False) -> None:
     widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)

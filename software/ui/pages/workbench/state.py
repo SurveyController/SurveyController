@@ -1,19 +1,35 @@
 from __future__ import annotations
 
-from copy import deepcopy
-from dataclasses import replace
+import copy
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
 
+from software.core.config.codec import (
+    _clone_plain,
+    build_runtime_config_snapshot,
+    clone_question_entries,
+    clone_questions_info,
+)
 from software.core.config.schema import RuntimeConfig
 from software.providers.common import detect_survey_provider, normalize_survey_parse_url
 from software.ui.pages.workbench.question_editor.utils import (
     build_entry_info_list,
     migrate_question_ids,
 )
+
+_COLLECTION_FIELDS = frozenset(
+    {
+        "question_entries",
+        "questions_info",
+        "answer_rules",
+        "dimension_groups",
+        "random_ua_ratios",
+    }
+)
+_ALL_CONFIG_FIELDS = frozenset(RuntimeConfig.__dataclass_fields__)
 
 
 class WorkbenchState(QObject):
@@ -30,32 +46,72 @@ class WorkbenchState(QObject):
 
     @property
     def questions_info(self) -> list[SurveyQuestionMeta]:
-        return deepcopy(self._config.questions_info or [])
+        return clone_questions_info(
+            self._config.questions_info or [],
+            default_provider=self._config.survey_provider or "wjx",
+        )
 
     @property
     def entry_questions_info(self) -> list[SurveyQuestionMeta]:
-        return deepcopy(self._entry_questions_info)
+        return clone_questions_info(
+            self._entry_questions_info,
+            default_provider=self._config.survey_provider or "wjx",
+        )
+
+    @property
+    def survey_title(self) -> str:
+        return str(self._config.survey_title or "")
+
+    @property
+    def survey_provider(self) -> str:
+        return str(self._config.survey_provider or "wjx")
 
     def snapshot(self) -> RuntimeConfig:
-        return deepcopy(self._config)
+        return build_runtime_config_snapshot(self._config)
 
     def apply_config(self, config: RuntimeConfig) -> None:
-        self._config = deepcopy(config)
+        self._config = build_runtime_config_snapshot(config)
         self._config.url = normalize_survey_parse_url(self._config.url)
         self._prepare_entries()
-        self.configChanged.emit(self.snapshot(), frozenset(self._config.__dataclass_fields__))
+        self.configChanged.emit(self.snapshot(), _ALL_CONFIG_FIELDS)
 
     def update_settings(self, **changes: Any) -> None:
-        updated = replace(self._config, **deepcopy(changes))
-        changed_fields = frozenset(
-            field for field, value in changes.items() if getattr(self._config, field) != value
-        )
+        if not changes:
+            return
+        changed_fields: set[str] = set()
+        for field_name, value in changes.items():
+            if getattr(self._config, field_name) != value:
+                changed_fields.add(field_name)
         if not changed_fields:
             return
+        updated = copy.copy(self._config)
+        for field_name in changed_fields:
+            value = changes[field_name]
+            if field_name == "question_entries":
+                setattr(updated, field_name, clone_question_entries(value))
+            elif field_name == "questions_info":
+                setattr(
+                    updated,
+                    field_name,
+                    clone_questions_info(
+                        value,
+                        default_provider=str(
+                            changes.get("survey_provider", self._config.survey_provider) or "wjx"
+                        ),
+                    ),
+                )
+            elif field_name in _COLLECTION_FIELDS:
+                setattr(updated, field_name, _clone_plain(value))
+            else:
+                setattr(updated, field_name, value)
         self._config = updated
-        if changed_fields & {"question_entries", "questions_info"}:
+        frozen_changed = frozenset(changed_fields)
+        if frozen_changed & {"question_entries", "questions_info"}:
             self._prepare_entries()
-        self.configChanged.emit(self.snapshot(), changed_fields)
+        emitted = (
+            self.snapshot() if (frozen_changed & _COLLECTION_FIELDS) else copy.copy(self._config)
+        )
+        self.configChanged.emit(emitted, frozen_changed)
 
     def set_url(self, url: str) -> None:
         text = url.strip()
@@ -69,9 +125,12 @@ class WorkbenchState(QObject):
     def set_entries(
         self, entries: list[QuestionEntry], info: list[SurveyQuestionMeta] | None = None
     ) -> None:
-        self._config.question_entries = deepcopy(list(entries))
+        self._config.question_entries = clone_question_entries(entries)
         if info is not None:
-            self._config.questions_info = deepcopy(ensure_survey_question_metas(info))
+            self._config.questions_info = clone_questions_info(
+                ensure_survey_question_metas(info),
+                default_provider=self._config.survey_provider or "wjx",
+            )
         self._prepare_entries()
         self.configChanged.emit(
             self.snapshot(),
@@ -88,7 +147,7 @@ class WorkbenchState(QObject):
                 entry.question_title = str(question.title or "").strip()
 
     def get_entries(self) -> list[QuestionEntry]:
-        return deepcopy(self._config.question_entries)
+        return clone_question_entries(self._config.question_entries)
 
     def has_question_entries(self) -> bool:
         return bool(self._config.question_entries)

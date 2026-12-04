@@ -1,33 +1,35 @@
-import os
 import logging
+import os
 from datetime import datetime
+
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
     QFileDialog,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtGui import QFont, QTextCursor
-from shiboken6 import isValid
 from qfluentwidgets import (
     InfoBarPosition,
+    PlainTextEdit,
     isDarkTheme,
     qconfig,
-    PlainTextEdit,
 )
-from software.ui.helpers.message_bar import InfoBar
-from software.ui.helpers.theme_style import apply_log_terminal_style, apply_transparent_surface
-from software.logging.log_utils import (
-    LOG_BUFFER_HANDLER,
-    export_full_log_to_file,
-    log_suppressed_exception,
-)
+from shiboken6 import isValid
+
 from software.app.config import LOG_BUFFER_CAPACITY, LOG_REFRESH_INTERVAL_MS
 from software.app.user_paths import (
     get_last_session_log_path,
     get_user_local_data_root,
     get_user_logs_directory,
 )
+from software.logging.log_utils import (
+    LOG_BUFFER_HANDLER,
+    export_full_log_to_file,
+    log_suppressed_exception,
+)
+from software.ui.helpers.message_bar import InfoBar
+from software.ui.helpers.theme_style import apply_log_terminal_style, apply_transparent_surface
 from software.ui.widgets.log_highlighter import LogHighlighter
 
 LOG_COLORS_DARK = {
@@ -59,6 +61,7 @@ class LogPage(QWidget):
         self._embedded = bool(embedded)
         self._force_full_refresh = True
         self._last_seen_record = None
+        self._last_seen_seq = 0
         self._stick_to_bottom = True
         self._last_version = -1
         self._refresh_pending = False
@@ -174,53 +177,46 @@ class LogPage(QWidget):
         old_max = scrollbar.maximum()
         stick_to_bottom = self._stick_to_bottom
 
-        records = LOG_BUFFER_HANDLER.get_records()
+        if not self._force_full_refresh and self._last_seen_seq > 0:
+            new_entries, reset_required = LOG_BUFFER_HANDLER.get_records_since(self._last_seen_seq)
+            if not reset_required:
+                if new_entries:
+                    new_lines = [
+                        entry.text if hasattr(entry, "text") else str(entry)
+                        for entry in new_entries
+                    ]
+                    self.log_view.appendPlainText("\n".join(new_lines))
+                    self._last_seen_record = new_entries[-1]
+                    self._last_seen_seq = int(getattr(new_entries[-1], "seq", 0) or 0)
+                self._last_version = current_version
+                if stick_to_bottom:
+                    scrollbar.setValue(scrollbar.maximum())
+                else:
+                    self._restore_scroll_position(scrollbar, old_value, old_max)
+                return
+            records = new_entries
+        else:
+            records = LOG_BUFFER_HANDLER.get_records()
+
         if not records:
             if self._force_full_refresh:
                 self.log_view.clear()
                 self._force_full_refresh = False
             self._last_seen_record = None
+            self._last_seen_seq = 0
             self._last_version = current_version
             return
 
-        if not self._force_full_refresh and self._last_seen_record is not None:
-            last_index = -1
-            for idx, entry in enumerate(records):
-                if entry is self._last_seen_record:
-                    last_index = idx
-                    break
-            if last_index != -1 and last_index < len(records) - 1:
-                new_entries = records[last_index + 1 :]
-
-                new_lines = []
-                for entry in new_entries:
-                    text = entry.text if hasattr(entry, "text") else str(entry)
-                    new_lines.append(text)
-
-                if new_lines:
-                    self.log_view.appendPlainText("\n".join(new_lines))
-
-                self._last_seen_record = records[-1]
-                self._last_version = current_version
-
-                if stick_to_bottom:
-                    self.log_view.moveCursor(QTextCursor.MoveOperation.End)
-                else:
-                    self._restore_scroll_position(scrollbar, old_value, old_max)
-                return
-
-        lines = []
-        for entry in records:
-            text = entry.text if hasattr(entry, "text") else str(entry)
-            lines.append(text)
+        lines = [entry.text if hasattr(entry, "text") else str(entry) for entry in records]
 
         self.log_view.setPlainText("\n".join(lines))
-        self._last_seen_record = records[-1] if records else None
+        self._last_seen_record = records[-1]
+        self._last_seen_seq = int(getattr(records[-1], "seq", 0) or 0)
         self._last_version = current_version
         self._force_full_refresh = False
 
         if stick_to_bottom:
-            self.log_view.moveCursor(QTextCursor.MoveOperation.End)
+            scrollbar.setValue(scrollbar.maximum())
         else:
             self._restore_scroll_position(scrollbar, old_value, old_max)
 
@@ -292,7 +288,7 @@ class LogPage(QWidget):
         try:
             log_path = get_last_session_log_path()
             if os.path.exists(log_path):
-                with open(log_path, "r", encoding="utf-8") as f:
+                with open(log_path, encoding="utf-8") as f:
                     content = f.read()
                 if content.strip():
                     self.log_view.setPlainText(content)

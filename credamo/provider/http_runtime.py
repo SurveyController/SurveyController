@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 import httpx
 from surveycore.core.persona.context import record_answer
@@ -75,6 +77,7 @@ from surveycore.providers.http_progress import update_http_submit_step
 from software.core.config.codec import UserAgentProfile
 from software.core.config.user_agents import DEFAULT_USER_AGENT
 from software.core.task import ExecutionConfig, ExecutionState
+from software.network.http import async_client as async_http_client
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.http.submission import post_submission
 from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
@@ -87,20 +90,34 @@ class _CredamoHttpSession:
     def __init__(self, proxy_address: str | None = None) -> None:
         self.proxy_address = str(proxy_address or "").strip()
         self._client: httpx.AsyncClient | None = None
+        self._manager: Any = None
+        self._storage_key: Any = None
 
-    async def __aenter__(self) -> "_CredamoHttpSession":
-        self._client = httpx.AsyncClient(
+    async def __aenter__(self) -> _CredamoHttpSession:
+        manager = async_http_client._current_client_manager()
+        loop = asyncio.get_running_loop()
+        storage_key, entry, clients_to_close = manager.acquire(
+            loop=loop,
             proxy=_resolve_httpx_proxy(self.proxy_address),
+            verify=True,
             follow_redirects=True,
             trust_env=not bool(self.proxy_address),
-            timeout=None,
         )
+        if clients_to_close:
+            await manager._close_clients(clients_to_close)
+        self._manager = manager
+        self._storage_key = storage_key
+        self._client = entry.client
         return self
 
     async def __aexit__(self, *_exc: Any) -> None:
-        if self._client is not None:
-            await self._client.aclose()
+        manager = self._manager
+        storage_key = self._storage_key
         self._client = None
+        self._manager = None
+        self._storage_key = None
+        if manager is not None and storage_key is not None:
+            await manager.release(storage_key)
 
     def _ensure_client(self) -> httpx.AsyncClient:
         if self._client is None:

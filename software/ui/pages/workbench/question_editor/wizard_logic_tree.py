@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 from surveycore.providers.contracts import (
     LOGIC_PARSE_STATUS_UNKNOWN,
@@ -17,8 +18,8 @@ class LogicRelation:
     kind: str
     source_index: int
     label: str
-    target_question_num: Optional[int]
-    target_index: Optional[int]
+    target_question_num: int | None
+    target_index: int | None
     selectable: bool
     ends_flow: bool = False
 
@@ -26,24 +27,27 @@ class LogicRelation:
 @dataclass
 class LogicTreeState:
     has_unknown_logic: bool
-    page_map: Dict[int, List[int]] = field(default_factory=dict)
-    inbound_summary: Dict[int, str] = field(default_factory=dict)
-    outbound_summary: Dict[int, str] = field(default_factory=dict)
-    search_text: Dict[int, str] = field(default_factory=dict)
-    relations: Dict[int, List[LogicRelation]] = field(default_factory=dict)
+    page_map: dict[int, list[int]] = field(default_factory=dict)
+    inbound_summary: dict[int, str] = field(default_factory=dict)
+    outbound_summary: dict[int, str] = field(default_factory=dict)
+    search_text: dict[int, str] = field(default_factory=dict)
+    relations: dict[int, list[LogicRelation]] = field(default_factory=dict)
 
 
 def _normalize_info_list(
-    info_list: Sequence[SurveyQuestionMeta | Dict[str, Any]],
-) -> List[SurveyQuestionMeta]:
-    normalized: List[SurveyQuestionMeta] = []
+    info_list: Sequence[SurveyQuestionMeta | dict[str, Any]],
+) -> list[SurveyQuestionMeta]:
+    normalized: list[SurveyQuestionMeta] = []
     for index, item in enumerate(info_list or [], start=1):
-        normalized.append(ensure_survey_question_meta(item or {}, index=index))
+        if isinstance(item, SurveyQuestionMeta):
+            normalized.append(item)
+        else:
+            normalized.append(ensure_survey_question_meta(item or {}, index=index))
     return normalized
 
 
-def _question_num_map(info_list: Sequence[SurveyQuestionMeta]) -> Dict[int, int]:
-    mapping: Dict[int, int] = {}
+def _question_num_map(info_list: Sequence[SurveyQuestionMeta]) -> dict[int, int]:
+    mapping: dict[int, int] = {}
     for index, info in enumerate(info_list):
         try:
             question_num = int(info.num or 0)
@@ -58,8 +62,8 @@ def _format_question_ref(question_num: int) -> str:
     return f"第{question_num}题" if question_num > 0 else "后续题目"
 
 
-def _format_question_refs(question_nums: List[int]) -> str:
-    normalized: List[int] = []
+def _format_question_refs(question_nums: list[int]) -> str:
+    normalized: list[int] = []
     seen = set()
     for raw in question_nums:
         try:
@@ -81,7 +85,7 @@ def _format_question_refs(question_nums: List[int]) -> str:
 
 def _format_option_text(info: SurveyQuestionMeta, option_indices: Sequence[Any]) -> str:
     option_texts = list(info.option_texts or [])
-    labels: List[str] = []
+    labels: list[str] = []
     seen = set()
     for raw in option_indices:
         try:
@@ -106,13 +110,15 @@ def _format_option_text(info: SurveyQuestionMeta, option_indices: Sequence[Any])
 
 def _build_display_inbound_segments(
     info_list: Sequence[SurveyQuestionMeta],
-) -> Dict[int, List[str]]:
-    segments: Dict[int, List[str]] = {}
+    question_num_map: dict[int, int],
+) -> dict[int, list[str]]:
+    segments: dict[int, list[str]] = {}
+    fallback_meta = ensure_survey_question_meta({})
     for target_index, info in enumerate(info_list):
         conditions = info.display_conditions or []
         if not isinstance(conditions, list):
             continue
-        current_segments: List[str] = []
+        current_segments: list[str] = []
         for condition in conditions:
             if not isinstance(condition, dict):
                 continue
@@ -122,19 +128,8 @@ def _build_display_inbound_segments(
                 source_question_num = 0
             if source_question_num <= 0:
                 continue
-            source_index = next(
-                (
-                    idx
-                    for idx, candidate in enumerate(info_list)
-                    if int(candidate.num or 0) == source_question_num
-                ),
-                None,
-            )
-            source_info = (
-                info_list[source_index]
-                if source_index is not None
-                else ensure_survey_question_meta({})
-            )
+            source_index = question_num_map.get(source_question_num)
+            source_info = info_list[source_index] if source_index is not None else fallback_meta
             option_text = _format_option_text(
                 source_info,
                 list(condition.get("condition_option_indices") or []),
@@ -147,13 +142,13 @@ def _build_display_inbound_segments(
 
 def _build_jump_relations(
     info_list: Sequence[SurveyQuestionMeta],
-    question_num_map: Dict[int, int],
-) -> tuple[Dict[int, List[LogicRelation]], Dict[int, List[str]]]:
-    relations: Dict[int, List[LogicRelation]] = {}
-    inbound_segments: Dict[int, List[str]] = {}
+    question_num_map: dict[int, int],
+) -> tuple[dict[int, list[LogicRelation]], dict[int, list[str]]]:
+    relations: dict[int, list[LogicRelation]] = {}
+    inbound_segments: dict[int, list[str]] = {}
     max_question_num = max((int(info.num or 0) for info in info_list), default=0)
     for source_index, info in enumerate(info_list):
-        current_relations: List[LogicRelation] = []
+        current_relations: list[LogicRelation] = []
         for rule in list(info.jump_rules or []):
             if not isinstance(rule, dict):
                 continue
@@ -187,11 +182,11 @@ def _build_jump_relations(
 
 def _build_display_relations(
     info_list: Sequence[SurveyQuestionMeta],
-    question_num_map: Dict[int, int],
-) -> Dict[int, List[LogicRelation]]:
-    relations: Dict[int, List[LogicRelation]] = {}
+    question_num_map: dict[int, int],
+) -> dict[int, list[LogicRelation]]:
+    relations: dict[int, list[LogicRelation]] = {}
     for source_index, info in enumerate(info_list):
-        items: List[LogicRelation] = []
+        items: list[LogicRelation] = []
         for target in list(info.controls_display_targets or []):
             if not isinstance(target, dict):
                 continue
@@ -223,10 +218,10 @@ def _build_display_relations(
 
 
 def _merge_relations(
-    display_relations: Dict[int, List[LogicRelation]],
-    jump_relations: Dict[int, List[LogicRelation]],
-) -> Dict[int, List[LogicRelation]]:
-    merged: Dict[int, List[LogicRelation]] = {}
+    display_relations: dict[int, list[LogicRelation]],
+    jump_relations: dict[int, list[LogicRelation]],
+) -> dict[int, list[LogicRelation]]:
+    merged: dict[int, list[LogicRelation]] = {}
     for source_index in set(display_relations) | set(jump_relations):
         merged[source_index] = list(display_relations.get(source_index) or []) + list(
             jump_relations.get(source_index) or []
@@ -235,7 +230,7 @@ def _merge_relations(
 
 
 def build_logic_tree_state(
-    info_inputs: Sequence[SurveyQuestionMeta | Dict[str, Any]],
+    info_inputs: Sequence[SurveyQuestionMeta | dict[str, Any]],
 ) -> LogicTreeState:
     info_list = _normalize_info_list(info_inputs)
     state = LogicTreeState(
@@ -249,10 +244,11 @@ def build_logic_tree_state(
     for index, info in enumerate(info_list):
         state.page_map.setdefault(max(1, int(info.page or 1)), []).append(index)
 
-    display_inbound = _build_display_inbound_segments(info_list)
+    display_inbound = _build_display_inbound_segments(info_list, question_num_map)
     jump_relations, jump_inbound = _build_jump_relations(info_list, question_num_map)
     display_relations = _build_display_relations(info_list, question_num_map)
     state.relations = _merge_relations(display_relations, jump_relations)
+    max_question_num = max((int(item.num or 0) for item in info_list), default=0)
 
     for index, info in enumerate(info_list):
         inbound_segments = list(display_inbound.get(index) or []) + list(
@@ -262,10 +258,10 @@ def build_logic_tree_state(
             "；".join(inbound_segments) if inbound_segments else "始终显示"
         )
 
-        outbound_segments: List[str] = []
+        outbound_segments: list[str] = []
         relation_items = list(state.relations.get(index) or [])
-        display_targets: List[int] = []
-        jump_targets: List[int] = []
+        display_targets: list[int] = []
+        jump_targets: list[int] = []
         for relation in relation_items:
             if relation.kind == "display" and relation.target_question_num:
                 display_targets.append(relation.target_question_num)
@@ -274,12 +270,10 @@ def build_logic_tree_state(
         if display_targets:
             outbound_segments.append(f"显示 {_format_question_refs(display_targets)}")
         if jump_targets:
-            labels: List[str] = []
-            max_question_num = max((int(item.num or 0) for item in info_list), default=0)
-            for target_num in jump_targets:
-                labels.append(
-                    "结束" if target_num > max_question_num else _format_question_ref(target_num)
-                )
+            labels = [
+                "结束" if target_num > max_question_num else _format_question_ref(target_num)
+                for target_num in jump_targets
+            ]
             outbound_segments.append(f"跳转 {'、'.join(labels)}")
         state.outbound_summary[index] = "；".join(outbound_segments) if outbound_segments else "无"
 

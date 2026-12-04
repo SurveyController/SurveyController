@@ -5,6 +5,7 @@ import random
 import ssl
 import time
 import uuid
+from functools import lru_cache
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -18,7 +19,14 @@ from surveycore.providers.errors import (
     SurveyProviderUnavailableAtRuntimeError,
     SurveyStoppedError,
 )
-from surveycore.providers.http_logic import HttpLogicPlan, build_http_logic_plan
+from surveycore.providers.http_logic import (
+    HttpLogicPlan,
+    _ordered_questions,
+    _question_is_visible,
+    _resolve_jump_target,
+    build_http_logic_plan,
+    get_http_logic_fallback_reason,
+)
 from surveycore.providers.http_progress import update_http_submit_step
 from surveycore.wjx.provider.http_runtime import (
     WjxSubmitResult as WjxSubmitResult,
@@ -81,7 +89,81 @@ from software.network.proxy.pool import mask_proxy_for_log
 from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
 from software.providers.contracts import ProviderSubmissionRejectedError
 from wjx.provider.answering_builders import build_answer_action
-from wjx.provider.parser import _parse_wjx_html, _raise_wjx_page_state_errors
+from wjx.provider.parser import _raise_wjx_page_state_errors
+
+_DEFAULT_WJX_SCENE_ID = _extract_wjx_scene_id("")
+_DEFAULT_RAISE_PAGE_STATE_ERRORS = _raise_wjx_page_state_errors
+_DEFAULT_EXTRACT_EMPTY_GAPFILL = _extract_empty_gapfill_question_numbers
+_DEFAULT_EXTRACT_SCENE_ID = _extract_wjx_scene_id
+_DEFAULT_PREFILL_AI_ANSWERS = prefill_ai_answers_for_questions
+_DEFAULT_BUILD_HTTP_LOGIC_PLAN = build_http_logic_plan
+
+
+@lru_cache(maxsize=64)
+def _resolve_wjx_url_parts(url: str) -> tuple[str, str, str]:
+    shortid = _shortid_from_url(url)
+    domain = _submit_domain(url)
+    return shortid, domain, f"https://{domain}/joinnew/processjq.ashx"
+
+
+def _get_cached_wjx_questions(
+    config: ExecutionConfig,
+) -> tuple[list[SurveyQuestionMeta], bool, str, int]:
+    metadata = config.questions_metadata or {}
+    cache_key = (id(metadata), len(metadata))
+    cached = getattr(config, "_wjx_questions_cache", None)
+    if cached is not None and cached[0] == cache_key:
+        return cached[1], cached[2], cached[3], cached[4]
+    ordered = _ordered_questions(_question_items(config))
+    has_logic = any(
+        bool(q.has_jump)
+        or bool(q.jump_rules)
+        or bool(q.has_display_condition)
+        or bool(q.display_conditions)
+        for q in ordered
+    )
+    fallback_reason = str(get_http_logic_fallback_reason(ordered) or "")
+    max_qnum = max((int(getattr(item, "num", 0) or 0) for item in ordered), default=0)
+    setattr(
+        config,
+        "_wjx_questions_cache",
+        (cache_key, ordered, has_logic, fallback_reason, max_qnum),
+    )
+    return ordered, has_logic, fallback_reason, max_qnum
+
+
+def _config_may_need_ai_prefill(config: ExecutionConfig) -> bool:
+    if any(config.text_ai_flags or ()):
+        return True
+    for table in (
+        config.single_option_fill_texts,
+        config.droplist_option_fill_texts,
+        config.multiple_option_fill_texts,
+    ):
+        if table and any(table):
+            return True
+    return False
+
+
+@lru_cache(maxsize=16)
+def _validate_wjx_page_state_cached(html: str) -> None:
+    _DEFAULT_RAISE_PAGE_STATE_ERRORS(html)
+
+
+@lru_cache(maxsize=16)
+def _extract_empty_gapfill_cached(html: str) -> tuple[int, ...]:
+    if "gapfill" not in html and "gapfill" not in html.lower():
+        return ()
+    return _DEFAULT_EXTRACT_EMPTY_GAPFILL(html)
+
+
+@lru_cache(maxsize=16)
+def _extract_scene_id_cached(html: str) -> str:
+    if not html:
+        return _DEFAULT_WJX_SCENE_ID
+    if "scene" not in html and "scene" not in html.lower():
+        return _DEFAULT_WJX_SCENE_ID
+    return _DEFAULT_EXTRACT_SCENE_ID(html)
 
 
 def _raise_submit_rejected(
@@ -131,8 +213,12 @@ async def _load_wjx_page(url: str, *, headers: dict[str, str], proxies: Any) -> 
         url, timeout=_WJX_PAGE_LOAD_TIMEOUT_SECONDS, headers=headers, proxies=proxies
     )
     response.raise_for_status()
+    page_html = str(response.text or "")
     try:
-        _raise_wjx_page_state_errors(response.text)
+        if _raise_wjx_page_state_errors is _DEFAULT_RAISE_PAGE_STATE_ERRORS:
+            _validate_wjx_page_state_cached(page_html)
+        else:
+            _raise_wjx_page_state_errors(page_html)
     except (
         SurveyPausedError,
         SurveyStoppedError,
@@ -140,8 +226,7 @@ async def _load_wjx_page(url: str, *, headers: dict[str, str], proxies: Any) -> 
         SurveyNotOpenError,
     ) as exc:
         raise SurveyProviderUnavailableAtRuntimeError(str(exc)) from exc
-    _parse_wjx_html(response.text)
-    return str(response.text or "")
+    return page_html
 
 
 async def _build_action_plan(
@@ -152,7 +237,7 @@ async def _build_action_plan(
     stop_signal: Any,
     thread_name: str = "",
 ) -> HttpLogicPlan:
-    questions = _question_items(config)
+    questions, has_logic, fallback_reason, max_question_num = _get_cached_wjx_questions(config)
     for question in questions:
         if stop_signal is not None and stop_signal.is_set():
             return HttpLogicPlan(actions=())
@@ -161,25 +246,105 @@ async def _build_action_plan(
                 f"问卷星第{question.num}题暂不支持：{question.unsupported_reason or question.type_code}"
             )
 
-    async def _build_action(question: SurveyQuestionMeta) -> AnswerAction | None:
-        if stop_signal is not None and stop_signal.is_set():
-            return None
-        action = await build_answer_action(
-            None,
-            question,
-            ctx,
-            psycho_plan=psycho_plan,
-            thread_name=thread_name,
-            allow_ai_placeholder=True,
-        )
-        if action is not None:
-            record_ai_aware_answer_action(ctx, action, thread_name)
-        return action
+    if build_http_logic_plan is _DEFAULT_BUILD_HTTP_LOGIC_PLAN:
+        if fallback_reason:
+            raise RuntimeError(f"{fallback_reason}，暂不支持纯 HTTP 提交")
+        fast_actions: list[AnswerAction] = []
+        skipped_question_nums: list[int] = []
+        if not has_logic:
+            for question in questions:
+                if stop_signal is not None and stop_signal.is_set():
+                    return HttpLogicPlan(actions=())
+                q_num = int(question.num or 0)
+                if q_num <= 0:
+                    continue
+                action = await build_answer_action(
+                    None,
+                    question,
+                    ctx,
+                    psycho_plan=psycho_plan,
+                    thread_name=thread_name,
+                    allow_ai_placeholder=True,
+                )
+                if action is None:
+                    raise RuntimeError(f"第{q_num}题暂不支持纯 HTTP 提交")
+                record_ai_aware_answer_action(ctx, action, thread_name)
+                fast_actions.append(action)
+            plan = HttpLogicPlan(actions=tuple(fast_actions))
+        else:
+            action_by_question_num: dict[int, AnswerAction] = {}
+            jump_target_num: int | None = None
+            terminated_early = False
+            for question_index, question in enumerate(questions):
+                if stop_signal is not None and stop_signal.is_set():
+                    return HttpLogicPlan(actions=())
+                q_num = int(question.num or 0)
+                if q_num <= 0:
+                    continue
+                if jump_target_num is not None:
+                    if q_num < jump_target_num:
+                        skipped_question_nums.append(q_num)
+                        continue
+                    jump_target_num = None
+                if question.has_display_condition or question.display_conditions:
+                    if not _question_is_visible(question, action_by_question_num):
+                        skipped_question_nums.append(q_num)
+                        continue
+                action = await build_answer_action(
+                    None,
+                    question,
+                    ctx,
+                    psycho_plan=psycho_plan,
+                    thread_name=thread_name,
+                    allow_ai_placeholder=True,
+                )
+                if action is None:
+                    raise RuntimeError(f"第{q_num}题暂不支持纯 HTTP 提交")
+                record_ai_aware_answer_action(ctx, action, thread_name)
+                action_by_question_num[q_num] = action
+                fast_actions.append(action)
+                if question.has_jump or question.jump_rules:
+                    jump_target, terminates_survey = _resolve_jump_target(question, action)
+                    if jump_target is None:
+                        continue
+                    if terminates_survey or jump_target > max_question_num:
+                        skipped_question_nums.extend(
+                            item.num for item in questions[question_index + 1 :]
+                        )
+                        terminated_early = True
+                        break
+                    jump_target_num = jump_target
+            plan = HttpLogicPlan(
+                actions=tuple(fast_actions),
+                skipped_question_nums=tuple(skipped_question_nums),
+                terminated_early=terminated_early,
+            )
+    else:
 
-    plan = await build_http_logic_plan(
-        questions,
-        build_action=_build_action,
-    )
+        async def _build_action(question: SurveyQuestionMeta) -> AnswerAction | None:
+            if stop_signal is not None and stop_signal.is_set():
+                return None
+            action = await build_answer_action(
+                None,
+                question,
+                ctx,
+                psycho_plan=psycho_plan,
+                thread_name=thread_name,
+                allow_ai_placeholder=True,
+            )
+            if action is not None:
+                record_ai_aware_answer_action(ctx, action, thread_name)
+            return action
+
+        plan = await build_http_logic_plan(
+            questions,
+            build_action=_build_action,
+        )
+    if (
+        prefill_ai_answers_for_questions is _DEFAULT_PREFILL_AI_ANSWERS
+        and not _config_may_need_ai_prefill(config)
+    ):
+        return plan
     actions = list(plan.actions)
     original_actions = {int(action.question_num or 0): action for action in actions}
     await prefill_ai_answers_for_questions(
@@ -214,7 +379,7 @@ async def brush_wjx_http(
     if stop_signal is not None and stop_signal.is_set():
         return False
     try:
-        shortid = _shortid_from_url(config.url)
+        shortid, domain, submit_url = _resolve_wjx_url_parts(config.url)
         user_agent_value = _resolve_user_agent(user_agent)
         headers = {
             **DEFAULT_HTTP_HEADERS,
@@ -235,11 +400,17 @@ async def brush_wjx_http(
         if not actions:
             return False
         assert_no_ai_placeholders_in_actions(actions, provider_label="问卷星")
+        empty_gapfill_nums = (
+            _extract_empty_gapfill_cached(page_html)
+            if _extract_empty_gapfill_question_numbers is _DEFAULT_EXTRACT_EMPTY_GAPFILL
+            else _extract_empty_gapfill_question_numbers(page_html)
+        )
+        questions_list, _, _, _ = _get_cached_wjx_questions(config)
         submitdata = _submitdata_from_actions(
             actions,
-            questions=_question_items(config),
+            questions=questions_list,
             skipped_question_nums=plan.skipped_question_nums,
-            empty_question_nums=_extract_empty_gapfill_question_numbers(page_html),
+            empty_question_nums=empty_gapfill_nums,
         )
         if not bool(getattr(config, "submit_enabled", True)):
             logging.info("问卷星 HTTP 单测已生成答案，未提交。")
@@ -252,10 +423,12 @@ async def brush_wjx_http(
             current_ms=current_ms,
             sampled_ktimes=ktimes,
         )
-        scene_id = _extract_wjx_scene_id(page_html)
+        scene_id = (
+            _extract_scene_id_cached(page_html)
+            if _extract_wjx_scene_id is _DEFAULT_EXTRACT_SCENE_ID
+            else _extract_wjx_scene_id(page_html)
+        )
         jqnonce = str(uuid.uuid4())
-        domain = _submit_domain(config.url)
-        submit_url = f"https://{domain}/joinnew/processjq.ashx"
         channel_profile = _resolve_wjx_channel_profile(user_agent_value, user_agent_profile)
         params = {
             "shortid": shortid,

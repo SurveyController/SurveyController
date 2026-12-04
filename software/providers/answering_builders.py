@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from surveycore.core.persona.context import apply_persona_boost
 from surveycore.core.questions.consistency import (
@@ -58,9 +58,9 @@ async def build_single_like_action(
     is_dropdown: bool,
     option_texts: list[str],
     option_count: int,
-    forced_index: Optional[int] = None,
+    forced_index: int | None = None,
     question_id: str = "",
-    psycho_plan: Optional[Any] = None,
+    psycho_plan: Any | None = None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
     weighted_index_fn: Callable[[list[float]], int] = weighted_index,
@@ -74,16 +74,30 @@ async def build_single_like_action(
     strict_ratio = False
 
     if forced_index is None:
+        cache = getattr(config, "_normalized_single_prob_cache", None)
+        if cache is None:
+            cache = {}
+            setattr(config, "_normalized_single_prob_cache", cache)
         prob_list = config.droplist_prob if is_dropdown else config.single_prob
-        probabilities = prob_list[config_index] if config_index < len(prob_list) else -1
-        probabilities = normalize_droplist_probs(probabilities, option_count)
+        raw_prob = prob_list[config_index] if config_index < len(prob_list) else -1
+        cache_key = (is_dropdown, config_index, option_count, id(raw_prob))
+        cached_probs = cache.get(cache_key)
+        if cached_probs is None:
+            normalized = normalize_droplist_probs(raw_prob, option_count)
+            is_uniform = len(normalized) <= 1 or min(normalized) == max(normalized)
+            cached_probs = (tuple(normalized), is_uniform)
+            cache[cache_key] = cached_probs
+        base_probs_tuple, is_uniform_reference = cached_probs
+        probabilities = list(base_probs_tuple)
         strict_ratio = is_strict_ratio_question(ctx, current)
         if not strict_ratio:
             probabilities = apply_persona_boost(option_texts, probabilities)
+            is_uniform_reference = False
         if not is_dropdown and not has_reliability_dimension:
             probabilities = apply_single_like_consistency(probabilities, current)
+            is_uniform_reference = False
         if strict_ratio or has_reliability_dimension:
-            strict_reference = list(probabilities)
+            strict_reference = base_probs_tuple if is_uniform_reference else list(probabilities)
             probabilities = resolve_distribution_probabilities(
                 probabilities,
                 option_count,
@@ -91,7 +105,7 @@ async def build_single_like_action(
                 current,
                 psycho_plan=psycho_plan,
             )
-            if not is_dropdown or strict_ratio:
+            if (not is_dropdown or strict_ratio) and not is_uniform_reference:
                 probabilities = enforce_reference_rank_order(probabilities, strict_reference)
         selected_index = (
             tendency_index_fn(
@@ -112,19 +126,23 @@ async def build_single_like_action(
         config.droplist_option_fill_texts if is_dropdown else config.single_option_fill_texts
     )
     fill_entries = fill_table[config_index] if config_index < len(fill_table) else None
-    fill_value = await resolve_fill_fn(
-        fill_entries,
-        selected_index,
-        driver=driver,
-        question_title=str(question.title or ""),
-        question_number=current,
-        option_text=selected_text,
-        ctx=ctx,
-        thread_name=thread_name,
-        allow_ai_placeholder=allow_ai_placeholder,
-        ai_placeholder_text=build_pending_ai_option_fill_answer(current, selected_index),
-    )
-    fill_value = default_missing_option_fill(question, selected_index, fill_value)
+    if fill_entries is None and resolve_fill_fn is resolve_option_fill_text_from_config:
+        fill_value: str | None = None
+    else:
+        fill_value = await resolve_fill_fn(
+            fill_entries,
+            selected_index,
+            driver=driver,
+            question_title=str(question.title or ""),
+            question_number=current,
+            option_text=selected_text,
+            ctx=ctx,
+            thread_name=thread_name,
+            allow_ai_placeholder=allow_ai_placeholder,
+            ai_placeholder_text=build_pending_ai_option_fill_answer(current, selected_index),
+        )
+    if question.fillable_options:
+        fill_value = default_missing_option_fill(question, selected_index, fill_value)
     kwargs: dict[str, Any] = {
         "question_num": current,
         "kind": "select" if is_dropdown else "choice",
@@ -152,7 +170,7 @@ async def build_text_action(
     *,
     provider_label: str,
     question_id: str = "",
-    preset_values: Optional[list[Any]] = None,
+    preset_values: list[Any] | None = None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
     ai_generate_fn: Callable[..., Awaitable[Any]] = agenerate_ai_answer,
@@ -259,12 +277,12 @@ async def build_multiple_action(
     option_texts: list[str],
     option_count: int,
     question_id: str = "",
-    forced_indices: Optional[Sequence[int]] = None,
+    forced_indices: Sequence[int] | None = None,
     use_constraints_helper: bool = False,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
     resolve_fill_fn: Callable[..., Awaitable[str | None]] = resolve_option_fill_text_from_config,
-) -> Optional[AnswerAction]:
+) -> AnswerAction | None:
     config = ctx.config
     current = int(question.num or 0)
     normalize_fn = (
@@ -287,7 +305,7 @@ async def build_multiple_action(
     required_indices = normalize_fn(sorted(must_select_indices or []), option_count)
     blocked_indices = normalize_fn(sorted(must_not_select_indices or []), option_count)
 
-    async def _finalize(selected_indices: Sequence[int]) -> Optional[AnswerAction]:
+    async def _finalize(selected_indices: Sequence[int]) -> AnswerAction | None:
         selected = normalize_fn(list(selected_indices), option_count)
         if not selected:
             return None

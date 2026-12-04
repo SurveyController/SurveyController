@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from surveycore.core.engine.provider_common import ensure_joint_psychometric_answer_plan
 
 from software.core.engine.failure_reason import FailureReason
-from surveycore.core.engine.provider_common import ensure_joint_psychometric_answer_plan
 from software.core.task import ExecutionConfig, ExecutionState
 
 JOINT_PRE_ANSWER_RESERVATION_LEASE_SECONDS = 45.0
@@ -33,6 +35,22 @@ class AsyncRoundResources:
         self.should_stop_loop = should_stop_loop
         self.set_stop_requested = set_stop_requested
         self.update_status = update_status
+        self._joint_plan_resolved = False
+        self._joint_sample_count = 0
+
+    def _resolve_joint_sample_count(self) -> int:
+        if self._joint_plan_resolved:
+            return self._joint_sample_count
+        joint_answer_plan = ensure_joint_psychometric_answer_plan(self.config)
+        sample_count = 0
+        if joint_answer_plan is not None:
+            sample_count = int(
+                getattr(joint_answer_plan, "sample_count", self.config.target_num)
+                or self.config.target_num
+            )
+        self._joint_sample_count = max(0, sample_count)
+        self._joint_plan_resolved = True
+        return self._joint_sample_count
 
     def expire_stale_joint_reservations(self) -> None:
         try:
@@ -46,14 +64,7 @@ class AsyncRoundResources:
             logging.warning("已释放%s个超时未进入答题的联合信效度槽位", expired_count)
 
     def requires_joint_sample(self) -> bool:
-        joint_answer_plan = ensure_joint_psychometric_answer_plan(self.config)
-        if joint_answer_plan is None:
-            return False
-        sample_count = int(
-            getattr(joint_answer_plan, "sample_count", self.config.target_num)
-            or self.config.target_num
-        )
-        return sample_count > 0
+        return self._resolve_joint_sample_count() > 0
 
     async def prepare_round_context(self) -> bool:
         try:
@@ -61,13 +72,7 @@ class AsyncRoundResources:
         except Exception:
             logging.info("重置本轮比例统计缓存失败", exc_info=True)
 
-        joint_answer_plan = ensure_joint_psychometric_answer_plan(self.config)
-        sample_count = 0
-        if joint_answer_plan is not None:
-            sample_count = int(
-                getattr(joint_answer_plan, "sample_count", self.config.target_num)
-                or self.config.target_num
-            )
+        sample_count = self._resolve_joint_sample_count()
 
         while True:
             if self.stop_requested():
@@ -158,7 +163,7 @@ class AsyncRoundResources:
                 operation(),
                 timeout=JOINT_PRE_ANSWER_RESERVATION_LEASE_SECONDS,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logging.warning(
                 "会话[%s]在%s阶段超过%.0f秒未进入答题，释放联合信效度槽位",
                 self.slot_label,
@@ -170,7 +175,7 @@ class AsyncRoundResources:
 
 
 __all__ = [
-    "AsyncRoundResources",
     "JOINT_PRE_ANSWER_ATTEMPT_REQUEUE_DELAY_SECONDS",
     "JOINT_PRE_ANSWER_TIMEOUT",
+    "AsyncRoundResources",
 ]

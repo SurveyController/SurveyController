@@ -7,9 +7,10 @@ import sys
 import threading
 import traceback
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, Deque, List, Optional
+from typing import Any
 
 from software.app.config import (
     AUTO_SAVE_LOG_RETENTION_COUNT_SETTING_KEY,
@@ -28,14 +29,14 @@ from software.app.user_paths import get_user_logs_directory
 ORIGINAL_STDOUT = sys.stdout
 ORIGINAL_STDERR = sys.stderr
 ORIGINAL_EXCEPTHOOK = sys.excepthook
-_popup_handler: Optional[Callable[[str, str, str], Any]] = None
+_popup_handler: Callable[[str, str, str], Any] | None = None
 _NOISY_LOG_PATTERNS = (
     "QFluentWidgets Pro is now released",
     "https://qfluentwidgets.com/pages/pro",
 )
 _DEDUPED_LOG_STATE: dict[str, str] = {}
 _DEDUPED_LOG_LOCK = threading.Lock()
-_SESSION_LOG_HANDLER: Optional[logging.Handler] = None
+_SESSION_LOG_HANDLER: logging.Handler | None = None
 _SESSION_LOG_PATH = ""
 _SESSION_LOG_LOCK = threading.Lock()
 _SESSION_LOG_BACKFILLED = False
@@ -53,7 +54,7 @@ def _should_filter_noise(message: str) -> bool:
     return any(pattern in text for pattern in _NOISY_LOG_PATTERNS)
 
 
-def _safe_internal_log(message: str, exc: Optional[BaseException] = None) -> None:
+def _safe_internal_log(message: str, exc: BaseException | None = None) -> None:
 
     try:
         ORIGINAL_STDERR.write(f"[LogInternal] {message}\n")
@@ -72,7 +73,7 @@ def _safe_internal_log(message: str, exc: Optional[BaseException] = None) -> Non
 
 def log_suppressed_exception(
     context: str,
-    exc: Optional[BaseException] = None,
+    exc: BaseException | None = None,
     *,
     level: int = logging.INFO,
 ) -> None:
@@ -164,10 +165,33 @@ class StreamToLogger:
                 _safe_internal_log("StreamToLogger.flush failed", exc)
 
 
-@dataclass
+@dataclass(slots=True)
 class LogBufferEntry:
     text: str
     category: str
+    seq: int = 0
+
+
+_SENSITIVE_LOG_PATTERNS = (
+    "Authorization: Bearer ",
+    "refresh_token",
+    "access_token",
+)
+_OK_MARKERS = ("[OK]", "[SUCCESS]")
+_OK_KEYWORDS = (
+    "成功",
+    "已完成",
+    "解析完成",
+    "填写完成",
+    "填写成功",
+    "提交成功",
+    "保存成功",
+    "恢复成功",
+    "加载上次配置",
+    "已加载上次配置",
+    "加载完成",
+)
+_NEGATIVE_KEYWORDS = ("未成功", "未完成", "失败", "错误", "异常")
 
 
 class LogBufferHandler(logging.Handler):
@@ -179,15 +203,16 @@ class LogBufferHandler(logging.Handler):
 
         self._queue: queue.Queue = queue.Queue(maxsize=max(1000, int(capacity or 0) * 4))
 
-        self._records: Deque[LogBufferEntry] = deque(maxlen=capacity if capacity else None)
+        self._records: deque[LogBufferEntry] = deque(maxlen=capacity if capacity else None)
         self._records_lock = threading.RLock()
+        self._next_seq = 0
 
         self._version = 0
         self._version_lock = threading.Lock()
         self._listeners: dict[int, Callable[[int], None]] = {}
         self._listeners_lock = threading.Lock()
 
-        self._worker_thread: Optional[threading.Thread] = None
+        self._worker_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
 
         self.setFormatter(logging.Formatter(LOG_FORMAT, datefmt="%Y-%m-%d %H:%M:%S"))
@@ -223,8 +248,18 @@ class LogBufferHandler(logging.Handler):
                 except queue.Empty:
                     continue
 
+                entries: list[LogBufferEntry] = []
                 for record in batch:
-                    self._process_record(record)
+                    entry = self._build_entry(record)
+                    if entry is not None:
+                        entries.append(entry)
+
+                if entries:
+                    with self._records_lock:
+                        for entry in entries:
+                            self._next_seq += 1
+                            entry.seq = self._next_seq
+                        self._records.extend(entries)
 
                 with self._version_lock:
                     self._version += 1
@@ -234,17 +269,16 @@ class LogBufferHandler(logging.Handler):
             except Exception as exc:
                 _safe_internal_log("LogBufferHandler worker loop failed", exc)
 
-    def _process_record(self, record: logging.LogRecord):
-
+    def _build_entry(self, record: logging.LogRecord) -> LogBufferEntry | None:
         try:
             original_level = record.levelname
             message = self.format(record)
 
             if self._should_filter_sensitive(message):
-                return
+                return None
 
             if _should_filter_noise(message):
-                return
+                return None
 
             message = self._strip_ansi_codes(message)
 
@@ -252,12 +286,19 @@ class LogBufferHandler(logging.Handler):
 
             display_text = self._apply_category_label(message, original_level, category)
 
-            entry = LogBufferEntry(text=display_text, category=category)
-            with self._records_lock:
-                self._records.append(entry)
-
+            return LogBufferEntry(text=display_text, category=category)
         except Exception as exc:
             _safe_internal_log("LogBufferHandler process_record failed", exc)
+            return None
+
+    def _process_record(self, record: logging.LogRecord):
+        entry = self._build_entry(record)
+        if entry is None:
+            return
+        with self._records_lock:
+            self._next_seq += 1
+            entry.seq = self._next_seq
+            self._records.append(entry)
 
     def emit(self, record: logging.LogRecord):
 
@@ -268,10 +309,29 @@ class LogBufferHandler(logging.Handler):
         except Exception:
             self.handleError(record)
 
-    def get_records(self, _try_lock: bool = False) -> List[LogBufferEntry]:
+    def get_records(self, _try_lock: bool = False) -> list[LogBufferEntry]:
 
         with self._records_lock:
             return list(self._records)
+
+    def get_records_since(self, last_seq: int) -> tuple[list[LogBufferEntry], bool]:
+        with self._records_lock:
+            total = len(self._records)
+            if total == 0:
+                return [], last_seq > 0
+            newest_seq = self._records[-1].seq
+            if last_seq <= 0:
+                return list(self._records), True
+            if newest_seq <= last_seq:
+                return [], False
+            oldest_seq = self._records[0].seq
+            if last_seq < oldest_seq - 1:
+                return list(self._records), True
+            new_count = newest_seq - last_seq
+            if new_count >= total:
+                return list(self._records), True
+            records = self._records
+            return [records[total - new_count + i] for i in range(new_count)], False
 
     def get_version(self) -> int:
 
@@ -333,7 +393,7 @@ class LogBufferHandler(logging.Handler):
     @staticmethod
     def _strip_ansi_codes(text: str) -> str:
 
-        if not text:
+        if not text or "\x1b" not in text:
             return text
         return LogBufferHandler._ANSI_ESCAPE_PATTERN.sub("", text)
 
@@ -342,12 +402,7 @@ class LogBufferHandler(logging.Handler):
 
         if not message:
             return False
-        sensitive_patterns = [
-            "Authorization: Bearer ",
-            "refresh_token",
-            "access_token",
-        ]
-        return any(pattern in message for pattern in sensitive_patterns)
+        return any(pattern in message for pattern in _SENSITIVE_LOG_PATTERNS)
 
     @staticmethod
     def _determine_category(record: logging.LogRecord, message: str) -> str:
@@ -357,37 +412,24 @@ class LogBufferHandler(logging.Handler):
             if normalized in {"INFO", "OK", "WARNING", "ERROR"}:
                 return normalized
 
-        level = record.levelname.upper()
-        if level in {"ERROR", "CRITICAL"}:
+        levelno = record.levelno
+        if levelno >= logging.ERROR:
             return "ERROR"
-        if level == "WARNING":
+        if levelno >= logging.WARNING:
             return "WARNING"
-        if level in {"OK", "SUCCESS"}:
+        level = record.levelname
+        if level in {"OK", "SUCCESS"} or level.upper() in {"OK", "SUCCESS"}:
             return "OK"
 
-        normalized_message = message.upper()
-        ok_markers = ("[OK]", "[SUCCESS]")
-        ok_keywords = (
-            "成功",
-            "已完成",
-            "解析完成",
-            "填写完成",
-            "填写成功",
-            "提交成功",
-            "保存成功",
-            "恢复成功",
-            "加载上次配置",
-            "已加载上次配置",
-            "加载完成",
-        )
-        negative_keywords = ("未成功", "未完成", "失败", "错误", "异常")
-        if any(marker in message for marker in ok_markers):
+        if "[OK]" in message or "[SUCCESS]" in message:
             return "OK"
-        if normalized_message.startswith("OK"):
+        if message[:2] in ("OK", "ok", "Ok", "oK"):
             return "OK"
-        if any(keyword in message for keyword in ok_keywords):
-            if not any(neg in message for neg in negative_keywords):
-                return "OK"
+        for keyword in _OK_KEYWORDS:
+            if keyword in message:
+                if not any(neg in message for neg in _NEGATIVE_KEYWORDS):
+                    return "OK"
+                break
 
         return "INFO"
 
@@ -413,7 +455,7 @@ class LogBufferHandler(logging.Handler):
     @staticmethod
     def _collapse_adjacent_label(
         message: str, original_label: str, target_label: str
-    ) -> Optional[str]:
+    ) -> str | None:
         if not message or not original_label or not target_label:
             return None
         index = message.find(original_label)
@@ -473,14 +515,19 @@ class AsyncFileHandler(logging.Handler):
                             self._queue.put_nowait(self._STOP)
                             break
                         batch.append(next_item)
-                    with self._write_lock:
-                        for record in batch:
+                    lines: list[str] = []
+                    for record in batch:
+                        try:
+                            lines.append(self.format(record))
+                        except Exception as exc:
+                            _safe_internal_log("AsyncFileHandler write failed", exc)
+                    if lines:
+                        with self._write_lock:
                             try:
-                                stream.write(self.format(record))
-                                stream.write("\n")
+                                stream.write("\n".join(lines) + "\n")
+                                stream.flush()
                             except Exception as exc:
                                 _safe_internal_log("AsyncFileHandler write failed", exc)
-                        stream.flush()
         except Exception as exc:
             _safe_internal_log("AsyncFileHandler worker failed", exc)
 
@@ -539,7 +586,7 @@ def _backfill_session_log_from_buffer() -> None:
         _safe_internal_log("backfill session log from buffer failed", exc)
 
 
-def _ensure_session_log_handler(root_logger: Optional[logging.Logger] = None) -> str:
+def _ensure_session_log_handler(root_logger: logging.Logger | None = None) -> str:
     global _SESSION_LOG_HANDLER, _SESSION_LOG_PATH
 
     logger = root_logger or logging.getLogger()
@@ -603,7 +650,7 @@ def setup_logging():
         setattr(setup_logging, "_streams_hooked", True)
 
 
-def register_popup_handler(handler: Optional[Callable[[str, str, str], Any]]) -> None:
+def register_popup_handler(handler: Callable[[str, str, str], Any] | None) -> None:
 
     global _popup_handler
     _popup_handler = handler
@@ -713,9 +760,9 @@ def finalize_session_log_persistence(runtime_directory: str) -> None:
 
 
 def save_log_records_to_file(
-    records: List[LogBufferEntry],
+    records: list[LogBufferEntry],
     runtime_directory: str,
-    file_path: Optional[str] = None,
+    file_path: str | None = None,
 ) -> str:
     if not runtime_directory:
         raise ValueError("runtime_directory 不能为空")
@@ -735,9 +782,9 @@ def save_log_records_to_file(
 
 def export_full_log_to_file(
     runtime_directory: str,
-    file_path: Optional[str] = None,
+    file_path: str | None = None,
     *,
-    fallback_records: Optional[List[LogBufferEntry]] = None,
+    fallback_records: list[LogBufferEntry] | None = None,
 ) -> str:
     if not runtime_directory:
         raise ValueError("runtime_directory 不能为空")
@@ -759,7 +806,7 @@ def export_full_log_to_file(
             return file_path
         try:
             with (
-                open(src, "r", encoding="utf-8") as source,
+                open(src, encoding="utf-8") as source,
                 open(dst, "w", encoding="utf-8") as target,
             ):
                 shutil.copyfileobj(source, target)

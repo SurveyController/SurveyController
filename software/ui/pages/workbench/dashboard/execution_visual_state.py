@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 _PAUSED_KEYWORDS = ("重试", "切换", "暂停", "智能验证", "设备限制", "冷却", "未知")
@@ -34,16 +35,16 @@ def _resolve_step_percent(step_current: int, step_total: int) -> int:
     return int(min(100, (min(current, total) / float(total)) * 100))
 
 
-def _resolve_session_visual_mode(
-    *,
+@lru_cache(maxsize=256)
+def _resolve_session_visual_mode_cached(
     status_text: str,
     progress_kind: str,
     item_running: bool,
-    step_total: int,
+    has_steps: bool,
     global_paused: bool,
 ) -> str:
-    text = str(status_text or "").strip()
-    kind = str(progress_kind or "").strip().lower()
+    text = status_text.strip()
+    kind = progress_kind.strip().lower()
     if (
         kind == "failed"
         or text in _ERROR_KEYWORDS
@@ -58,10 +59,27 @@ def _resolve_session_visual_mode(
         return "paused"
     if item_running and (
         kind in {"preparing", "submitting"}
-        or (not kind and step_total <= 0 and text not in {"", "等待中", "已完成", "构造答案"})
+        or (not kind and not has_steps and text not in {"", "等待中", "已完成", "构造答案"})
     ):
         return "loading"
     return "percent"
+
+
+def _resolve_session_visual_mode(
+    *,
+    status_text: str,
+    progress_kind: str,
+    item_running: bool,
+    step_total: int,
+    global_paused: bool,
+) -> str:
+    return _resolve_session_visual_mode_cached(
+        status_text if type(status_text) is str else str(status_text or ""),
+        progress_kind if type(progress_kind) is str else str(progress_kind or ""),
+        bool(item_running),
+        step_total > 0,
+        bool(global_paused),
+    )
 
 
 def _resolve_hero_status_text(data: dict[str, Any], current: int, target: int) -> str:

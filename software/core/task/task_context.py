@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections import deque
 from dataclasses import dataclass, field
-import threading
 from typing import Any, cast
 
 from surveycore.core.task import (
     ExecutionConfig as CoreExecutionConfig,
+)
+from surveycore.core.task import (
     ExecutionState as CoreExecutionState,
 )
 from surveycore.core.task.progress_state import ThreadProgressState
@@ -40,6 +42,7 @@ class ExecutionState(ProxyRuntimeMixin, CoreExecutionState):
     _runtime_async_event: Any = field(default=None, init=False, repr=False)
     _runtime_async_event_loop: Any = field(default=None, init=False, repr=False)
     progress_kind_by_thread: dict[str, str] = field(default_factory=dict)
+    http_submit_step_min_visible_seconds: float | None = 0.0
     proxy_fetch_async_lock: asyncio.Lock = field(
         default_factory=asyncio.Lock, init=False, repr=False
     )

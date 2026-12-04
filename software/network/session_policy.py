@@ -2,7 +2,6 @@ import asyncio
 import logging
 from collections import deque
 from collections.abc import Iterable
-from typing import Optional
 
 from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.core.user_agent import UserAgentProfile
@@ -87,7 +86,7 @@ def _mark_proxy_temporarily_bad(
 def _purge_unusable_proxy_pool_locked(
     ctx: ExecutionState,
     *,
-    required_ttl: Optional[int] = None,
+    required_ttl: int | None = None,
 ) -> set[str]:
     ctx._purge_expired_proxy_cooldowns_locked()
     required_ttl_seconds = (
@@ -127,35 +126,41 @@ def _purge_unusable_proxy_pool_locked(
     return seen
 
 
-def _pop_available_proxy_lease_locked(ctx: ExecutionState) -> Optional[ProxyLease]:
+def _pop_available_proxy_lease_locked(ctx: ExecutionState) -> ProxyLease | None:
+    ctx._purge_expired_proxy_cooldowns_locked()
     required_ttl = _required_proxy_ttl_seconds(ctx)
     blocked_addresses = _blocked_proxy_addresses_locked(ctx)
-    _purge_unusable_proxy_pool_locked(
-        ctx,
-        required_ttl=required_ttl,
-    )
     pool = _ensure_proxy_pool_deque_locked(ctx)
+    removed = 0
+    selected: ProxyLease | None = None
     while pool:
         lease = coerce_proxy_lease(pool.popleft())
-        if lease is None:
-            continue
-        if not proxy_lease_has_sufficient_ttl(lease, required_ttl_seconds=required_ttl):
-            logging.info("已跳过即将过期的代理：%s", mask_proxy_for_log(lease.address))
+        if lease is None or not lease.poolable:
+            removed += 1
             continue
         if ctx._is_proxy_in_cooldown_locked(lease.address):
+            removed += 1
             logging.info("已跳过本地临时屏蔽中的代理：%s", mask_proxy_for_log(lease.address))
             continue
+        if not proxy_lease_has_sufficient_ttl(lease, required_ttl_seconds=required_ttl):
+            removed += 1
+            logging.info("已跳过即将过期的代理：%s", mask_proxy_for_log(lease.address))
+            continue
         if lease.address in blocked_addresses:
+            removed += 1
             logging.info("已跳过已占用或已成功使用过的代理：%s", mask_proxy_for_log(lease.address))
             continue
-        return lease
-    return None
+        selected = lease
+        break
+    if removed:
+        ctx.notify_runtime_change()
+    return selected
 
 
 def _merge_fetched_proxy_leases_locked(
     ctx: ExecutionState,
     fetched: Iterable[object],
-) -> Optional[ProxyLease]:
+) -> ProxyLease | None:
     required_ttl = _required_proxy_ttl_seconds(ctx)
     blocked_addresses = _blocked_proxy_addresses_locked(ctx)
     existing = _purge_unusable_proxy_pool_locked(
@@ -164,7 +169,7 @@ def _merge_fetched_proxy_leases_locked(
     )
     existing.update(blocked_addresses)
     pool = _ensure_proxy_pool_deque_locked(ctx)
-    selected: Optional[ProxyLease] = None
+    selected: ProxyLease | None = None
     changed = False
 
     for item in fetched or []:
@@ -221,7 +226,7 @@ def _resolve_proxy_request_num_locked(ctx: ExecutionState) -> int:
 
 def _should_stop_proxy_wait(
     ctx: ExecutionState,
-    stop_signal: Optional[StopSignalLike],
+    stop_signal: StopSignalLike | None,
 ) -> bool:
     if stop_signal is not None and stop_signal.is_set():
         return True
@@ -230,7 +235,7 @@ def _should_stop_proxy_wait(
 
 async def _wait_for_next_proxy_cycle_async(
     ctx: ExecutionState,
-    stop_signal: Optional[StopSignalLike],
+    stop_signal: StopSignalLike | None,
     *,
     timeout: float = _PROXY_WAIT_POLL_SECONDS,
 ) -> bool:
@@ -242,14 +247,14 @@ async def _wait_for_next_proxy_cycle_async(
 
 async def _acquire_proxy_fetch_lock_async(
     ctx: ExecutionState,
-    stop_signal: Optional[StopSignalLike],
+    stop_signal: StopSignalLike | None,
 ) -> bool:
     lock = _get_proxy_fetch_async_lock(ctx)
     while not _should_stop_proxy_wait(ctx, stop_signal):
         try:
             await asyncio.wait_for(lock.acquire(), timeout=_PROXY_WAIT_POLL_SECONDS)
             return True
-        except asyncio.TimeoutError:
+        except TimeoutError:
             continue
     return False
 
@@ -258,12 +263,12 @@ async def _select_proxy_for_session_async(
     ctx: ExecutionState,
     thread_name: str = "",
     *,
-    stop_signal: Optional[StopSignalLike] = None,
+    stop_signal: StopSignalLike | None = None,
     wait: bool = False,
-) -> Optional[ProxyLease]:
+) -> ProxyLease | None:
     if not ctx.app_config.random_proxy_ip_enabled:
         return None
-    selected: Optional[ProxyLease] = None
+    selected: ProxyLease | None = None
     with ctx.lock:
         selected = _pop_available_proxy_lease_locked(ctx)
     if selected is not None:
@@ -335,7 +340,7 @@ async def acquire_submit_proxy(
     ctx: ExecutionState,
     thread_name: str = "",
     *,
-    stop_signal: Optional[StopSignalLike] = None,
+    stop_signal: StopSignalLike | None = None,
     wait: bool = True,
 ) -> SubmitProxyLease:
     lease = await _select_proxy_for_session_async(
@@ -367,7 +372,7 @@ def mark_submit_proxy_success(ctx: ExecutionState, proxy_address: str | None) ->
         logging.info("记录成功代理失败：%s", proxy_address, exc_info=True)
 
 
-def _select_user_agent_for_session(ctx: ExecutionState) -> Optional[UserAgentProfile]:
+def _select_user_agent_for_session(ctx: ExecutionState) -> UserAgentProfile | None:
     if not ctx.config.random_user_agent_enabled:
         return None
     return select_user_agent_from_ratios(ctx.config.user_agent_ratios)

@@ -47,6 +47,9 @@ class DashboardExecutionPanel(QWidget):
         super().__init__(parent)
         self._running = False
         self._paused = False
+        self._last_summary_text = ""
+        self._last_overall_status_text = ""
+        self._last_overall_visual_state: tuple[bool, bool, bool, int] | None = None
         apply_transparent_surface(self)
         self._build_ui()
         self._bind_events()
@@ -237,8 +240,12 @@ class DashboardExecutionPanel(QWidget):
         self._clear_session_rows()
         self._paused = False
         normalized_target = max(0, int(target or 0))
-        self.summary_label.setText(f"0 / {normalized_target} 份")
+        summary_text = f"0 / {normalized_target} 份"
+        self._last_summary_text = summary_text
+        self.summary_label.setText(summary_text)
+        self._last_overall_status_text = "正在初始化"
         self.overall_status_label.setText("正在初始化")
+        self._last_overall_visual_state = (True, False, False, 0)
         self.overall_progress_ring.resume()
         self.overall_progress_ring.setValue(0)
         self.overall_progress_ring.hide()
@@ -247,7 +254,6 @@ class DashboardExecutionPanel(QWidget):
 
     def apply_runtime_snapshot(self, snapshot: dict[str, Any]) -> None:
         data = snapshot or {}
-        running = bool(data.get("running"))
         paused = bool(data.get("paused"))
         phase_code = str(data.get("phase_code") or data.get("phase") or "")
         progress = data.get("progress") or {}
@@ -261,7 +267,10 @@ class DashboardExecutionPanel(QWidget):
         failed = phase_code == "failed" or terminal_category in _TERMINAL_ERROR_CATEGORIES
 
         self._paused = paused
-        self.summary_label.setText(f"{current} / {target} 份")
+        summary_text = f"{current} / {target} 份"
+        if self._last_summary_text != summary_text:
+            self._last_summary_text = summary_text
+            self.summary_label.setText(summary_text)
 
         self._apply_overall_state(
             status_text=_resolve_hero_status_text(data, current, target),
@@ -272,23 +281,22 @@ class DashboardExecutionPanel(QWidget):
             failed=failed,
         )
         threads = data.get("threads") or {}
-        self.update_thread_progress(
+        self._session_grid.update(
             {
-                "target": target,
-                "num_threads": int(threads.get("num_threads") or 0),
-                "per_thread_target": int(threads.get("per_thread_target") or 0),
-                "threads": list(threads.get("rows") or []),
-                "running": running,
+                "threads": threads.get("rows") or (),
                 "paused": paused,
-                "phase_code": phase_code,
-            }
+            },
+            default_paused=self._paused,
         )
 
     def update_status(self, text: str, current: int, target: int) -> None:
         cur = max(0, int(current or 0))
         tgt = max(0, int(target or 0))
         status_text = str(text or "").strip()
-        self.summary_label.setText(f"{cur} / {tgt} 份")
+        summary_text = f"{cur} / {tgt} 份"
+        if self._last_summary_text != summary_text:
+            self._last_summary_text = summary_text
+            self.summary_label.setText(summary_text)
         self._apply_overall_state(
             status_text=status_text or "等待开始",
             current=cur,
@@ -308,33 +316,48 @@ class DashboardExecutionPanel(QWidget):
         paused: bool,
         failed: bool,
     ) -> None:
-        self.overall_status_label.setText(status_text or "等待开始")
-        if initializing:
-            self.overall_progress_ring.hide()
-            self.overall_indeterminate_ring.show()
-            self.overall_indeterminate_ring.start()
-            return
-
-        self.overall_indeterminate_ring.stop()
-        self.overall_indeterminate_ring.hide()
-        self.overall_progress_ring.show()
+        resolved_status = status_text or "等待开始"
+        if self._last_overall_status_text != resolved_status:
+            self._last_overall_status_text = resolved_status
+            self.overall_status_label.setText(resolved_status)
 
         pct = 0
-        if target > 0:
+        if not initializing and target > 0:
             pct = min(100, int((current / float(target)) * 100))
+
+        visual_state = (initializing, failed, paused, pct)
+        if self._last_overall_visual_state == visual_state:
+            return
+        prev_state = self._last_overall_visual_state
+        self._last_overall_visual_state = visual_state
+
+        if initializing:
+            if prev_state is None or not prev_state[0]:
+                self.overall_progress_ring.hide()
+                self.overall_indeterminate_ring.show()
+                self.overall_indeterminate_ring.start()
+            return
+
+        if prev_state is None or prev_state[0]:
+            self.overall_indeterminate_ring.stop()
+            self.overall_indeterminate_ring.hide()
+            self.overall_progress_ring.show()
 
         if failed:
             self.overall_progress_ring.setValue(pct if pct > 0 else 100)
-            self.overall_progress_ring.setError(True)
+            if prev_state is None or not prev_state[1]:
+                self.overall_progress_ring.setError(True)
             return
 
         if paused:
             self.overall_progress_ring.setValue(pct if pct > 0 else 100)
-            self.overall_progress_ring.resume()
-            self.overall_progress_ring.setPaused(True)
+            if prev_state is None or prev_state[1] or not prev_state[2]:
+                self.overall_progress_ring.resume()
+                self.overall_progress_ring.setPaused(True)
             return
 
-        self.overall_progress_ring.resume()
+        if prev_state is None or prev_state[1] or prev_state[2]:
+            self.overall_progress_ring.resume()
         self.overall_progress_ring.setValue(pct)
 
     def on_run_state_changed(self, running: bool) -> None:

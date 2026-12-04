@@ -249,8 +249,8 @@ class WorkbenchPresenter:
         self.reverse_fill_page.set_question_context(
             self.state.questions_info,
             self.state.get_entries(),
-            survey_title=self.state.snapshot().survey_title,
-            survey_provider=self.state.snapshot().survey_provider,
+            survey_title=self.state.survey_title,
+            survey_provider=self.state.survey_provider,
         )
 
     def sync_wizard_navigation(self) -> None:
@@ -275,7 +275,7 @@ class WorkbenchPresenter:
         step_bar.set_current_step(self.dashboard.current_step())
         step_bar.set_unlocked_steps(unlocked)
         step_bar.set_navigation_locked(bool(self._last_running_state))
-        step_bar.set_context_text(self.state.snapshot().survey_title or "")
+        step_bar.set_context_text(self.state.survey_title)
 
     def open_reverse_fill_wizard(self, issue_question_nums: list[int]) -> None:
         info = list(self.state.questions_info or [])
@@ -287,8 +287,8 @@ class WorkbenchPresenter:
             self.host._toast("当前没有需要处理的异常题目。", "warning")
             return
         self.open_parse_wizard_after_parse(
-            copy.deepcopy(info),
-            str(self.state.snapshot().survey_title or "问卷"),
+            info,
+            str(self.state.survey_title or "问卷"),
             issue_question_nums=sorted(issue_nums),
         )
 

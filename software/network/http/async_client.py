@@ -15,10 +15,15 @@ from software.network.http.client_policy import (
     MAX_CLIENTS,
     BaseClientPool,
     BaseStreamResponse,
-    ClientEntry as _AsyncClientEntry,
-    ClientKey as _AsyncClientKey,
     normalize_timeout,
     resolve_proxy,
+    resolve_ssl_verify,
+)
+from software.network.http.client_policy import (
+    ClientEntry as _AsyncClientEntry,
+)
+from software.network.http.client_policy import (
+    ClientKey as _AsyncClientKey,
 )
 
 _MAX_CLIENTS = MAX_CLIENTS
@@ -65,7 +70,7 @@ class _AsyncClientManager(BaseClientPool[tuple[int, _AsyncClientKey], httpx.Asyn
     ) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             timeout=None,
-            verify=verify,
+            verify=resolve_ssl_verify(verify),
             proxy=proxy,
             follow_redirects=follow_redirects,
             trust_env=trust_env,

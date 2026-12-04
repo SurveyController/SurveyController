@@ -1,17 +1,37 @@
 from __future__ import annotations
 
+import ssl
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Generic, Optional, Tuple, TypeVar
+from typing import Any, Generic, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
 
-CLIENT_LIMITS = httpx.Limits(max_connections=20, max_keepalive_connections=10)
-MAX_CLIENTS = 20
+CLIENT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=64)
+MAX_CLIENTS = 128
 CLIENT_TTL_SECONDS = 300
+_STALE_CLEANUP_INTERVAL_SECONDS = 15.0
+
+_DEFAULT_SSL_CONTEXT_LOCK = threading.Lock()
+_DEFAULT_SSL_CONTEXT: ssl.SSLContext | None = None
+
+
+def resolve_ssl_verify(verify: bool | str | ssl.SSLContext) -> bool | str | ssl.SSLContext:
+    global _DEFAULT_SSL_CONTEXT
+    if verify is not True:
+        return verify
+    ctx = _DEFAULT_SSL_CONTEXT
+    if ctx is not None:
+        return ctx
+    with _DEFAULT_SSL_CONTEXT_LOCK:
+        if _DEFAULT_SSL_CONTEXT is None:
+            _DEFAULT_SSL_CONTEXT = ssl.create_default_context()
+        return _DEFAULT_SSL_CONTEXT
+
 
 KeyT = TypeVar("KeyT")
 ClientT = TypeVar("ClientT")
@@ -65,33 +85,32 @@ class BaseStreamResponse:
 class BaseClientPool(Generic[KeyT, ClientT]):
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        self._clients: dict[KeyT, ClientEntry[ClientT]] = {}
+        self._clients: OrderedDict[KeyT, ClientEntry[ClientT]] = OrderedDict()
+        self._last_cleanup_at: float = 0.0
 
     def _select_stale_clients_locked(
-        self, ttl_seconds: float = CLIENT_TTL_SECONDS
+        self, ttl_seconds: float = CLIENT_TTL_SECONDS, *, now: float | None = None
     ) -> list[ClientT]:
-        now = time.time()
+        current = time.monotonic() if now is None else now
         stale_keys = [
             key
             for key, entry in self._clients.items()
-            if entry.active_requests <= 0 and (now - entry.last_used) > ttl_seconds
+            if entry.active_requests <= 0 and (current - entry.last_used) > ttl_seconds
         ]
         stale: list[ClientT] = []
         for key in stale_keys:
             entry = self._clients.pop(key, None)
             if entry is not None:
                 stale.append(entry.client)
+        self._last_cleanup_at = current
         return stale
 
     def _evict_oldest_idle_client_locked(self) -> ClientT | None:
-        idle_items = [
-            (key, entry) for key, entry in self._clients.items() if entry.active_requests <= 0
-        ]
-        if not idle_items:
-            return None
-        oldest_key, oldest_entry = min(idle_items, key=lambda item: item[1].last_used)
-        self._clients.pop(oldest_key, None)
-        return oldest_entry.client
+        for key, entry in self._clients.items():
+            if entry.active_requests <= 0:
+                self._clients.pop(key, None)
+                return entry.client
+        return None
 
     def _acquire_entry(
         self,
@@ -101,20 +120,29 @@ class BaseClientPool(Generic[KeyT, ClientT]):
         max_clients: int = MAX_CLIENTS,
         ttl_seconds: float = CLIENT_TTL_SECONDS,
     ) -> tuple[ClientEntry[ClientT], list[ClientT]]:
-        now = time.time()
+        now = time.monotonic()
         clients_to_close: list[ClientT] = []
         with self._lock:
-            clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds))
             entry = self._clients.get(storage_key)
-            if entry is None:
+            if entry is not None:
+                entry.last_used = now
+                entry.active_requests += 1
+                self._clients.move_to_end(storage_key)
+                if (now - self._last_cleanup_at) >= min(
+                    _STALE_CLEANUP_INTERVAL_SECONDS, ttl_seconds
+                ):
+                    clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds, now=now))
+                return entry, clients_to_close
+            if len(self._clients) >= max_clients:
+                clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds, now=now))
                 if len(self._clients) >= max_clients:
                     evicted = self._evict_oldest_idle_client_locked()
                     if evicted is not None:
                         clients_to_close.append(evicted)
-                entry = ClientEntry(client=factory(), last_used=now)
-                self._clients[storage_key] = entry
-            entry.last_used = now
-            entry.active_requests += 1
+            elif (now - self._last_cleanup_at) >= min(_STALE_CLEANUP_INTERVAL_SECONDS, ttl_seconds):
+                clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds, now=now))
+            entry = ClientEntry(client=factory(), last_used=now, active_requests=1)
+            self._clients[storage_key] = entry
         return entry, clients_to_close
 
     def _release_entry(
@@ -125,18 +153,22 @@ class BaseClientPool(Generic[KeyT, ClientT]):
         ttl_seconds: float = CLIENT_TTL_SECONDS,
     ) -> list[ClientT]:
         clients_to_close: list[ClientT] = []
+        now = time.monotonic()
         with self._lock:
             entry = self._clients.get(storage_key)
             if entry is None:
                 return clients_to_close
             entry.active_requests = max(0, entry.active_requests - 1)
-            entry.last_used = time.time()
-            if cleanup_stale:
-                clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds))
+            entry.last_used = now
+            self._clients.move_to_end(storage_key)
+            if cleanup_stale and (now - self._last_cleanup_at) >= min(
+                _STALE_CLEANUP_INTERVAL_SECONDS, ttl_seconds
+            ):
+                clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds, now=now))
         return clients_to_close
 
 
-def resolve_proxy(proxies: Any, url: str) -> Tuple[Optional[str], bool]:
+def resolve_proxy(proxies: Any, url: str) -> tuple[str | None, bool]:
     if proxies is None:
         return None, True
     if proxies == {}:
@@ -180,13 +212,14 @@ def normalize_timeout(timeout: Any) -> Any:
 
 
 __all__ = [
-    "BaseClientPool",
-    "BaseStreamResponse",
     "CLIENT_LIMITS",
     "CLIENT_TTL_SECONDS",
+    "MAX_CLIENTS",
+    "BaseClientPool",
+    "BaseStreamResponse",
     "ClientEntry",
     "ClientKey",
-    "MAX_CLIENTS",
     "normalize_timeout",
     "resolve_proxy",
+    "resolve_ssl_verify",
 ]

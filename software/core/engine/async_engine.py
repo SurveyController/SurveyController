@@ -5,20 +5,23 @@ import concurrent.futures
 import logging
 import threading
 import time
-from typing import Any, Callable, Coroutine, Optional, TypeVar
+from collections.abc import Callable, Coroutine
+from typing import Any, TypeVar
 
 from surveycore.core.engine.async_events import AsyncRunContext
-from software.core.engine.async_runtime_loop import AsyncSlotRunner
-from software.core.engine.engine_state import EngineState
-from software.core.engine.task_registry import TaskRegistry
-from software.network.http.async_client import aclose_for_loop, async_client_scope
-from software.network.http.client import close as close_sync_http_clients
 from surveycore.core.engine.async_scheduler import AsyncScheduler
 from surveycore.core.engine.async_status_bus import AsyncStatusBus
+
+from software.core.engine.async_http_submitter import AsyncHttpSubmitter
+from software.core.engine.async_runtime_loop import AsyncSlotRunner
+from software.core.engine.engine_state import EngineState
 from software.core.engine.runtime_control_port import RuntimeControlPort
+from software.core.engine.task_registry import TaskRegistry
 from software.core.task import ExecutionConfig, ExecutionState
-from software.providers.registry import parse_survey
+from software.network.http.async_client import aclose_for_loop, async_client_scope
+from software.network.http.client import close as close_sync_http_clients
 from software.providers.contracts import ProviderParseResult
+from software.providers.registry import parse_survey
 
 _ResultT = TypeVar("_ResultT")
 
@@ -45,28 +48,28 @@ class AsyncRuntimeEngine:
     def __init__(
         self,
         *,
-        status_bus: Optional[AsyncStatusBus] = None,
+        status_bus: AsyncStatusBus | None = None,
         app_version: str = "",
     ) -> None:
         self._status_bus = status_bus or AsyncStatusBus()
         self._app_version = str(app_version or "")
-        self._thread: Optional[threading.Thread] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._thread: threading.Thread | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._loop_ready = threading.Event()
         self._start_lock = threading.Lock()
         self._lifecycle_lock = threading.Lock()
         self._run_lock = threading.Lock()
-        self._run_future: Optional[concurrent.futures.Future[Any]] = None
-        self._stop_event: Optional[asyncio.Event] = None
-        self._pause_event: Optional[asyncio.Event] = None
+        self._run_future: concurrent.futures.Future[Any] | None = None
+        self._stop_event: asyncio.Event | None = None
+        self._pause_event: asyncio.Event | None = None
         self._pause_requested = False
         self._engine_state = EngineState.OPEN
         self._ui_task_registry: TaskRegistry | None = None
-        self._state: Optional[ExecutionState] = None
+        self._state: ExecutionState | None = None
         self._loop_start_error: BaseException | None = None
 
     @property
-    def thread(self) -> Optional[threading.Thread]:
+    def thread(self) -> threading.Thread | None:
         return self._thread
 
     @property
@@ -257,6 +260,11 @@ class AsyncRuntimeEngine:
         )
         try:
             async with async_client_scope():
+                precomputed_block_reason = AsyncHttpSubmitter(
+                    config=config,
+                    state=state,
+                    slot_label="Slot-1",
+                ).resolve_block_reason()
                 try:
                     async with asyncio.TaskGroup() as task_group:
                         for slot_index in range(active_slot_count):
@@ -268,6 +276,7 @@ class AsyncRuntimeEngine:
                                     run_context=run_context,
                                     scheduler=scheduler,
                                     runtime_bridge=runtime_bridge,
+                                    precomputed_block_reason=precomputed_block_reason,
                                 ).run(),
                                 name=f"AsyncSlotRunner-{slot_index + 1}",
                             )
@@ -356,14 +365,13 @@ class AsyncRuntimeEngine:
     def shutdown(self, *, timeout: float = 5.0) -> None:
         timeout_seconds = max(0.0, float(timeout or 0.0))
         deadline = time.monotonic() + timeout_seconds
-        with self._start_lock:
-            with self._lifecycle_lock:
-                if self._engine_state is EngineState.CLOSED:
-                    return
-                self._engine_state = EngineState.STOPPING
-                thread = self._thread
-                loop = self._loop
-                future = self._run_future
+        with self._start_lock, self._lifecycle_lock:
+            if self._engine_state is EngineState.CLOSED:
+                return
+            self._engine_state = EngineState.STOPPING
+            thread = self._thread
+            loop = self._loop
+            future = self._run_future
         if loop is None and thread is not None:
             self._loop_ready.wait(timeout=max(0.0, deadline - time.monotonic()))
             with self._lifecycle_lock:
@@ -399,11 +407,11 @@ class AsyncRuntimeEngine:
 
 
 class AsyncEngineClient:
-    def __init__(self, engine: Optional[AsyncRuntimeEngine] = None) -> None:
+    def __init__(self, engine: AsyncRuntimeEngine | None = None) -> None:
         self._engine = engine or AsyncRuntimeEngine()
 
     @property
-    def thread(self) -> Optional[threading.Thread]:
+    def thread(self) -> threading.Thread | None:
         return self._engine.thread
 
     @property

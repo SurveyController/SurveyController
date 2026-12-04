@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from hashlib import sha1
-from typing import Any, Iterable
+from typing import Any
 
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -55,17 +56,17 @@ def prepare_run_config(
     )
     info = list(snapshot.questions_info or [])
     entries = list(snapshot.question_entries or [])
+    info_by_num = {
+        int(getattr(item, "num", 0) or 0): item
+        for item in info
+        if int(getattr(item, "num", 0) or 0) > 0
+    }
     for index, entry in enumerate(entries):
         if not getattr(entry, "question_id", None):
-            source = next(
-                (
-                    item
-                    for item in info
-                    if int(getattr(item, "num", 0) or 0)
-                    == int(getattr(entry, "question_num", 0) or 0)
-                ),
-                info[index] if index < len(info) else entry,
-            )
+            q_num = int(getattr(entry, "question_num", 0) or 0)
+            source = info_by_num.get(q_num)
+            if source is None:
+                source = info[index] if index < len(info) else entry
             setattr(entry, "question_id", question_id(source))
     if len(entries) != len({question_id(entry) for entry in entries}):
         raise ValueError("运行计划包含重复的题目 ID")

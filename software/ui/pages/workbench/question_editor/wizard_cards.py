@@ -1,9 +1,9 @@
 import copy
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
@@ -11,7 +11,7 @@ from qfluentwidgets import (
     InfoBadge,
     LineEdit,
     MessageBox,
-    SubtitleLabel,
+    isDarkTheme,
 )
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_meta
@@ -27,6 +27,7 @@ from .multilevel_editor import MultilevelDropdownEditor
 from .question_media_preview import MediaFetcher, QuestionMediaStrip
 from .utils import _apply_label_color, resolve_config_question_num
 from .wizard_attached_select import build_attached_select_section
+from .wizard_tree import _tree_badge_style
 from .wizard_validation import (
     validate_before_accept,
 )
@@ -34,29 +35,29 @@ from .wizard_validation import (
 
 class WizardCardsMixin:
     if TYPE_CHECKING:
-        info: List[SurveyQuestionMeta]
-        entries: List[QuestionEntry]
-        slider_map: Dict[int, List[NoWheelSlider]]
-        multilevel_map: Dict[int, MultilevelDropdownEditor]
-        matrix_row_slider_map: Dict[int, List[List[NoWheelSlider]]]
-        text_random_mode_map: Dict[int, str]
-        text_random_int_min_edit_map: Dict[int, LineEdit]
-        text_random_int_max_edit_map: Dict[int, LineEdit]
-        multi_text_blank_integer_range_edits: Dict[int, List[Tuple[LineEdit, LineEdit]]]
-        option_fill_state_map: Dict[int, Dict[int, Dict[str, Any]]]
-        attached_select_slider_map: Dict[int, List[Dict[str, Any]]]
-        bias_preset_map: Dict[int, Any]
-        _entry_snapshots: List[QuestionEntry]
+        info: list[SurveyQuestionMeta]
+        entries: list[QuestionEntry]
+        slider_map: dict[int, list[NoWheelSlider]]
+        multilevel_map: dict[int, MultilevelDropdownEditor]
+        matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]]
+        text_random_mode_map: dict[int, str]
+        text_random_int_min_edit_map: dict[int, LineEdit]
+        text_random_int_max_edit_map: dict[int, LineEdit]
+        multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
+        option_fill_state_map: dict[int, dict[int, dict[str, Any]]]
+        attached_select_slider_map: dict[int, list[dict[str, Any]]]
+        bias_preset_map: dict[int, Any]
+        _entry_snapshots: list[QuestionEntry]
         _logic_tree_state: Any
         media_fetcher: MediaFetcher | None
 
         def _navigate_to_question(self, question_idx: int, animate: bool = False) -> None: ...
-        def get_multi_text_blank_modes(self) -> Dict[int, List[str]]: ...
+        def get_multi_text_blank_modes(self) -> dict[int, list[str]]: ...
         def _refresh_ratio_preview_label(
             self,
             label: BodyLabel,
-            sliders: List[NoWheelSlider],
-            option_names: List[str],
+            sliders: list[NoWheelSlider],
+            option_names: list[str],
             prefix: str,
         ) -> None: ...
         def _build_text_section(
@@ -72,15 +73,15 @@ class WizardCardsMixin:
             entry: QuestionEntry,
             card: CardWidget,
             card_layout: QVBoxLayout,
-            option_texts: List[str],
-            row_texts: List[str],
+            option_texts: list[str],
+            row_texts: list[str],
         ) -> None: ...
         def _build_order_section(
             self,
             idx: int,
             card: CardWidget,
             card_layout: QVBoxLayout,
-            option_texts: List[str],
+            option_texts: list[str],
         ) -> None: ...
         def _build_slider_section(
             self,
@@ -88,7 +89,7 @@ class WizardCardsMixin:
             entry: QuestionEntry,
             card: CardWidget,
             card_layout: QVBoxLayout,
-            option_texts: List[str],
+            option_texts: list[str],
         ) -> None: ...
         def _build_location_section(
             self,
@@ -100,12 +101,12 @@ class WizardCardsMixin:
 
     def _resolve_matrix_weights(
         self, entry: QuestionEntry, rows: int, columns: int
-    ) -> List[List[float]]:
+    ) -> list[list[float]]:
 
-        def _clean_row(raw_row: Any) -> Optional[List[float]]:
+        def _clean_row(raw_row: Any) -> list[float] | None:
             if not isinstance(raw_row, (list, tuple)):
                 return None
-            cleaned: List[float] = []
+            cleaned: list[float] = []
             for value in raw_row:
                 try:
                     cleaned.append(max(0.0, float(value)))
@@ -123,7 +124,7 @@ class WizardCardsMixin:
 
         raw = entry.custom_weights if entry.custom_weights else entry.probabilities
         if isinstance(raw, list) and any(isinstance(item, (list, tuple)) for item in raw):
-            per_row: List[List[float]] = []
+            per_row: list[list[float]] = []
             last_row = None
             for idx in range(rows):
                 row_raw = raw[idx] if idx < len(raw) else last_row
@@ -162,9 +163,9 @@ class WizardCardsMixin:
 
     def _media_items_for(
         self, idx: int, scope: str, index: int | None = None
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         info = self._get_entry_info(idx)
-        items: List[Dict[str, Any]] = []
+        items: list[dict[str, Any]] = []
         for item in list(info.question_media or []):
             if not isinstance(item, dict):
                 continue
@@ -210,22 +211,23 @@ class WizardCardsMixin:
         entry: QuestionEntry,
         info_entry: SurveyQuestionMeta,
         parent: QWidget,
-    ) -> List[InfoBadge]:
+    ) -> list[QWidget]:
         badge_specs = [
             (_get_entry_type_label(entry), "#0f6cbd", "#63b3ff"),
             ("必答" if bool(info_entry.required) else "非必答", "#8a3ffc", "#c7a8ff"),
         ]
 
-        media_items = list(info_entry.question_media or [])
-        has_option_media = any(
-            isinstance(item, dict) and str(item.get("scope") or "").strip().lower() == "option"
-            for item in media_items
-        )
-        has_row_media = any(
-            isinstance(item, dict) and str(item.get("scope") or "").strip().lower() == "row"
-            for item in media_items
-        )
-        if self._media_items_for(idx, "title") or has_option_media or has_row_media:
+        media_items = info_entry.question_media
+        has_media = False
+        if media_items:
+            for item in media_items:
+                if not isinstance(item, dict):
+                    continue
+                scope = str(item.get("scope") or "").strip().lower()
+                if scope in ("title", "option", "row"):
+                    has_media = True
+                    break
+        if has_media:
             badge_specs.append(("图片题", "#0f766e", "#4fd1c5"))
         if bool(info_entry.has_display_condition):
             badge_specs.append(("条件显示", "#166534", "#4ade80"))
@@ -233,10 +235,17 @@ class WizardCardsMixin:
             badge_specs.append(("控制后续", "#0f766e", "#67e8f9"))
         if bool(info_entry.has_jump):
             badge_specs.append(("跳题", "#b45309", "#fbbf24"))
-        return [self._make_badge(text, light, dark, parent) for text, light, dark in badge_specs]
+        dark = isDarkTheme()
+        badges: list[QWidget] = []
+        for text, light, dark_color in badge_specs:
+            badge = QLabel(text, parent)
+            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            badge.setStyleSheet(_tree_badge_style(dark_color if dark else light, dark))
+            badges.append(badge)
+        return badges
 
     def _show_validation_error(
-        self, message: str, idx: int, focus_widget: Optional[QWidget] = None
+        self, message: str, idx: int, focus_widget: QWidget | None = None
     ) -> None:
         self._navigate_to_question(idx, animate=False)
         box = MessageBox("保存失败", message, self)
@@ -309,6 +318,7 @@ class WizardCardsMixin:
         ]
 
         card = CardWidget(parent)
+        card.setUpdatesEnabled(False)
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(14, 12, 14, 12)
@@ -320,7 +330,7 @@ class WizardCardsMixin:
         title_row = QHBoxLayout()
         title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(10)
-        title = SubtitleLabel(f"{qnum or idx + 1}.", card)
+        title = QLabel(f"{qnum or idx + 1}.", card)
         if entry.question_type != "multilevel_dropdown":
             apply_font(title, px=16, weight=QFont.Weight.DemiBold)
         title_row.addWidget(title)
@@ -330,7 +340,7 @@ class WizardCardsMixin:
         card_layout.addLayout(title_row)
 
         if title_text:
-            desc = BodyLabel(title_text, card)
+            desc = QLabel(title_text, card)
             desc.setWordWrap(True)
             desc.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
             if entry.question_type != "multilevel_dropdown":
@@ -371,6 +381,7 @@ class WizardCardsMixin:
         self._build_attached_select_section(idx, entry, card, card_layout)
         if entry.question_type != "multilevel_dropdown":
             card_layout.addStretch(1)
+        card.setUpdatesEnabled(True)
         return card
 
     def _build_attached_select_section(

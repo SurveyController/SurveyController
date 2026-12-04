@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any
 from urllib.parse import urljoin
 
 from surveycore.providers.errors import (
@@ -12,29 +12,33 @@ from surveycore.providers.errors import (
     SurveyPausedError,
     SurveyStoppedError,
 )
+from surveycore.wjx.provider.multilevel import MULTILEVEL_DROPDOWN, parse_multilevel_options
 from surveycore.wjx.provider.parser import (
+    _PARSE_RETRY_ATTEMPTS,
+    _PARSE_RETRY_DELAY_SECONDS,
     ENTERPRISE_UNAVAILABLE_SURVEY_ERROR_MESSAGE,
     NOT_OPEN_SURVEY_ERROR_MESSAGE,
     PAUSED_SURVEY_ERROR_MESSAGE,
     STOPPED_SURVEY_ERROR_MESSAGE,
-    _PARSE_RETRY_ATTEMPTS,
-    _PARSE_RETRY_DELAY_SECONDS,
     _build_unparseable_page_summary,
-    _parse_wjx_html as _parse_wjx_html,
-    _raise_wjx_page_state_errors as _raise_wjx_page_state_errors,
     build_not_open_survey_message,
     is_enterprise_unavailable_survey_page,
     is_paused_survey_page,
     is_stopped_survey_page,
 )
-from surveycore.wjx.provider.multilevel import MULTILEVEL_DROPDOWN, parse_multilevel_options
-from software.providers.surveycore_compat import _normalize_html_text
+from surveycore.wjx.provider.parser import (
+    _parse_wjx_html as _parse_wjx_html,
+)
+from surveycore.wjx.provider.parser import (
+    _raise_wjx_page_state_errors as _raise_wjx_page_state_errors,
+)
 
 import software.network.http as http_client
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
+from software.providers.surveycore_compat import _normalize_html_text
 
 
-async def _load_multilevel_options(questions: List[Dict[str, Any]], html: str, url: str) -> None:
+async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, url: str) -> None:
     targets = [q for q in questions if q.get("provider_type") == MULTILEVEL_DROPDOWN]
     if not targets:
         return
@@ -52,7 +56,10 @@ async def _load_multilevel_options(questions: List[Dict[str, Any]], html: str, u
         activity_id = int(activity.group(1)) ^ int(decoder.group(1))
     else:
         activity_id = int(activity.group(2))
-    for question in targets:
+    endpoint = urljoin(url, "/joinnew/setmenuselnew.aspx")
+    headers = {**DEFAULT_HTTP_HEADERS, "Referer": url}
+
+    async def _fetch_one(question: dict[str, Any]) -> None:
         metadata = question.get("provider_page_raw") or {}
         params = {
             "activityid": str(activity_id),
@@ -63,9 +70,9 @@ async def _load_multilevel_options(questions: List[Dict[str, Any]], html: str, u
         if cid:
             params["cid"] = cid
         response = await http_client.aget(
-            urljoin(url, "/joinnew/setmenuselnew.aspx"),
+            endpoint,
             params=params,
-            headers={**DEFAULT_HTTP_HEADERS, "Referer": url},
+            headers=headers,
             timeout=12,
             proxies={},
         )
@@ -76,11 +83,16 @@ async def _load_multilevel_options(questions: List[Dict[str, Any]], html: str, u
         metadata.update(options)
         question["provider_page_raw"] = metadata
 
+    if len(targets) == 1:
+        await _fetch_one(targets[0])
+    else:
+        await asyncio.gather(*(_fetch_one(question) for question in targets))
 
-async def parse_wjx_survey(url: str) -> Tuple[List[Dict[str, Any]], str]:
+
+async def parse_wjx_survey(url: str) -> tuple[list[dict[str, Any]], str]:
     resp = None
     try:
-        info: List[Dict[str, Any]] = []
+        info: list[dict[str, Any]] = []
         title = ""
         for attempt in range(1, _PARSE_RETRY_ATTEMPTS + 1):
             resp = await http_client.aget(url, timeout=12, headers=DEFAULT_HTTP_HEADERS, proxies={})
@@ -119,14 +131,14 @@ async def parse_wjx_survey(url: str) -> Tuple[List[Dict[str, Any]], str]:
 
 
 __all__ = [
-    "PAUSED_SURVEY_ERROR_MESSAGE",
-    "STOPPED_SURVEY_ERROR_MESSAGE",
     "ENTERPRISE_UNAVAILABLE_SURVEY_ERROR_MESSAGE",
     "NOT_OPEN_SURVEY_ERROR_MESSAGE",
-    "SurveyPausedError",
-    "SurveyStoppedError",
+    "PAUSED_SURVEY_ERROR_MESSAGE",
+    "STOPPED_SURVEY_ERROR_MESSAGE",
     "SurveyEnterpriseUnavailableError",
     "SurveyNotOpenError",
+    "SurveyPausedError",
+    "SurveyStoppedError",
     "build_not_open_survey_message",
     "is_enterprise_unavailable_survey_page",
     "is_paused_survey_page",

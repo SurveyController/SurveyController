@@ -3,8 +3,17 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, ProgressBar, StrongBodyLabel
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+from qfluentwidgets import ProgressBar
 from shiboken6 import isValid
 
 from software.ui.helpers.theme_style import apply_transparent_surface
@@ -28,67 +37,130 @@ class ExecutionSessionGrid:
         self.layout.setVerticalSpacing(20)
         self.rows: dict[str, dict[str, Any]] = {}
         self.order: list[str] = []
+        base_font = self.container.font()
+        self._strong_font = QFont(base_font)
+        self._strong_font.setPixelSize(14)
+        self._strong_font.setWeight(QFont.Weight.DemiBold)
+        self._body_font = QFont(base_font)
+        self._body_font.setPixelSize(14)
 
     def update(self, payload: dict[str, Any], *, default_paused: bool) -> None:
         data = payload or {}
-        raw_rows = list(data.get("threads") or [])
+        raw_rows = data.get("threads") or ()
         global_paused = bool(data.get("paused", default_paused))
         seen_names: list[str] = []
         seen_set: set[str] = set()
+        batch_updates = len(raw_rows) > 8
+        prev_updates = self.container.updatesEnabled()
+        updates_disabled = False
+        if batch_updates and prev_updates:
+            self.container.setUpdatesEnabled(False)
+            updates_disabled = True
+        try:
+            for index, item in enumerate(raw_rows):
+                if not isinstance(item, dict):
+                    continue
+                thread_name = str(item.get("thread_name") or f"Slot-{index + 1}").strip()
+                if not thread_name or thread_name in seen_set:
+                    continue
+                seen_names.append(thread_name)
+                seen_set.add(thread_name)
+                row = self.rows.get(thread_name)
+                if row is None:
+                    if not updates_disabled and prev_updates:
+                        self.container.setUpdatesEnabled(False)
+                        updates_disabled = True
+                    display_name = _format_session_name(
+                        thread_name,
+                        str(item.get("thread_display_name") or ""),
+                    )
+                    row = self._create_session_row(display_name)
+                    self.rows[thread_name] = row
+                else:
+                    raw_display = str(item.get("thread_display_name") or "")
+                    if row["raw_display_name"] != raw_display:
+                        row["raw_display_name"] = raw_display
+                        display_name = _format_session_name(thread_name, raw_display)
+                        if row["display_name"] != display_name:
+                            row["display_name"] = display_name
+                            row["name"].setText(display_name)
 
-        for index, item in enumerate(raw_rows):
-            if not isinstance(item, dict):
-                continue
-            thread_name = str(item.get("thread_name") or f"Slot-{index + 1}").strip()
-            if not thread_name or thread_name in seen_set:
-                continue
-            seen_names.append(thread_name)
-            seen_set.add(thread_name)
-            display_name = _format_session_name(
-                thread_name,
-                str(item.get("thread_display_name") or ""),
-            )
-            row = self.rows.get(thread_name)
-            if row is None:
-                row = self._create_session_row(display_name)
-                self.rows[thread_name] = row
-            elif row["name"].text() != display_name:
-                row["name"].setText(display_name)
+                raw_status = item.get("status_text")
+                raw_step_current = item.get("step_current") or 0
+                raw_step_total = item.get("step_total") or 0
+                item_running = bool(item.get("running", False))
+                raw_progress_kind = item.get("progress_kind") or ""
+                row_sig = (
+                    raw_status,
+                    raw_step_current,
+                    raw_step_total,
+                    item_running,
+                    raw_progress_kind,
+                    global_paused,
+                )
+                if row["last_sig"] == row_sig:
+                    continue
+                row["last_sig"] = row_sig
 
-            status_text = str(item.get("status_text") or "等待中").strip() or "等待中"
-            step_current = max(0, int(item.get("step_current") or 0))
-            step_total = max(0, int(item.get("step_total") or 0))
-            item_running = bool(item.get("running", False))
-            progress_kind = str(item.get("progress_kind") or "")
+                status_text = (
+                    raw_status
+                    if type(raw_status) is str and raw_status
+                    else (str(raw_status or "").strip() or "等待中")
+                )
+                step_current = (
+                    raw_step_current
+                    if type(raw_step_current) is int and raw_step_current >= 0
+                    else max(0, int(raw_step_current))
+                )
+                step_total = (
+                    raw_step_total
+                    if type(raw_step_total) is int and raw_step_total >= 0
+                    else max(0, int(raw_step_total))
+                )
+                progress_kind = (
+                    raw_progress_kind if type(raw_progress_kind) is str else str(raw_progress_kind)
+                )
 
-            if row["status"].text() != status_text:
-                row["status"].setText(status_text)
+                if row["status_text"] != status_text:
+                    row["status_text"] = status_text
+                    row["status"].setText(status_text)
 
-            mode = _resolve_session_visual_mode(
-                status_text=status_text,
-                progress_kind=progress_kind,
-                item_running=item_running,
-                step_total=step_total,
-                global_paused=global_paused,
-            )
-            self._apply_session_row_visual(
-                row=row,
-                mode=mode,
-                status_text=status_text,
-                step_current=step_current,
-                step_total=step_total,
-                item_running=item_running,
-            )
+                mode = _resolve_session_visual_mode(
+                    status_text=status_text,
+                    progress_kind=progress_kind,
+                    item_running=item_running,
+                    step_total=step_total,
+                    global_paused=global_paused,
+                )
+                self._apply_session_row_visual(
+                    row=row,
+                    mode=mode,
+                    status_text=status_text,
+                    step_current=step_current,
+                    step_total=step_total,
+                    item_running=item_running,
+                    animate_progress=len(raw_rows) <= 16,
+                )
 
-        stale = [name for name in self.rows if name not in seen_set]
-        for name in stale:
-            row = self.rows.pop(name, None)
-            if row is not None:
-                self._dispose_session_widget(row)
+            stale = [name for name in self.rows if name not in seen_set]
+            if stale:
+                if not updates_disabled and prev_updates:
+                    self.container.setUpdatesEnabled(False)
+                    updates_disabled = True
+                for name in stale:
+                    row = self.rows.pop(name, None)
+                    if row is not None:
+                        self._dispose_session_widget(row)
 
-        if seen_names != self.order:
-            self.order = seen_names
-            self._relayout()
+            if seen_names != self.order:
+                if not updates_disabled and prev_updates:
+                    self.container.setUpdatesEnabled(False)
+                    updates_disabled = True
+                self.order = seen_names
+                self._relayout()
+        finally:
+            if updates_disabled:
+                self.container.setUpdatesEnabled(prev_updates)
 
     def clear(self) -> None:
         for row in list(self.rows.values()):
@@ -107,9 +179,12 @@ class ExecutionSessionGrid:
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(8)
-        name_label = StrongBodyLabel(display_name, cell)
-        status_label = BodyLabel("等待中", cell)
-        pct_label = StrongBodyLabel("0%", cell)
+        name_label = QLabel(display_name, cell)
+        name_label.setFont(self._strong_font)
+        status_label = QLabel("等待中", cell)
+        status_label.setFont(self._body_font)
+        pct_label = QLabel("0%", cell)
+        pct_label.setFont(self._strong_font)
         pct_label.setMinimumWidth(42)
         pct_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
@@ -118,28 +193,31 @@ class ExecutionSessionGrid:
         top_row.addWidget(pct_label)
         cell_layout.addLayout(top_row)
 
-        step_bar = ProgressBar(cell)
+        bar_stack = QStackedWidget(cell)
+        bar_stack.setFixedHeight(6)
+        step_bar = ProgressBar(bar_stack)
         step_bar.setRange(0, 100)
         step_bar.setValue(0)
-        step_busy_bar = IndeterminateProgressBar(start=True, parent=cell)
-        step_busy_bar.stop()
-        step_busy_bar.hide()
-
-        cell_layout.addWidget(step_bar)
-        cell_layout.addWidget(step_busy_bar)
-
-        anim = QPropertyAnimation(step_bar, QByteArray(b"value"), cell)
-        anim.setDuration(_STEP_ANIMATION_MS)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        bar_stack.addWidget(step_bar)
+        bar_stack.setCurrentIndex(0)
+        cell_layout.addWidget(bar_stack)
 
         return {
             "widget": cell,
             "name": name_label,
             "status": status_label,
             "pct": pct_label,
+            "bar_stack": bar_stack,
             "step_bar": step_bar,
-            "step_busy_bar": step_busy_bar,
-            "step_anim": anim,
+            "step_busy_bar": None,
+            "step_anim": None,
+            "display_name": display_name,
+            "raw_display_name": "",
+            "status_text": "等待中",
+            "pct_text": "0%",
+            "visual_mode": "normal",
+            "target_pct": 0,
+            "last_sig": None,
         }
 
     def _relayout(self) -> None:
@@ -166,52 +244,72 @@ class ExecutionSessionGrid:
         step_current: int,
         step_total: int,
         item_running: bool,
+        animate_progress: bool = True,
     ) -> None:
+        bar_stack: QStackedWidget = row["bar_stack"]
         step_bar: ProgressBar = row["step_bar"]
-        step_busy_bar: IndeterminateProgressBar = row["step_busy_bar"]
-        pct_label: StrongBodyLabel = row["pct"]
+        step_busy_bar: IndeterminateProgressBar | None = row["step_busy_bar"]
+        pct_label: QLabel = row["pct"]
+        prev_mode = row["visual_mode"]
 
         if mode == "loading":
-            self._stop_step_animation(row)
-            step_bar.hide()
-            step_busy_bar.show()
-            step_busy_bar.start()
-            if pct_label.text() != "...":
+            if prev_mode != "loading":
+                self._stop_step_animation(row)
+                if step_busy_bar is None:
+                    step_busy_bar = IndeterminateProgressBar(start=False, parent=bar_stack)
+                    bar_stack.addWidget(step_busy_bar)
+                    row["step_busy_bar"] = step_busy_bar
+                bar_stack.setCurrentIndex(1)
+                if animate_progress or not step_busy_bar.isStarted():
+                    step_busy_bar.start()
+                row["visual_mode"] = "loading"
+            if row["pct_text"] != "...":
+                row["pct_text"] = "..."
                 pct_label.setText("...")
             return
 
-        step_busy_bar.stop()
-        step_busy_bar.hide()
-        step_bar.show()
+        if prev_mode == "loading":
+            if step_busy_bar is not None and animate_progress:
+                step_busy_bar.stop()
+            bar_stack.setCurrentIndex(0)
 
         if mode == "error":
             target_pct = _resolve_step_percent(step_current, step_total)
             self._set_step_bar_value(row, target_pct if target_pct > 0 else 100, animate=False)
-            step_bar.setError(True)
+            if prev_mode != "error":
+                step_bar.setError(True)
+                row["visual_mode"] = "error"
             pct_text = f"{target_pct}%" if step_total > 0 else "异常"
-            if pct_label.text() != pct_text:
+            if row["pct_text"] != pct_text:
+                row["pct_text"] = pct_text
                 pct_label.setText(pct_text)
             return
 
         if mode == "paused":
             target_pct = _resolve_step_percent(step_current, step_total)
             self._set_step_bar_value(row, target_pct if target_pct > 0 else 100, animate=False)
-            step_bar.resume()
-            step_bar.setPaused(True)
+            if prev_mode != "paused":
+                step_bar.resume()
+                step_bar.setPaused(True)
+                row["visual_mode"] = "paused"
             pct_text = f"{target_pct}%" if step_total > 0 else "暂停"
-            if pct_label.text() != pct_text:
+            if row["pct_text"] != pct_text:
+                row["pct_text"] = pct_text
                 pct_label.setText(pct_text)
             return
 
-        step_bar.resume()
+        if prev_mode != "normal":
+            step_bar.resume()
+            row["visual_mode"] = "normal"
         target_pct = (
             100
             if (not item_running and status_text == "已完成")
             else _resolve_step_percent(step_current, step_total)
         )
-        self._set_step_bar_value(row, target_pct, animate=True)
+        self._set_step_bar_value(row, target_pct, animate=animate_progress)
         pct_text = f"{target_pct}%"
-        if pct_label.text() != pct_text:
+        if row["pct_text"] != pct_text:
+            row["pct_text"] = pct_text
             pct_label.setText(pct_text)
 
     @staticmethod
@@ -231,14 +329,23 @@ class ExecutionSessionGrid:
         animate: bool,
     ) -> None:
         step_bar: ProgressBar = row["step_bar"]
-        anim: QPropertyAnimation | None = row.get("step_anim")
         normalized = max(0, min(100, int(target_value)))
+        if row["target_pct"] == normalized and int(step_bar.value()) == normalized:
+            return
+        row["target_pct"] = normalized
+        if not animate:
+            self._stop_step_animation(row)
+            if int(step_bar.value()) != normalized:
+                step_bar.setValue(normalized)
+            return
+        anim: QPropertyAnimation | None = row.get("step_anim")
+        if anim is None:
+            anim = QPropertyAnimation(step_bar, QByteArray(b"value"), row["widget"])
+            anim.setDuration(_STEP_ANIMATION_MS)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+            row["step_anim"] = anim
         current_value = int(step_bar.value())
         if current_value == normalized:
-            return
-        if not animate or anim is None:
-            self._stop_step_animation(row)
-            step_bar.setValue(normalized)
             return
         try:
             anim.stop()

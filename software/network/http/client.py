@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Iterator
-from typing import Any, Literal, Optional, Union, cast, overload
+from typing import Any, Literal, cast, overload
 
 import httpx
 from packaging.version import InvalidVersion, Version
@@ -11,14 +11,31 @@ from packaging.version import InvalidVersion, Version
 from software.logging.log_utils import log_suppressed_exception
 from software.network.http.client_policy import (
     CLIENT_LIMITS as _CLIENT_LIMITS,
+)
+from software.network.http.client_policy import (
     CLIENT_TTL_SECONDS as _CLIENT_TTL,
+)
+from software.network.http.client_policy import (
     MAX_CLIENTS as _MAX_CLIENTS,
+)
+from software.network.http.client_policy import (
     BaseClientPool,
     BaseStreamResponse,
+)
+from software.network.http.client_policy import (
     ClientEntry as _ClientEntry,
+)
+from software.network.http.client_policy import (
     ClientKey as _ClientKey,
+)
+from software.network.http.client_policy import (
     normalize_timeout as _normalize_timeout,
+)
+from software.network.http.client_policy import (
     resolve_proxy as _resolve_proxy,
+)
+from software.network.http.client_policy import (
+    resolve_ssl_verify as _resolve_ssl_verify,
 )
 
 _MIN_HTTPX_VERSION = Version("0.27.0")
@@ -90,14 +107,14 @@ class _SyncClientManager(BaseClientPool[_ClientKey, httpx.Client]):
     def _create_client(
         self,
         *,
-        proxy: Optional[str],
-        verify: Union[bool, str],
+        proxy: str | None,
+        verify: bool | str,
         follow_redirects: bool,
         trust_env: bool,
     ) -> httpx.Client:
         return httpx.Client(
             timeout=None,
-            verify=verify,
+            verify=_resolve_ssl_verify(verify),
             proxy=proxy,
             follow_redirects=follow_redirects,
             trust_env=trust_env,
@@ -116,8 +133,8 @@ class _SyncClientManager(BaseClientPool[_ClientKey, httpx.Client]):
     def acquire(
         self,
         *,
-        proxy: Optional[str],
-        verify: Union[bool, str],
+        proxy: str | None,
+        verify: bool | str,
         follow_redirects: bool,
         trust_env: bool,
     ) -> tuple[_ClientKey, _ClientEntry[httpx.Client]]:
@@ -160,9 +177,9 @@ class _SyncClientManager(BaseClientPool[_ClientKey, httpx.Client]):
         allow_redirects: bool = True,
         proxies: Any = None,
         stream: bool = False,
-        verify: Union[bool, str] = True,
+        verify: bool | str = True,
         json: Any = None,
-    ) -> Union[httpx.Response, _StreamResponse]:
+    ) -> httpx.Response | _StreamResponse:
         proxy, trust_env = _resolve_proxy(proxies, url)
         key, entry = self.acquire(
             proxy=proxy,

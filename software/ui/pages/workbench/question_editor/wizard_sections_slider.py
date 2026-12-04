@@ -1,8 +1,8 @@
-from typing import TYPE_CHECKING, Any, Dict, List, Tuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, InfoBadge, LineEdit, PushButton, SegmentedWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
@@ -25,18 +25,18 @@ from .wizard_sections_common import _TEXT_RANDOM_NONE
 
 class WizardSectionsSliderMixin:
     if TYPE_CHECKING:
-        entries: List[QuestionEntry]
-        bias_preset_map: Dict[int, Any]
-        slider_map: Dict[int, List[NoWheelSlider]]
-        option_fill_edit_map: Dict[int, Dict[int, List[LineEdit]]]
-        option_fill_state_map: Dict[int, Dict[int, Dict[str, Any]]]
+        entries: list[QuestionEntry]
+        bias_preset_map: dict[int, Any]
+        slider_map: dict[int, list[NoWheelSlider]]
+        option_fill_edit_map: dict[int, dict[int, list[LineEdit]]]
+        option_fill_state_map: dict[int, dict[int, dict[str, Any]]]
 
         def _resolve_slider_bounds(self, idx: int, entry: QuestionEntry) -> tuple[int, int]: ...
         def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
         @staticmethod
         def _normalize_fillable_option_indices(
             raw_indices: Any, option_count: int
-        ) -> List[int]: ...
+        ) -> list[int]: ...
         @staticmethod
         def _resolve_option_fill_mode(raw_value: Any) -> tuple[str, bool]: ...
         @staticmethod
@@ -47,27 +47,28 @@ class WizardSectionsSliderMixin:
             self,
             parent: QWidget,
             target_layout: QVBoxLayout,
-            sliders: List[NoWheelSlider],
-            option_names: List[str],
+            sliders: list[NoWheelSlider],
+            option_names: list[str],
             prefix: str,
         ) -> BodyLabel: ...
         @staticmethod
-        def _build_weight_slider_row(
+        def _add_weight_slider_row(
             parent: QWidget,
+            target_layout: QVBoxLayout,
             *,
-            header_widgets: List[Tuple[QWidget, int]],
+            header_widgets: list[tuple[QWidget, int]],
             slider_min: int,
             slider_max: int,
             slider_value: int,
             show_percent: bool = False,
-        ) -> Tuple[QWidget, NoWheelSlider]: ...
+        ) -> NoWheelSlider: ...
         @staticmethod
         def _build_bias_preset_row(
             parent: QWidget, target_layout: QVBoxLayout, current_bias: str
         ) -> SegmentedWidget: ...
         @staticmethod
         def _wire_bias_preset_sliders(
-            seg: SegmentedWidget, sliders: List[NoWheelSlider]
+            seg: SegmentedWidget, sliders: list[NoWheelSlider]
         ) -> None: ...
         @staticmethod
         def _build_single_fill_list_editor(
@@ -78,12 +79,12 @@ class WizardSectionsSliderMixin:
             initial_mode: str,
             min_value: int | None,
             max_value: int | None,
-            initial_texts: List[str],
+            initial_texts: list[str],
             placeholder_text: str,
-            symbolic_placeholders: Dict[str, str],
+            symbolic_placeholders: dict[str, str],
             strip_default_text: str | None = None,
             on_mode_changed: Any = None,
-        ) -> Tuple[FillModeSelector, PushButton, QWidget, LineEdit, List[LineEdit]]: ...
+        ) -> tuple[FillModeSelector, PushButton, QWidget, LineEdit, list[LineEdit]]: ...
         def _build_media_text_widget(
             self,
             parent: QWidget,
@@ -102,7 +103,7 @@ class WizardSectionsSliderMixin:
         entry: QuestionEntry,
         card: CardWidget,
         card_layout: QVBoxLayout,
-        option_texts: List[str],
+        option_texts: list[str],
     ) -> None:
         slider_min, slider_max = (0, 100)
         if entry.question_type == "slider":
@@ -125,11 +126,11 @@ class WizardSectionsSliderMixin:
             raw_weights = (
                 entry.probabilities if isinstance(entry.probabilities, (list, tuple)) else []
             )
-        weights = cast(List[float], list(raw_weights or []))
+        weights = cast(list[float], list(raw_weights or []))
         if len(weights) < options:
             weights += [default_weight] * (options - len(weights))
 
-        sliders: List[NoWheelSlider] = []
+        sliders: list[NoWheelSlider] = []
         is_multiple = entry.question_type == "multiple"
         if entry.question_type == "slider":
             range_min_v, range_max_v = slider_min, slider_max
@@ -138,7 +139,7 @@ class WizardSectionsSliderMixin:
         else:
             range_min_v, range_max_v = ANSWER_WEIGHT_MIN, ANSWER_WEIGHT_MAX
 
-        jump_map: Dict[int, int] = {}
+        jump_map: dict[int, int] = {}
         info_entry = self._get_entry_info(idx)
         fillable_option_indices = self._normalize_fillable_option_indices(
             info_entry.get("fillable_options"), options
@@ -147,8 +148,8 @@ class WizardSectionsSliderMixin:
         )
         fillable_option_set = set(fillable_option_indices)
         saved_option_fill_texts = list(getattr(entry, "option_fill_texts", []) or [])
-        option_fill_edits: Dict[int, List[LineEdit]] = {}
-        option_fill_states: Dict[int, Dict[str, Any]] = {}
+        option_fill_edits: dict[int, list[LineEdit]] = {}
+        option_fill_states: dict[int, dict[str, Any]] = {}
         for rule in info_entry.get("jump_rules") or []:
             oi, jt = rule.get("option_index"), rule.get("jumpto")
             if oi is not None and jt is not None:
@@ -156,7 +157,7 @@ class WizardSectionsSliderMixin:
 
         has_jump = bool(info_entry.get("has_jump"))
         for opt_idx in range(options):
-            num_label = BodyLabel(f"{opt_idx + 1}.", card)
+            num_label = QLabel(f"{opt_idx + 1}.", card)
             num_label.setFixedWidth(24)
             apply_font(num_label, px=12)
             _apply_label_color(num_label, "#888888", "#a6a6a6")
@@ -171,7 +172,7 @@ class WizardSectionsSliderMixin:
                 text_width=0,
                 font_style="font-size: 13px;",
             )
-            header_widgets: List[Tuple[QWidget, int]] = [(num_label, 0), (option_widget, 0)]
+            header_widgets: list[tuple[QWidget, int]] = [(num_label, 0), (option_widget, 0)]
             if opt_idx in fillable_option_set:
                 header_widgets.append(
                     (
@@ -193,15 +194,15 @@ class WizardSectionsSliderMixin:
                     )
                 )
 
-            opt_widget, slider = self._build_weight_slider_row(
+            slider = self._add_weight_slider_row(
                 card,
+                card_layout,
                 header_widgets=header_widgets,
                 slider_min=range_min_v,
                 slider_max=range_max_v,
                 slider_value=int(weights[opt_idx]),
                 show_percent=is_multiple,
             )
-            card_layout.addWidget(opt_widget)
             sliders.append(slider)
 
             if opt_idx in fillable_option_set:

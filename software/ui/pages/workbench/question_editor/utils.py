@@ -1,5 +1,5 @@
 from collections.abc import Mapping, Sequence
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from uuid import uuid4
 
 from PySide6.QtCore import QSignalBlocker
@@ -65,7 +65,7 @@ def _bind_slider_input(slider: NoWheelSlider, edit: LineEdit) -> None:
     edit.editingFinished.connect(sync_slider_final)
 
 
-def _normalize_question_num(raw: Any) -> Optional[int]:
+def _normalize_question_num(raw: Any) -> int | None:
     try:
         if raw is None:
             return None
@@ -74,7 +74,7 @@ def _normalize_question_num(raw: Any) -> Optional[int]:
         return None
 
 
-def resolve_config_question_num(info: Any, fallback: Any = None) -> Optional[int]:
+def resolve_config_question_num(info: Any, fallback: Any = None) -> int | None:
     raw_num = None
     try:
         raw_num = info.get("num") if hasattr(info, "get") else getattr(info, "num", None)
@@ -96,7 +96,7 @@ def _normalize_question_title(raw: Any) -> str:
     return "".join(text.split())
 
 
-def _normalize_provider_key(raw_provider: Any, raw_question_id: Any) -> Optional[Tuple[str, str]]:
+def _normalize_provider_key(raw_provider: Any, raw_question_id: Any) -> tuple[str, str] | None:
     provider = normalize_survey_provider(raw_provider, default=SURVEY_PROVIDER_WJX)
     question_id = str(raw_question_id or "").strip()
     if not question_id:
@@ -107,7 +107,7 @@ def _normalize_provider_key(raw_provider: Any, raw_question_id: Any) -> Optional
 def _build_entry_info_fallback(entry: QuestionEntry) -> SurveyQuestionMeta:
     question_type = str(entry.question_type or "").strip()
     is_location = bool(entry.is_location)
-    info: Dict[str, Any] = {
+    info: dict[str, Any] = {
         "provider": normalize_survey_provider(
             entry.survey_provider,
             default=SURVEY_PROVIDER_WJX,
@@ -133,7 +133,7 @@ def _build_entry_info_fallback(entry: QuestionEntry) -> SurveyQuestionMeta:
         info["text_inputs"] = 0
     raw_fillable_options = entry.fillable_option_indices
     if isinstance(raw_fillable_options, list):
-        fillable_options: List[int] = []
+        fillable_options: list[int] = []
         seen = set()
         option_count = int(info.get("options") or 0)
         for raw in raw_fillable_options:
@@ -164,19 +164,23 @@ def _build_entry_info_fallback(entry: QuestionEntry) -> SurveyQuestionMeta:
 
 def _align_legacy_entry_info(
     entries: Sequence[QuestionEntry],
-    questions_info: Optional[Sequence[SurveyQuestionMeta | Mapping[str, Any]]],
-) -> List[SurveyQuestionMeta]:
+    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, Any]] | None,
+) -> list[SurveyQuestionMeta]:
 
-    selectable_info: List[SurveyQuestionMeta] = []
-    provider_map: Dict[Tuple[str, str], List[int]] = {}
-    stable_id_map: Dict[str, List[int]] = {}
-    question_num_map: Dict[int, List[int]] = {}
-    title_map: Dict[str, List[int]] = {}
+    selectable_info: list[SurveyQuestionMeta] = []
+    provider_map: dict[tuple[str, str], list[int]] = {}
+    stable_id_map: dict[str, list[int]] = {}
+    question_num_map: dict[int, list[int]] = {}
+    title_map: dict[str, list[int]] = {}
 
     for info_index, raw_item in enumerate(questions_info or [], start=1):
         if not isinstance(raw_item, (Mapping, SurveyQuestionMeta)):
             continue
-        item = ensure_survey_question_meta(raw_item, index=info_index)
+        item = (
+            raw_item
+            if isinstance(raw_item, SurveyQuestionMeta)
+            else ensure_survey_question_meta(raw_item, index=info_index)
+        )
         if bool(item.is_description) or bool(item.unsupported):
             continue
         info_index = len(selectable_info)
@@ -197,11 +201,11 @@ def _align_legacy_entry_info(
             title_map.setdefault(title_key, []).append(info_index)
 
     unused_indices = set(range(len(selectable_info)))
-    aligned_info: List[SurveyQuestionMeta] = []
+    aligned_info: list[SurveyQuestionMeta] = []
 
     def _take_first(
-        indices: Optional[List[int]],
-    ) -> Optional[SurveyQuestionMeta]:
+        indices: list[int] | None,
+    ) -> SurveyQuestionMeta | None:
         if not indices:
             return None
         for candidate in indices:
@@ -211,7 +215,7 @@ def _align_legacy_entry_info(
         return None
 
     for idx, entry in enumerate(entries or []):
-        matched_info: Optional[SurveyQuestionMeta] = None
+        matched_info: SurveyQuestionMeta | None = None
 
         stable_id = str(getattr(entry, "question_id", "") or "").strip()
         if stable_id:
@@ -248,13 +252,21 @@ def _align_legacy_entry_info(
 
 def migrate_question_ids(
     entries: Sequence[QuestionEntry],
-    questions_info: Optional[Sequence[SurveyQuestionMeta | Mapping[str, Any]]],
+    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, Any]] | None,
 ) -> None:
     normalized_info = list(questions_info or [])
     aligned_info = _align_legacy_entry_info(entries, normalized_info)
+    source_by_num_title: dict[tuple[int | None, str], list[tuple[Any, tuple[str, str] | None]]] = {}
     for item in normalized_info:
         if not getattr(item, "question_id", None):
             setattr(item, "question_id", uuid4().hex)
+        num_key = _normalize_question_num(getattr(item, "num", None))
+        title_key = _normalize_question_title(getattr(item, "title", None))
+        provider_key = _normalize_provider_key(
+            getattr(item, "provider", None),
+            getattr(item, "provider_question_id", None),
+        )
+        source_by_num_title.setdefault((num_key, title_key), []).append((item, provider_key))
     for entry, info in zip(entries or [], aligned_info, strict=False):
         entry_id = str(getattr(entry, "question_id", "") or "").strip()
         info_id = str(getattr(info, "question_id", "") or "").strip()
@@ -265,26 +277,20 @@ def migrate_question_ids(
         info_provider_key = _normalize_provider_key(
             getattr(info, "provider", None), getattr(info, "provider_question_id", None)
         )
-        for source_item in normalized_info:
-            source_provider_key = _normalize_provider_key(
-                getattr(source_item, "provider", None),
-                getattr(source_item, "provider_question_id", None),
-            )
-            if (
-                (not source_provider_key or source_provider_key == info_provider_key)
-                and _normalize_question_num(getattr(source_item, "num", None))
-                == _normalize_question_num(getattr(info, "num", None))
-                and _normalize_question_title(getattr(source_item, "title", None))
-                == _normalize_question_title(getattr(info, "title", None))
-            ):
+        key = (
+            _normalize_question_num(getattr(info, "num", None)),
+            _normalize_question_title(getattr(info, "title", None)),
+        )
+        for source_item, source_provider_key in source_by_num_title.get(key, ()):
+            if not source_provider_key or source_provider_key == info_provider_key:
                 setattr(source_item, "question_id", stable_id)
 
 
 def build_entry_info_list(
     entries: Sequence[QuestionEntry],
-    questions_info: Optional[Sequence[SurveyQuestionMeta | Mapping[str, Any]]],
-) -> List[SurveyQuestionMeta]:
-    by_id: Dict[str, SurveyQuestionMeta | Mapping[str, Any]] = {}
+    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, Any]] | None,
+) -> list[SurveyQuestionMeta]:
+    by_id: dict[str, SurveyQuestionMeta | Mapping[str, Any]] = {}
     for item in questions_info or []:
         if not isinstance(item, (Mapping, SurveyQuestionMeta)):
             continue
@@ -295,13 +301,17 @@ def build_entry_info_list(
         ).strip()
         if stable_id:
             by_id[stable_id] = item
-    legacy = _align_legacy_entry_info(entries, questions_info)
-    aligned: List[SurveyQuestionMeta] = []
+    legacy: list[SurveyQuestionMeta] | None = None
+    aligned: list[SurveyQuestionMeta] = []
     for index, entry in enumerate(entries or []):
         stable_id = str(getattr(entry, "question_id", "") or "").strip()
-        item = by_id.get(stable_id)
+        item = by_id.get(stable_id) if stable_id else None
         if item is None:
+            if legacy is None:
+                legacy = _align_legacy_entry_info(entries, questions_info)
             aligned.append(legacy[index])
+        elif isinstance(item, SurveyQuestionMeta):
+            aligned.append(item)
         else:
             aligned.append(ensure_survey_question_meta(item))
     return aligned

@@ -1,21 +1,22 @@
 from __future__ import annotations
 
-import copy
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, cast
 
-from PySide6.QtCore import QEvent, QSize, QTimer, Qt
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLayout,
     QSizePolicy,
     QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
+    FluentStyleSheet,
     LineEdit,
     PopUpAniStackedWidget,
     PrimaryPushButton,
@@ -28,6 +29,7 @@ from surveycore.core.questions.config import QuestionEntry
 from surveycore.models import OptionFillText
 from surveycore.providers.contracts import SurveyQuestionMeta
 
+from software.core.config.codec import clone_question_entries
 from software.ui.helpers.theme_style import (
     apply_font,
     apply_splitter_handle_style,
@@ -84,6 +86,15 @@ class _CurrentPagePopUpStackedWidget(PopUpAniStackedWidget):
         super().setCurrentWidget(*args, **kwargs)
         self.updateGeometry()
 
+    def addWidgetFast(self, widget: QWidget) -> int:
+        return QStackedWidget.addWidget(self, widget)
+
+    def setCurrentWidgetFast(self, widget: QWidget) -> None:
+        idx = self.indexOf(widget)
+        if idx >= 0:
+            QStackedWidget.setCurrentIndex(self, idx)
+        self.updateGeometry()
+
 
 class QuestionWizardBase(
     WizardTreeMixin,
@@ -93,8 +104,8 @@ class QuestionWizardBase(
 ):
     def _init_wizard_state(
         self,
-        entries: List[QuestionEntry],
-        info: List[SurveyQuestionMeta | Dict[str, Any]],
+        entries: list[QuestionEntry],
+        info: list[SurveyQuestionMeta | dict[str, Any]],
         *,
         reliability_mode_enabled: bool = True,
         media_fetcher: MediaFetcher | None = None,
@@ -126,11 +137,18 @@ class QuestionWizardBase(
         self.option_fill_state_map: dict[int, dict[int, dict[str, Any]]] = {}
         self.multi_text_blank_radio_groups: dict[int, list[Any]] = {}
         self.multi_text_blank_ai_checkboxes: dict[int, list[Any]] = {}
-        self._entry_snapshots: List[QuestionEntry] = [copy.deepcopy(entry) for entry in entries]
-        self._question_cards: Dict[int, QWidget] = {}
-        self._visible_indices: List[int] = list(range(len(self.entries)))
-        self._question_search_cache: Dict[int, str] = {}
-        self._search_match_indices: List[int] = []
+        self._entry_snapshots: list[QuestionEntry] = clone_question_entries(entries)
+        self._question_cards: dict[int, QWidget] = {}
+        self._visible_indices: list[int] = list(range(len(self.entries)))
+        self._visible_index_pos: dict[int, int] = {
+            idx: pos for pos, idx in enumerate(self._visible_indices)
+        }
+        self._question_search_cache: dict[int, str] = {}
+        self._searchable_sections_cache: dict[int, list[tuple[str, str, str]]] = {}
+        self._tree_question_items: dict[int, Any] = {}
+        self._last_synced_content_width = 0
+        self._page_synced_width: dict[int, int] = {}
+        self._search_match_indices: list[int] = []
         self._last_search_keyword = ""
         self._last_search_match_cursor = -1
         self._current_question_idx = self._visible_indices[0] if self._visible_indices else 0
@@ -140,17 +158,17 @@ class QuestionWizardBase(
         self._screen_change_bound = False
         self._validation_error_dialog = None
 
-        self._search_edit: Optional[SearchLineEdit] = None
-        self._search_status_label: Optional[BodyLabel] = None
-        self._search_popup: Optional[Any] = None
-        self._tree_widget: Optional[TreeWidget] = None
-        self._detail_scroll: Optional[ScrollArea] = None
-        self._detail_stack: Optional[PopUpAniStackedWidget] = None
-        self._empty_page: Optional[QWidget] = None
-        self._content_splitter: Optional[QSplitter] = None
-        self._entry_card_widgets: Dict[int, QWidget] = {}
-        self._prev_button: Optional[PushButton] = None
-        self._next_button: Optional[PushButton] = None
+        self._search_edit: SearchLineEdit | None = None
+        self._search_status_label: BodyLabel | None = None
+        self._search_popup: Any | None = None
+        self._tree_widget: TreeWidget | None = None
+        self._detail_scroll: ScrollArea | None = None
+        self._detail_stack: PopUpAniStackedWidget | None = None
+        self._empty_page: QWidget | None = None
+        self._content_splitter: QSplitter | None = None
+        self._entry_card_widgets: dict[int, QWidget] = {}
+        self._prev_button: PushButton | None = None
+        self._next_button: PushButton | None = None
         self._splitter_guarding = False
         self._detail_sync_pending = False
 
@@ -226,6 +244,7 @@ class QuestionWizardBase(
         detail_scroll.setWidgetResizable(True)
         detail_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         detail_stack = _CurrentPagePopUpStackedWidget(right_card)
+        FluentStyleSheet.LINE_EDIT.apply(detail_stack)
         cast(QLayout, detail_stack.layout()).setSizeConstraint(
             QLayout.SizeConstraint.SetNoConstraint
         )
@@ -305,25 +324,32 @@ class QuestionWizardBase(
             return
         content_width = max(_RIGHT_CONTENT_MIN_WIDTH, viewport_width)
 
-        detail_stack.setMinimumWidth(content_width)
-        detail_stack.setMaximumWidth(content_width)
-        for page in self._question_cards.values():
-            page.setMinimumWidth(content_width)
-            page.setMaximumWidth(content_width)
-        for card in self._entry_card_widgets.values():
-            card.setMinimumWidth(content_width)
-            card.setMaximumWidth(content_width)
-        if self._empty_page is not None:
-            self._empty_page.setMinimumWidth(content_width)
-            self._empty_page.setMaximumWidth(content_width)
-        detail_stack.updateGeometry()
+        if self._last_synced_content_width != content_width:
+            self._last_synced_content_width = content_width
+            detail_stack.setMinimumWidth(content_width)
+            detail_stack.setMaximumWidth(content_width)
+            if self._empty_page is not None:
+                self._empty_page.setMinimumWidth(content_width)
+                self._empty_page.setMaximumWidth(content_width)
+
         current_page = detail_stack.currentWidget()
         if current_page is not None:
-            current_page.updateGeometry()
+            page_id = id(current_page)
+            if self._page_synced_width.get(page_id) != content_width:
+                self._page_synced_width[page_id] = content_width
+                current_page.setMinimumWidth(content_width)
+                current_page.setMaximumWidth(content_width)
+                current_card = self._entry_card_widgets.get(self._current_question_idx)
+                if current_card is not None:
+                    current_card.setMinimumWidth(content_width)
+                    current_card.setMaximumWidth(content_width)
+                current_page.updateGeometry()
             current_height = max(1, current_page.minimumSizeHint().height())
             if current_page.hasHeightForWidth():
                 current_height = max(current_height, current_page.heightForWidth(content_width))
-            detail_stack.setMinimumHeight(current_height)
+            if detail_stack.minimumHeight() != current_height:
+                detail_stack.setMinimumHeight(current_height)
+        detail_stack.updateGeometry()
 
     def eventFilter(self, watched, event) -> bool:
         viewport_resized = (
@@ -384,7 +410,7 @@ class QuestionWizardBase(
         self._select_question(question_idx)
 
     def _select_question(self, idx: int) -> None:
-        if idx not in self._visible_indices:
+        if idx not in self._visible_index_pos:
             return
         self._current_question_idx = idx
         self._render_current_question()
@@ -398,27 +424,27 @@ class QuestionWizardBase(
             return
         page = self._question_cards.get(self._current_question_idx)
         if page is None:
-            page = QWidget(self._detail_stack)
-            page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-            page.installEventFilter(cast(Any, self))
-            page_layout = QVBoxLayout(page)
-            page_layout.setContentsMargins(0, 0, 0, 0)
-            page_layout.setSpacing(0)
-
             card = self._build_entry_card(
                 self._current_question_idx,
                 self.entries[self._current_question_idx],
-                page,
+                self._detail_stack,
             )
+            card.installEventFilter(cast(Any, self))
             self._entry_card_widgets[self._current_question_idx] = card
-            page_layout.addWidget(card, 1)
-            self._question_cards[self._current_question_idx] = page
-            self._detail_stack.addWidget(page)
-        self._detail_stack.setCurrentWidget(page)
-        self._sync_detail_content_width()
-        QTimer.singleShot(0, self._sync_detail_content_width)
+            self._question_cards[self._current_question_idx] = card
+            if hasattr(self._detail_stack, "addWidgetFast"):
+                cast(_CurrentPagePopUpStackedWidget, self._detail_stack).addWidgetFast(card)
+            else:
+                self._detail_stack.addWidget(card)
+            page = card
+        if hasattr(self._detail_stack, "setCurrentWidgetFast"):
+            cast(_CurrentPagePopUpStackedWidget, self._detail_stack).setCurrentWidgetFast(page)
+        else:
+            self._detail_stack.setCurrentWidget(page)
+        if not self._detail_sync_pending:
+            self._detail_sync_pending = True
+            QTimer.singleShot(0, self._sync_detail_content_width)
         self._reset_detail_scroll_position()
-        QTimer.singleShot(0, self._reset_detail_scroll_position)
 
     def _update_nav_buttons(self) -> None:
         if self._prev_button is None or self._next_button is None:
@@ -427,62 +453,58 @@ class QuestionWizardBase(
             self._prev_button.setEnabled(False)
             self._next_button.setEnabled(False)
             return
-        current_pos = self._visible_indices.index(self._current_question_idx)
+        current_pos = self._visible_index_pos.get(self._current_question_idx, 0)
         self._prev_button.setEnabled(current_pos > 0)
         self._next_button.setEnabled(current_pos < len(self._visible_indices) - 1)
 
     def _go_prev(self) -> None:
-        if self._current_question_idx not in self._visible_indices:
-            return
-        current_pos = self._visible_indices.index(self._current_question_idx)
-        if current_pos > 0:
+        current_pos = self._visible_index_pos.get(self._current_question_idx)
+        if current_pos is not None and current_pos > 0:
             self._select_question(self._visible_indices[current_pos - 1])
 
     def _go_next(self) -> None:
-        if self._current_question_idx not in self._visible_indices:
-            return
-        current_pos = self._visible_indices.index(self._current_question_idx)
-        if current_pos < len(self._visible_indices) - 1:
+        current_pos = self._visible_index_pos.get(self._current_question_idx)
+        if current_pos is not None and current_pos < len(self._visible_indices) - 1:
             self._select_question(self._visible_indices[current_pos + 1])
 
     def _handle_search(self, keyword: str) -> None:
         self._handle_question_search(keyword)
 
-    def get_results(self) -> Dict[int, Any]:
+    def get_results(self) -> dict[int, Any]:
         return wizard_result_builder.get_results(self)
 
-    def get_text_results(self) -> Dict[int, List[str]]:
+    def get_text_results(self) -> dict[int, list[str]]:
         return wizard_result_builder.get_text_results(self)
 
-    def get_location_results(self) -> Dict[int, List[str]]:
+    def get_location_results(self) -> dict[int, list[str]]:
         return wizard_result_builder.get_location_results(self)
 
     def get_option_fill_results(self) -> dict[int, list[OptionFillText]]:
         return wizard_result_builder.get_option_fill_results(self)
 
-    def get_text_random_modes(self) -> Dict[int, str]:
+    def get_text_random_modes(self) -> dict[int, str]:
         return wizard_result_builder.get_text_random_modes(self)
 
-    def get_text_random_int_ranges(self) -> Dict[int, List[int]]:
+    def get_text_random_int_ranges(self) -> dict[int, list[int]]:
         return wizard_result_builder.get_text_random_int_ranges(self)
 
-    def get_multi_text_blank_modes(self) -> Dict[int, List[str]]:
+    def get_multi_text_blank_modes(self) -> dict[int, list[str]]:
         return wizard_result_builder.get_multi_text_blank_modes(self)
 
-    def get_multi_text_blank_int_ranges(self) -> Dict[int, List[List[int]]]:
+    def get_multi_text_blank_int_ranges(self) -> dict[int, list[list[int]]]:
         return wizard_result_builder.get_multi_text_blank_int_ranges(self)
 
-    def get_multi_text_blank_ai_flags(self) -> Dict[int, List[bool]]:
+    def get_multi_text_blank_ai_flags(self) -> dict[int, list[bool]]:
         return wizard_result_builder.get_multi_text_blank_ai_flags(self)
 
-    def get_ai_flags(self) -> Dict[int, bool]:
+    def get_ai_flags(self) -> dict[int, bool]:
         return wizard_result_builder.get_ai_flags(self)
 
-    def get_attached_select_results(self) -> Dict[int, List[Dict[str, Any]]]:
+    def get_attached_select_results(self) -> dict[int, list[dict[str, Any]]]:
         return wizard_result_builder.get_attached_select_results(self)
 
-    def get_bias_presets(self) -> Dict[int, Any]:
+    def get_bias_presets(self) -> dict[int, Any]:
         return wizard_result_builder.get_bias_presets(self)
 
-    def get_dimensions(self) -> Dict[int, Optional[str]]:
+    def get_dimensions(self) -> dict[int, str | None]:
         return wizard_result_builder.get_dimensions(self)
