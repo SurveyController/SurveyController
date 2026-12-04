@@ -124,7 +124,6 @@ class MainWindow(
         self.strategy_page = self.workbench.strategy_page
         self.dashboard = self.workbench.dashboard
         self.run_coordinator = self.workbench.run_coordinator
-        self.reverse_fill_page = self.workbench.reverse_fill_page
 
         self._community_page = None
         self._about_page = None
@@ -364,8 +363,6 @@ class MainWindow(
         if event_type == "submission_verification_required":
             self._notify_submission_verification(str((event or {}).get("message") or ""))
             return
-        if event_type == "run_finished":
-            self.reverse_fill_page.on_run_finished()
 
     def _open_quota_redeem_dialog_async(self) -> Future[bool]:
         result: Future[bool] = Future()

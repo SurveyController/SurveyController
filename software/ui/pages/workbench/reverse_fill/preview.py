@@ -213,10 +213,6 @@ def refresh_preview(page: Any) -> None:
         str(getattr(page, "_survey_title", "") or ""),
         len(getattr(page, "_questions_info", []) or []),
     )
-    page.workspace_panel.set_survey_info(
-        str(getattr(page, "_survey_title", "") or ""),
-        len(getattr(page, "_questions_info", []) or []),
-    )
     page._sync_start_button_state()
 
     if not context_ready:

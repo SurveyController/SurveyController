@@ -11,13 +11,10 @@ from qfluentwidgets import (
     IconInfoBadge,
     PrimaryPushButton,
     PushButton,
-    SubtitleLabel,
-    TransparentToolButton,
 )
 from shiboken6 import isValid
 from surveycore.core.reverse_fill.schema import ReverseFillSpec, reverse_fill_format_label
 
-from software.app.config import HTTP_MAX_THREADS
 from software.ui.helpers.qfluent_compat import QFluentCompat
 from software.ui.helpers.theme_style import (
     apply_transparent_stacked_widget,
@@ -36,7 +33,6 @@ from software.ui.pages.workbench.reverse_fill.workspace_views import (
     build_result_view,
     make_status_badge,
 )
-from software.ui.widgets.setting_cards import set_widget_enabled_with_opacity
 
 if TYPE_CHECKING:
     from qfluentwidgets import (
@@ -49,26 +45,20 @@ if TYPE_CHECKING:
         ProgressBar,
         ScrollArea,
         SegmentedWidget,
-        SettingCard,
         SettingCardGroup,
         StrongBodyLabel,
-        SwitchButton,
         TableWidget,
         VerticalSeparator,
     )
 
     from software.ui.widgets.no_wheel import NoWheelSpinBox
-    from software.ui.widgets.setting_cards import SliderSettingCard
 
 
 class ReverseFillWorkspacePanel(QWidget):
-    backRequested = Signal()
     browseFileRequested = Signal()
     cancelPreviewRequested = Signal()
     openWizardRequested = Signal()
-    startRequested = Signal()
-    threadsChanged = Signal(int)
-    randomIpToggled = Signal(bool)
+    proceedRequested = Signal()
     formatChanged = Signal(str)
     startRowChanged = Signal(int)
 
@@ -95,11 +85,6 @@ class ReverseFillWorkspacePanel(QWidget):
     open_wizard_btn: PrimaryPushButton
     retry_file_btn: PrimaryPushButton
     settings_group: SettingCardGroup
-    threads_card: SliderSettingCard
-    random_ip_card: SettingCard
-    random_ip_loading_ring: IndeterminateProgressRing
-    random_ip_loading_label: CaptionLabel
-    random_ip_switch: SwitchButton
     options_card: ExpandGroupSettingCard
     format_combo: ComboBox
     start_row_spin: NoWheelSpinBox
@@ -107,26 +92,14 @@ class ReverseFillWorkspacePanel(QWidget):
     filter_segmented: SegmentedWidget
     mapping_table: TableWidget
 
-    def __init__(self, parent: QWidget | None = None, *, embedded: bool = False) -> None:
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._embedded = bool(embedded)
         self._plan_items: list[ReverseFillPlanItem] = []
         self._filter_mode = "all"
         self._hero_badge: IconInfoBadge | None = None
         apply_transparent_surface(self)
         self._build_ui()
         self._bind_events()
-        if self._embedded:
-            self._apply_embedded_mode()
-
-    def _apply_embedded_mode(self) -> None:
-        self.back_btn.hide()
-        self.title_label.hide()
-        self.question_count_label.hide()
-        self.threads_card.hide()
-        self.random_ip_card.hide()
-        self.start_btn.setIcon(FluentIcon.RIGHT_ARROW)
-        self.start_btn.setText("下一步")
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -137,16 +110,6 @@ class ReverseFillWorkspacePanel(QWidget):
         header_row.setContentsMargins(0, 0, 0, 0)
         header_row.setSpacing(10)
 
-        self.back_btn = TransparentToolButton(FluentIcon.RETURN, self)
-        self.back_btn.setFixedSize(34, 34)
-        self.back_btn.setToolTip("返回修改问卷链接")
-        header_row.addWidget(self.back_btn)
-
-        self.title_label = SubtitleLabel("Excel 反填", self)
-        header_row.addWidget(self.title_label)
-
-        self.question_count_label = CaptionLabel("", self)
-        header_row.addWidget(self.question_count_label)
         header_row.addStretch(1)
 
         self.change_file_btn = PushButton(FluentIcon.FOLDER_ADD, "更换文件", self)
@@ -173,22 +136,19 @@ class ReverseFillWorkspacePanel(QWidget):
         self.footer_hint_label = CaptionLabel("", self)
         footer_row.addWidget(self.footer_hint_label)
         footer_row.addStretch(1)
-        self.start_btn = PrimaryPushButton(FluentIcon.PLAY, "开始执行", self)
+        self.start_btn = PrimaryPushButton(FluentIcon.RIGHT_ARROW, "下一步", self)
         self.start_btn.setFixedHeight(38)
         self.start_btn.setEnabled(False)
         footer_row.addWidget(self.start_btn)
         root.addLayout(footer_row)
 
     def _bind_events(self) -> None:
-        self.back_btn.clicked.connect(self.backRequested.emit)
         self.change_file_btn.clicked.connect(self.browseFileRequested.emit)
         self.select_file_btn.clicked.connect(self.browseFileRequested.emit)
         self.retry_file_btn.clicked.connect(self.browseFileRequested.emit)
         self.cancel_preview_btn.clicked.connect(self.cancelPreviewRequested.emit)
         self.open_wizard_btn.clicked.connect(self.openWizardRequested.emit)
-        self.start_btn.clicked.connect(self.startRequested.emit)
-        self.threads_card.slider.valueChanged.connect(self.threadsChanged.emit)
-        self.random_ip_switch.checkedChanged.connect(self.randomIpToggled.emit)
+        self.start_btn.clicked.connect(self.proceedRequested.emit)
         self.format_combo.currentIndexChanged.connect(self._on_format_combo_changed)
         self.start_row_spin.valueChanged.connect(self.startRowChanged.emit)
         self.filter_segmented.currentItemChanged.connect(self._on_filter_changed)
@@ -221,18 +181,6 @@ class ReverseFillWorkspacePanel(QWidget):
         badge = make_status_badge(level, self.hero_badge_slot)
         self._hero_badge = badge
         self.hero_badge_layout.addWidget(badge)
-
-    def set_survey_info(self, title: str, question_count: int) -> None:
-        if self._embedded:
-            return
-        clean_title = str(title or "").strip() or "Excel 反填"
-        self.title_label.setText(clean_title)
-        if question_count > 0:
-            self.question_count_label.setText(f"共 {question_count} 题")
-            self.question_count_label.show()
-        else:
-            self.question_count_label.setText("")
-            self.question_count_label.hide()
 
     def show_empty_state(self) -> None:
         QFluentCompat.set_indeterminate_progress_active(self.loading_ring, False)
@@ -400,11 +348,6 @@ class ReverseFillWorkspacePanel(QWidget):
             filter_mode=self._filter_mode,
         )
 
-    def set_threads_value(self, value: int) -> None:
-        normalized = max(1, min(HTTP_MAX_THREADS, int(value or 1)))
-        with QSignalBlocker(self.threads_card.slider):
-            self.threads_card.setValue(normalized)
-
     def set_format_value(self, fmt: str) -> None:
         index = self.format_combo.findData(str(fmt or "auto"))
         if index < 0:
@@ -419,37 +362,13 @@ class ReverseFillWorkspacePanel(QWidget):
             self.start_row_spin.setValue(normalized)
         self._sync_options_subtitle()
 
-    def set_random_ip_checked(self, enabled: bool) -> None:
-        with QSignalBlocker(self.random_ip_switch):
-            self.random_ip_switch.setChecked(bool(enabled))
-
-    def set_random_ip_loading(self, loading: bool, message: str = "") -> None:
-        active = bool(loading)
-        text = str(message or "正在处理...") if active else ""
-        QFluentCompat.set_indeterminate_progress_active(self.random_ip_loading_ring, active)
-        self.random_ip_loading_label.setVisible(active)
-        self.random_ip_loading_label.setText(text)
-        set_widget_enabled_with_opacity(self.random_ip_switch, not active)
-
-    def set_running_state(self, running: bool, *, completed: bool = False) -> None:
-        active = bool(running)
-        self.back_btn.setEnabled(not active)
-        self.change_file_btn.setEnabled(not active)
-        self.threads_card.setEnabled(not active)
-        self.options_card.setEnabled(not active)
-        if active:
-            self.start_btn.setText("执行中...")
-            self.start_btn.setEnabled(False)
-            return
-        if self._embedded:
-            self.start_btn.setIcon(FluentIcon.RIGHT_ARROW)
-            self.start_btn.setText("下一步")
-            return
-        self.start_btn.setText("重新开始" if completed else "开始执行")
+    def set_running_state(self, running: bool) -> None:
+        self.change_file_btn.setEnabled(not running)
+        self.options_card.setEnabled(not running)
+        self.start_btn.setText("执行中..." if running else "下一步")
 
     def stop_animations(self) -> None:
         QFluentCompat.set_indeterminate_progress_active(self.loading_ring, False)
-        QFluentCompat.set_indeterminate_progress_active(self.random_ip_loading_ring, False)
 
     def drop_widgets(self) -> tuple[QWidget, ...]:
         widgets: list[QWidget] = [self, self.empty_view, self.drop_card, self.result_scroll]

@@ -15,30 +15,25 @@ from qfluentwidgets import (
     IconInfoBadge,
     IconWidget,
     IndeterminateProgressRing,
-    IndicatorPosition,
     LargeTitleLabel,
     PrimaryPushButton,
     ProgressBar,
     PushButton,
     ScrollArea,
     SegmentedWidget,
-    SettingCard,
     SettingCardGroup,
     StrongBodyLabel,
     SubtitleLabel,
-    SwitchButton,
     TableWidget,
     VerticalSeparator,
 )
 
-from software.app.config import HTTP_MAX_THREADS
 from software.ui.helpers.theme_style import (
     apply_transparent_scroll_area,
     apply_transparent_surface,
 )
 from software.ui.pages.workbench.reverse_fill.logic import FORMAT_CHOICES
 from software.ui.widgets.no_wheel import NoWheelSpinBox
-from software.ui.widgets.setting_cards import SliderSettingCard
 
 
 def make_status_badge(level: str, parent: QWidget) -> IconInfoBadge:
@@ -259,46 +254,6 @@ def _build_result_hero(panel: Any, container: QWidget, container_layout: QVBoxLa
 
 def _build_result_settings(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
     panel.settings_group = SettingCardGroup("运行设置", container)
-    panel.threads_card = SliderSettingCard(
-        FluentIcon.APPLICATION,
-        "反填并发数",
-        "同时运行的独立 HTTP 会话数量",
-        min_val=1,
-        max_val=HTTP_MAX_THREADS,
-        default=1,
-        parent=panel.settings_group,
-    )
-    panel.settings_group.addSettingCard(panel.threads_card)
-
-    panel.random_ip_card = SettingCard(
-        FluentIcon.GLOBE,
-        "随机 IP",
-        "使用代理 IP 模拟不同地区访问，并绕过智能验证",
-        panel.settings_group,
-    )
-    panel.random_ip_loading_ring = IndeterminateProgressRing(panel.random_ip_card, start=False)
-    panel.random_ip_loading_ring.setFixedSize(18, 18)
-    panel.random_ip_loading_ring.setStrokeWidth(2)
-    panel.random_ip_loading_ring.hide()
-    panel.random_ip_loading_label = CaptionLabel("", panel.random_ip_card)
-    panel.random_ip_loading_label.hide()
-    panel.random_ip_switch = SwitchButton(panel.random_ip_card, IndicatorPosition.RIGHT)
-    panel.random_ip_switch.setOnText("开")
-    panel.random_ip_switch.setOffText("关")
-    panel.random_ip_card.hBoxLayout.addWidget(
-        panel.random_ip_loading_ring, 0, Qt.AlignmentFlag.AlignRight
-    )
-    panel.random_ip_card.hBoxLayout.addSpacing(8)
-    panel.random_ip_card.hBoxLayout.addWidget(
-        panel.random_ip_loading_label, 0, Qt.AlignmentFlag.AlignRight
-    )
-    panel.random_ip_card.hBoxLayout.addSpacing(8)
-    panel.random_ip_card.hBoxLayout.addWidget(
-        panel.random_ip_switch, 0, Qt.AlignmentFlag.AlignRight
-    )
-    panel.random_ip_card.hBoxLayout.addSpacing(16)
-    panel.settings_group.addSettingCard(panel.random_ip_card)
-
     panel.options_card = ExpandGroupSettingCard(
         FluentIcon.SETTING,
         "Excel 读取选项",

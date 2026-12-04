@@ -5,6 +5,7 @@ import os
 from typing import Any
 
 from PySide6.QtWidgets import QApplication, QFileDialog
+from surveycore.providers.contracts import ensure_survey_question_metas
 
 from software.logging.action_logger import log_action
 from software.providers.common import (
@@ -14,16 +15,11 @@ from software.providers.common import (
     is_wjx_survey_url,
     normalize_survey_provider,
 )
-from surveycore.providers.contracts import ensure_survey_question_metas
 from software.ui.pages.workbench.reverse_fill.logic import (
     is_supported_excel_path,
     iter_supported_drop_paths,
 )
-from software.ui.pages.workbench.shared.run_feedback import (
-    replace_feedback_progress_infobar,
-    set_completion_notified,
-    set_last_progress,
-)
+from software.ui.pages.workbench.shared.run_feedback import replace_feedback_progress_infobar
 
 
 def bind_reverse_fill_events(page: Any) -> None:
@@ -33,13 +29,10 @@ def bind_reverse_fill_events(page: Any) -> None:
     page.entry_panel.url_edit.textChanged.connect(page._on_url_text_changed)
     page.entry_panel.continueRequested.connect(page.open_workspace_step)
 
-    page.workspace_panel.backRequested.connect(page.return_to_entry_step)
     page.workspace_panel.browseFileRequested.connect(page._browse_excel_file)
     page.workspace_panel.cancelPreviewRequested.connect(page._cancel_preview)
     page.workspace_panel.openWizardRequested.connect(page._open_wizard)
-    page.workspace_panel.startRequested.connect(page._on_start_clicked)
-    page.workspace_panel.threadsChanged.connect(page._on_reverse_fill_threads_changed)
-    page.workspace_panel.randomIpToggled.connect(page._on_random_ip_toggled)
+    page.workspace_panel.proceedRequested.connect(page._on_proceed_clicked)
     page.workspace_panel.formatChanged.connect(page._on_format_changed)
     page.workspace_panel.startRowChanged.connect(page._on_start_row_changed)
 
@@ -96,24 +89,6 @@ def validate_reverse_fill_start_url(page: Any) -> bool:
     return True
 
 
-def on_start_clicked(page: Any) -> None:
-    coordinator = getattr(page, "_run_coordinator", None)
-    if coordinator is None:
-        page._toast("主页尚未完成初始化，暂时不能开始执行", "error", duration=3000)
-        return
-    if not validate_reverse_fill_start_url(page):
-        return
-    if not prepare_reverse_fill_start_target(page):
-        return
-    should_reset = bool(coordinator.is_completed_run())
-    started = bool(coordinator.start_reverse_fill())
-    if started and should_reset:
-        if hasattr(page, "reset_run_progress"):
-            page.reset_run_progress(int(getattr(page._last_spec, "target_num", 0) or 0))
-        set_last_progress(page, 0)
-        set_completion_notified(page, False)
-
-
 def browse_excel_file(page: Any) -> None:
     source_path = str(getattr(page, "_source_path", "") or "").strip()
     start_dir = os.path.dirname(source_path) if source_path else ""
@@ -126,11 +101,6 @@ def browse_excel_file(page: Any) -> None:
     if not path:
         return
     apply_excel_source_path(page, path)
-
-
-def on_reverse_fill_threads_changed(page: Any, value: int) -> None:
-    page._reverse_fill_threads_value = max(1, int(value or 1))
-    page.configurationChanged.emit({"reverse_fill_threads": page._reverse_fill_threads_value})
 
 
 def on_format_changed(page: Any, fmt: str) -> None:

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
+from openpyxl import Workbook
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -294,7 +297,7 @@ def test_strategy_page_builds_rules_and_dimension_sections(monkeypatch, qtbot) -
     assert page.stack.currentWidget() is page.dimension_panel
 
 
-def test_workbench_config_projects_random_ip_state_to_all_pages(monkeypatch, qtbot) -> None:
+def test_workbench_syncs_random_ip_state_to_run_setup(monkeypatch, qtbot) -> None:
     _patch_page_dependencies(monkeypatch)
     controller = _FakeController()
     host = QWidget()
@@ -304,17 +307,11 @@ def test_workbench_config_projects_random_ip_state_to_all_pages(monkeypatch, qtb
     presenter.apply_config(RuntimeConfig(random_ip_enabled=True))
 
     assert presenter.dashboard.run_setup_panel.random_ip_switch.isChecked()
-    assert presenter.reverse_fill_page.workspace_panel.random_ip_switch.isChecked()
     assert controller.random_ip_toggle_requests == []
 
     controller.state["random_ip_enabled"] = False
     controller.runtimeSnapshotChanged.emit(controller.get_runtime_snapshot())
-    qtbot.waitUntil(
-        lambda: (
-            not presenter.dashboard.run_setup_panel.random_ip_switch.isChecked()
-            and not presenter.reverse_fill_page.workspace_panel.random_ip_switch.isChecked()
-        )
-    )
+    qtbot.waitUntil(lambda: not presenter.dashboard.run_setup_panel.random_ip_switch.isChecked())
     assert presenter.state.snapshot().random_ip_enabled is False
 
 
@@ -327,7 +324,6 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     presenter = WorkbenchPresenter(controller=controller, host=host)
     panel = presenter.dashboard.run_setup_panel
     card = panel.random_ip_card
-    reverse_page = presenter.reverse_fill_page
     read_snapshot = controller.get_runtime_snapshot
     quota_state = {"loading": False, "loading_message": ""}
 
@@ -348,7 +344,6 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     assert not card.switchButton.isEnabled()
     assert not card.loadingRing.isHidden()
     assert card.loadingRing.property("surveycontroller_active")
-    qtbot.waitUntil(lambda: not reverse_page.workspace_panel.random_ip_switch.isEnabled())
 
     quota_state["loading_message"] = "正在同步服务端额度"
     controller.runtimeSnapshotChanged.emit(snapshot())
@@ -358,17 +353,11 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     controller.state["random_ip_enabled"] = enable_succeeded
     quota_state.update(loading=False, loading_message="")
     controller.runtimeSnapshotChanged.emit(snapshot())
-    qtbot.waitUntil(
-        lambda: (
-            card.switchButton.isEnabled()
-            and reverse_page.workspace_panel.random_ip_switch.isEnabled()
-        )
-    )
+    qtbot.waitUntil(card.switchButton.isEnabled)
 
     assert card.loadingRing.isHidden()
     assert not card.loadingRing.property("surveycontroller_active")
     assert card.switchButton.isChecked() is enable_succeeded
-    assert reverse_page.workspace_panel.random_ip_switch.isChecked() is enable_succeeded
     assert controller.random_ip_toggle_requests == [True]
 
 
@@ -387,7 +376,6 @@ def test_workbench_user_edits_reach_saved_and_run_config(monkeypatch, qtbot, tmp
     source.write_bytes(b"placeholder")
     source_path = str(source)
     presenter.reverse_fill_page._apply_excel_source_path(source_path)
-    presenter.reverse_fill_page.threads_card.slider.setValue(2)
     panel.ai_section.ai_model_edit.setText("draft-model")
     panel.ai_section.ai_model_edit.editingFinished.emit()
 
@@ -398,9 +386,72 @@ def test_workbench_user_edits_reach_saved_and_run_config(monkeypatch, qtbot, tmp
         assert config.target == 8
         assert config.threads == 3
         assert config.reverse_fill_source_path == source_path
-        assert config.reverse_fill_threads == 2
+        assert config.reverse_fill_threads == 3
         assert config.ai_model == "draft-model"
     assert presenter.reverse_fill_page.url_edit.text() == saved.url
+
+
+def test_excel_reverse_fill_proceeds_through_run_setup(monkeypatch, qtbot, tmp_path) -> None:
+    _patch_page_dependencies(monkeypatch)
+    source = tmp_path / "sample.xlsx"
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["序号", "1、单选题"])
+    sheet.append([1, 1])
+    sheet.append([2, 2])
+    workbook.save(source)
+    workbook.close()
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(source), ""))
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    controller = _FakeController()
+    started: list[RuntimeConfig] = []
+    monkeypatch.setattr(controller, "start_run", started.append, raising=False)
+    presenter = WorkbenchPresenter(controller=controller, host=host)
+    presenter.apply_config(
+        RuntimeConfig(
+            url="https://www.wjx.cn/vm/demo.aspx",
+            survey_provider="wjx",
+            question_entries=[QuestionEntry("single", [1, 1], question_num=1)],
+            questions_info=[
+                SurveyQuestionMeta(num=1, title="单选题", type_code="3", option_texts=["甲", "乙"])
+            ],
+        )
+    )
+    dashboard = presenter.dashboard
+    dashboard.navigate_to_step("questions")
+    dashboard.mode_segmented.widget("reverse_fill").click()
+    workspace = presenter.reverse_fill_page.workspace_panel
+    assert not workspace.start_btn.isEnabled()
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        monkeypatch.setattr(
+            controller,
+            "submit_ui_task",
+            lambda _label, task: executor.submit(asyncio.run, task()),
+            raising=False,
+        )
+        workspace.select_file_btn.click()
+        qtbot.waitUntil(workspace.start_btn.isEnabled)
+
+    assert workspace.hero_metric_label.text() == "2 份"
+    assert workspace.start_btn.text() == "下一步"
+    workspace.start_btn.click()
+    assert not started
+    assert dashboard.current_step() == "run_setup"
+    panel = dashboard.run_setup_panel
+    assert not panel.target_spin.isEnabled()
+    assert panel.target_spin.value() == 2
+
+    panel.thread_card.slider.setValue(3)
+    panel.start_btn.click()
+    assert dashboard.current_step() == "execution"
+    assert len(started) == 1
+    assert started[0].reverse_fill_enabled
+    assert started[0].target == 2
+    assert started[0].threads == 3
 
 
 def test_workbench_dimension_edit_commits_and_refreshes_reverse_fill(monkeypatch, qtbot) -> None:

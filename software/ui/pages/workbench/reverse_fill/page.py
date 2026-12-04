@@ -22,13 +22,13 @@ from software.ui.pages.workbench.reverse_fill.actions import (
     mime_has_excel_file,
     on_format_changed,
     on_parse_clicked,
-    on_reverse_fill_threads_changed,
-    on_start_clicked,
     on_start_row_changed,
     on_survey_parse_failed,
     on_survey_parsed,
     on_url_text_changed,
     open_wizard,
+    prepare_reverse_fill_start_target,
+    validate_reverse_fill_start_url,
 )
 from software.ui.pages.workbench.reverse_fill.entry_panel import ReverseFillEntryPanel
 from software.ui.pages.workbench.reverse_fill.logic import FORMAT_CHOICES
@@ -44,12 +44,9 @@ from software.ui.pages.workbench.reverse_fill.workspace_panel import ReverseFill
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
 from software.ui.pages.workbench.shared.run_feedback import (
     get_completion_notified,
-    get_last_progress,
-    get_show_end_toast_after_run,
     init_run_feedback_state,
     set_completion_notified,
     set_last_progress,
-    set_show_end_toast_after_run,
     show_feedback_toast,
 )
 from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidget
@@ -68,11 +65,8 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self,
         controller: "RunController",
         parent: QWidget | None = None,
-        *,
-        embedded: bool = False,
     ) -> None:
         super().__init__(parent)
-        self._embedded = bool(embedded)
         self.controller = controller
         self._questions_info: list[SurveyQuestionMeta] = []
         self._question_entries: list[Any] = []
@@ -80,7 +74,6 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self._survey_title: str = ""
         self._parsed_url: str = ""
         self._source_path: str = ""
-        self._reverse_fill_threads_value: int = 1
         self._selected_format_value: str = REVERSE_FILL_FORMAT_AUTO
         self._start_row_value: int = 1
         self._last_spec: ReverseFillSpec | None = None
@@ -109,13 +102,6 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self._preview_dispatcher.progress.connect(self._on_preview_progress)
         self.destroyed.connect(self._on_destroyed)
 
-        runtime_snapshot = self.controller.get_runtime_snapshot()
-        self.apply_runtime_settings(runtime_snapshot.get("settings") or {})
-        random_ip = runtime_snapshot.get("random_ip") or {}
-        self.set_random_ip_loading(
-            bool(random_ip.get("loading")),
-            str(random_ip.get("loading_message") or ""),
-        )
         self._refresh_preview()
         self._sync_start_button_state()
 
@@ -129,13 +115,10 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         root_layout.addWidget(self.main_stack, 1)
 
         self.entry_panel = ReverseFillEntryPanel(self.main_stack)
-        self.workspace_panel = ReverseFillWorkspacePanel(self.main_stack, embedded=self._embedded)
+        self.workspace_panel = ReverseFillWorkspacePanel(self.main_stack)
 
         self.main_stack.addWidget(self.entry_panel)
         self.main_stack.addWidget(self.workspace_panel)
-        self.main_stack.setCurrentWidget(
-            self.workspace_panel if self._embedded else self.entry_panel
-        )
 
         self.link_card = self.entry_panel.entry_container
         self.url_edit = self.entry_panel.url_edit
@@ -147,7 +130,6 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self.open_wizard_btn = self.workspace_panel.open_wizard_btn
         self.cancel_preview_btn = self.workspace_panel.cancel_preview_btn
         self.mapping_table = self.workspace_panel.mapping_table
-        self.threads_card = self.workspace_panel.threads_card
         self.format_combo = self.workspace_panel.format_combo
         self.start_row_spin = self.workspace_panel.start_row_spin
 
@@ -209,8 +191,6 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
             self.url_edit.setText(cfg.url)
         self._source_path = str(cfg.reverse_fill_source_path or "").strip()
         self._start_row_value = max(1, int(cfg.reverse_fill_start_row or 1))
-        self._reverse_fill_threads_value = max(1, int(cfg.reverse_fill_threads or 1))
-        self.workspace_panel.set_threads_value(self._reverse_fill_threads_value)
         self.workspace_panel.set_start_row_value(self._start_row_value)
 
         selected_format = str(cfg.reverse_fill_format or REVERSE_FILL_FORMAT_AUTO)
@@ -219,7 +199,6 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
             selected_format if selected_format in valid_formats else REVERSE_FILL_FORMAT_AUTO
         )
         self.workspace_panel.set_format_value(self._selected_format_value)
-        self.apply_runtime_settings({"random_ip_enabled": cfg.random_ip_enabled})
         self._refresh_preview()
 
     def _selected_format(self) -> str:
@@ -296,23 +275,6 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
     def _has_excel_source_path(self) -> bool:
         return bool(str(self._source_path or "").strip())
 
-    def apply_runtime_settings(self, settings: dict) -> None:
-        enabled = bool((settings or {}).get("random_ip_enabled", False))
-        self.workspace_panel.set_random_ip_checked(enabled)
-
-    def set_random_ip_loading(self, loading: bool, message: str = "") -> None:
-        self.workspace_panel.set_random_ip_loading(loading, message)
-
-    def _on_random_ip_toggled(self, enabled: bool) -> None:
-        self.controller.request_toggle_random_ip(bool(enabled))
-        snapshot = self.controller.get_runtime_snapshot()
-        self.apply_runtime_settings(snapshot.get("settings") or {})
-        random_ip = snapshot.get("random_ip") or {}
-        self.set_random_ip_loading(
-            bool(random_ip.get("loading")),
-            str(random_ip.get("loading_message") or ""),
-        )
-
     def _sync_start_button_state(self, running: bool | None = None) -> None:
         if running is None:
             running = bool(getattr(self.controller, "running", False))
@@ -369,8 +331,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
             return 0
         return max(0, int(getattr(spec, "target_num", 0) or 0))
 
-    def reset_run_progress(self, target: int = 0) -> None:
-        _ = target
+    def reset_run_progress(self) -> None:
         set_last_progress(self, 0)
         set_completion_notified(self, False)
 
@@ -392,14 +353,8 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
     def on_run_state_changed(self, running: bool) -> None:
         if running:
             set_completion_notified(self, False)
-            self.workspace_panel.set_running_state(True, completed=False)
-            self._sync_start_button_state(running=True)
-            return
-        completed = bool(get_completion_notified(self) or get_last_progress(self) >= 100)
-        self.workspace_panel.set_running_state(False, completed=completed)
-        self._sync_start_button_state(running=False)
-        if not get_completion_notified(self):
-            set_show_end_toast_after_run(self, True)
+        self.workspace_panel.set_running_state(running)
+        self._sync_start_button_state(running=running)
 
     def on_pause_state_changed(self, paused: bool, reason: str = "") -> None:
         if not getattr(self.controller, "running", False):
@@ -408,34 +363,12 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
             msg = f"已暂停：{reason}" if reason else "已暂停"
             self._toast(msg, "warning", 2200)
 
-    def on_run_finished(self) -> None:
-        if not get_show_end_toast_after_run(self):
+    def _on_proceed_clicked(self) -> None:
+        if not validate_reverse_fill_start_url(self):
             return
-        set_show_end_toast_after_run(self, False)
-
-    def _on_start_clicked(self) -> None:
-        if self._embedded:
-            from software.ui.pages.workbench.reverse_fill.actions import (
-                prepare_reverse_fill_start_target,
-                validate_reverse_fill_start_url,
-            )
-
-            if not validate_reverse_fill_start_url(self):
-                return
-            if not prepare_reverse_fill_start_target(self):
-                return
-            self.proceedRequested.emit(self.current_target_num())
+        if not prepare_reverse_fill_start_target(self):
             return
-        on_start_clicked(self)
-
-    def _on_resume_clicked(self) -> None:
-        coordinator = getattr(self, "_run_coordinator", None)
-        if coordinator is None:
-            self._toast("主页尚未完成初始化，暂时不能继续执行", "error", duration=3000)
-            return
-        resume_run = getattr(self.controller, "resume_run", None)
-        if callable(resume_run):
-            resume_run()
+        self.proceedRequested.emit(self.current_target_num())
 
     def _context_ready(self) -> bool:
         provider = normalize_survey_provider(self._survey_provider, default="")
@@ -449,9 +382,6 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
 
     def _browse_excel_file(self) -> None:
         browse_excel_file(self)
-
-    def _on_reverse_fill_threads_changed(self, value: int) -> None:
-        on_reverse_fill_threads_changed(self, value)
 
     def _on_format_changed(self, fmt: str) -> None:
         on_format_changed(self, fmt)

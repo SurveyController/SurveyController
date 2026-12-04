@@ -12,8 +12,6 @@ from software.providers.common import normalize_survey_parse_url
 from software.ui.pages.workbench.shared.run_feedback import (
     get_completion_notified,
     get_last_progress,
-    set_completion_notified,
-    set_last_progress,
 )
 from software.ui.pages.workbench.state import WorkbenchState
 
@@ -115,22 +113,8 @@ class WorkbenchRunCoordinator:
                 dashboard._toast(f"请先补全 AI 配置：{readiness_error}", "warning")
                 return False
 
-        if self.is_completed_run():
-            if self.reverse_fill_page is not None:
-                if hasattr(self.reverse_fill_page, "reset_run_progress"):
-                    self.reverse_fill_page.reset_run_progress(cfg.target)
-                else:
-                    progress_bar = getattr(self.reverse_fill_page, "progress_bar", None)
-                    progress_pct = getattr(self.reverse_fill_page, "progress_pct", None)
-                    status_label = getattr(self.reverse_fill_page, "status_label", None)
-                    if progress_bar is not None:
-                        progress_bar.setValue(0)
-                    if progress_pct is not None:
-                        progress_pct.setText("0%")
-                    if status_label is not None:
-                        status_label.setText(f"已提交 0/{cfg.target} 份 | 提交连续失败 0 次")
-                set_last_progress(self.reverse_fill_page, 0)
-                set_completion_notified(self.reverse_fill_page, False)
+        if self.reverse_fill_page is not None and self.is_completed_run():
+            self.reverse_fill_page.reset_run_progress()
 
         if enable_reverse_fill:
             execution_panel = getattr(dashboard, "execution_panel", None)
@@ -151,10 +135,3 @@ class WorkbenchRunCoordinator:
             },
         )
         return True
-
-    def start_reverse_fill(self) -> bool:
-        return self.start(enable_reverse_fill=True)
-
-    def resume(self) -> None:
-        if self.reverse_fill_page is not None:
-            self.reverse_fill_page._on_resume_clicked()

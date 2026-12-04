@@ -12,6 +12,10 @@ from software.core.config.schema import RuntimeConfig
 from software.ui.controller.run_controller import RunController
 from software.ui.pages.workbench.presenter import WorkbenchPresenter
 from software.ui.pages.workbench.session import WorkbenchRunCoordinator, WorkbenchState
+from software.ui.pages.workbench.shared.run_feedback import (
+    set_completion_notified,
+    set_last_progress,
+)
 
 
 class _LineEdit(QObject):
@@ -132,11 +136,6 @@ def test_workbench_run_coordinator_blocks_restarts_and_builds_config(monkeypatch
         _last_progress=0,
         _pending_restart=False,
         _toast=MagicMock(),
-        _sync_start_button_state=MagicMock(),
-        progress_bar=SimpleNamespace(setValue=MagicMock()),
-        progress_pct=SimpleNamespace(setText=MagicMock()),
-        status_label=SimpleNamespace(setText=MagicMock()),
-        _on_resume_clicked=MagicMock(),
     )
     controller = SimpleNamespace(
         running=True,
@@ -168,27 +167,18 @@ def test_workbench_run_coordinator_blocks_restarts_and_builds_config(monkeypatch
     state.update_settings(reverse_fill_source_path="data.xlsx", reverse_fill_threads=3)
     dashboard._last_progress = 100
     coordinator.set_reverse_fill_target(5)
-    reverse_page = SimpleNamespace(
-        progress_bar=SimpleNamespace(setValue=MagicMock()),
-        progress_pct=SimpleNamespace(setText=MagicMock()),
-        status_label=SimpleNamespace(setText=MagicMock()),
-        _on_resume_clicked=MagicMock(),
-    )
-    session_module.set_completion_notified(reverse_page, True)
-    session_module.set_last_progress(reverse_page, 100)
+    reverse_page = SimpleNamespace(reset_run_progress=MagicMock())
+    set_completion_notified(reverse_page, True)
+    set_last_progress(reverse_page, 100)
     coordinator.bind_reverse_fill_page(reverse_page)
     assert coordinator.start(enable_reverse_fill=True) is True
     cfg = controller.start_run.call_args.args[0]
     assert cfg.target == 5
     assert cfg.reverse_fill_enabled is True
-    assert reverse_page.progress_bar.setValue.called
+    reverse_page.reset_run_progress.assert_called_once_with()
 
     state.update_settings(target=9)
     assert coordinator.build_config().target == 9
-
-    dashboard.resume_run_from_ui = MagicMock()
-    coordinator.resume()
-    reverse_page._on_resume_clicked.assert_called_once()
 
 
 def test_workbench_run_coordinator_checks_ai_only_before_start(monkeypatch) -> None:

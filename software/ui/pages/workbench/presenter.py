@@ -40,7 +40,7 @@ class WorkbenchPresenter:
             dashboard=self.dashboard,
         )
         self.dashboard.set_run_coordinator(self.run_coordinator)
-        self.reverse_fill_page = ReverseFillPage(controller, host, embedded=True)
+        self.reverse_fill_page = ReverseFillPage(controller, host)
         self.run_coordinator.bind_reverse_fill_page(self.reverse_fill_page)
         self.reverse_fill_page.set_run_coordinator(self.run_coordinator)
         self.dashboard.attach_reverse_fill_page(self.reverse_fill_page)
@@ -112,10 +112,6 @@ class WorkbenchPresenter:
             self.strategy_page.set_entries(self.state.entries, self.state.entry_questions_info)
             self.sync_reverse_fill_context()
             self.sync_wizard_navigation()
-        if "random_ip_enabled" in changed_fields:
-            self.reverse_fill_page.apply_runtime_settings(
-                {"random_ip_enabled": cfg.random_ip_enabled}
-            )
         if "answer_rules" in changed_fields:
             self.strategy_page.set_rules(cfg.answer_rules or [])
         if "dimension_groups" in changed_fields:
@@ -216,7 +212,6 @@ class WorkbenchPresenter:
         paused = bool((snapshot or {}).get("paused"))
         pause_reason = str((snapshot or {}).get("status_text") or "")
         progress = (snapshot or {}).get("progress") or {}
-        random_ip = (snapshot or {}).get("random_ip") or {}
         if self._last_running_state != running:
             was_running = self._last_running_state
             self._last_running_state = running
@@ -229,10 +224,6 @@ class WorkbenchPresenter:
                 self.dashboard._pending_restart = False
                 QTimer.singleShot(0, self.run_coordinator.start)
             self.sync_wizard_navigation()
-        self.reverse_fill_page.set_random_ip_loading(
-            bool(random_ip.get("loading")),
-            str(random_ip.get("loading_message") or ""),
-        )
         self.reverse_fill_page.update_status(
             str((snapshot or {}).get("status_text") or ""),
             int(progress.get("current") or 0),

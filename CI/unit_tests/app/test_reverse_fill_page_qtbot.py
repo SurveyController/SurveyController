@@ -33,26 +33,12 @@ class _DummyController(QObject):
         self.running = False
         self.survey_provider = "wjx"
         self.parse_calls: list[str] = []
-        self.toggle_calls: list[bool] = []
-        self.settings = {"random_ip_enabled": False}
-
-    def get_runtime_snapshot(self) -> dict:
-        return {
-            "settings": dict(self.settings),
-            "random_ip": {"loading": False, "loading_message": ""},
-            "running": self.running,
-        }
 
     def get_survey_snapshot(self) -> dict:
         return {"survey_provider": self.survey_provider}
 
     def parse_survey(self, url: str) -> None:
         self.parse_calls.append(url)
-
-    def request_toggle_random_ip(self, enabled: bool) -> bool:
-        self.toggle_calls.append(bool(enabled))
-        self.settings["random_ip_enabled"] = bool(enabled)
-        return True
 
 
 def _make_page(qtbot) -> ReverseFillPage:
@@ -67,7 +53,6 @@ def _ready_page(qtbot) -> ReverseFillPage:
     page = _make_page(qtbot)
     page._run_coordinator = SimpleNamespace(has_question_entries=lambda: True)
     page.url_edit.setText("https://www.wjx.cn/vm/demo.aspx")
-    page._parsed_url = "https://www.wjx.cn/vm/demo.aspx"
     page.set_question_context(
         [
             SurveyQuestionMeta(num=1, title="性别", type_code="3", option_texts=["男", "女"]),
@@ -93,19 +78,18 @@ def test_reverse_fill_step_navigation_and_continue_button(qtbot) -> None:
     qtbot.waitUntil(lambda: page.main_stack.currentWidget() is page.workspace_panel)
     assert page.workspace_panel.body_stack.currentWidget() is page.workspace_panel.empty_view
 
-    page.workspace_panel.back_btn.click()
+    url = "https://www.wjx.cn/vm/other.aspx"
+    page.url_edit.setText(url)
     qtbot.waitUntil(lambda: page.main_stack.currentWidget() is page.entry_panel)
+    assert page.entry_panel.continue_btn.isHidden() is True
 
-    page._parse_requested_from_reverse_fill = True
+    page.parse_btn.click()
+    assert cast(_DummyController, page.controller).parse_calls == [url]
     page.present_parse_succeeded(
         [SurveyQuestionMeta(num=1, title="性别", type_code="3", option_texts=["男", "女"])],
         "满意度调查",
     )
     qtbot.waitUntil(lambda: page.main_stack.currentWidget() is page.workspace_panel)
-
-    page.url_edit.setText("https://www.wjx.cn/vm/other.aspx")
-    qtbot.waitUntil(lambda: page.main_stack.currentWidget() is page.entry_panel)
-    assert page.entry_panel.continue_btn.isHidden() is True
 
 
 def test_reverse_fill_workspace_states_filtering_and_no_middle_dot(qtbot, tmp_path) -> None:
@@ -242,13 +226,13 @@ def test_reverse_fill_blocking_error_and_running_states(qtbot, tmp_path) -> None
     page.on_run_state_changed(True)
     assert page.start_btn.isEnabled() is False
     assert page.start_btn.text() == "执行中..."
-    assert page.workspace_panel.threads_card.isEnabled() is False
     assert page.workspace_panel.options_card.isEnabled() is False
 
     page.update_status("运行中", 5, 5)
     page.on_run_state_changed(False)
     assert page.start_btn.isEnabled() is True
-    assert page.start_btn.text() == "重新开始"
+    assert page.start_btn.text() == "下一步"
+    assert page.workspace_panel.options_card.isEnabled() is True
 
     page._on_preview_ready(page._preview_generation, None, "文件损坏", False)
     assert page.workspace_panel.hero_metric_label.text() == "无法导入"
