@@ -66,6 +66,10 @@ class WorkbenchState(QObject):
     def survey_provider(self) -> str:
         return str(self._config.survey_provider or "wjx")
 
+    @property
+    def proxy_source(self) -> str:
+        return self._config.proxy_source
+
     def snapshot(self) -> RuntimeConfig:
         return build_runtime_config_snapshot(self._config)
 
