@@ -34,7 +34,7 @@
 
 > 用于二次开发或调试的用户，可以参考 [surveycore-py](https://github.com/SurveyController/surveycore-py) 核心库的实现和示例
 >
-> 🤗我们欢迎所有人向 [surveycore-py](https://github.com/SurveyController/surveycore-py) 提交新的题型或平台适配 PR！
+> 🤗我们欢迎所有人向 [![GitHub](https://img.shields.io/badge/GitHub-surveycore--py-3776AB?logo=github&logoColor=white)](https://github.com/SurveyController/surveycore-py) 提交新的题型或平台适配 PR！
 
 ## 性能对比
 
