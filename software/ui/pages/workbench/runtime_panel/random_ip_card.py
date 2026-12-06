@@ -30,6 +30,7 @@ from software.ui.helpers.message_bar import show_message_bar
 from software.ui.helpers.proxy_access import (
     apply_custom_proxy_api,
     apply_proxy_area_code,
+    apply_proxy_source_settings,
     get_proxy_settings,
     load_area_codes,
     load_benefit_supported_areas,
@@ -238,9 +239,17 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
                     codes.add(str(city["code"]))
         return codes
 
+    def _apply_source_settings(self, source: str) -> None:
+        api_url = self.customApiEdit.text().strip() if source == _PROXY_SOURCE_CUSTOM else None
+        try:
+            apply_proxy_source_settings(source, custom_api_url=api_url or None)
+        except ValueError:
+            apply_proxy_source_settings(source, custom_api_url=None)
+
     def _on_source_changed(self):
         source = self._get_selected_source()
         current_area = self.get_area_code()
+        self._apply_source_settings(source)
         self.customApiRow.setVisible(source == _PROXY_SOURCE_CUSTOM)
         self.benefitHintLabel.setVisible(source == _PROXY_SOURCE_BENEFIT)
         self.areaRow.setVisible(source in {_PROXY_SOURCE_DEFAULT, _PROXY_SOURCE_BENEFIT})
@@ -514,7 +523,10 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
     def _on_api_edit_finished(self):
         api_url = self.customApiEdit.text().strip()
         if self._get_selected_source() == _PROXY_SOURCE_CUSTOM:
-            apply_custom_proxy_api(api_url if api_url else None)
+            try:
+                apply_custom_proxy_api(api_url if api_url else None)
+            except ValueError:
+                apply_custom_proxy_api(None)
             return
         apply_custom_proxy_api(None)
 
