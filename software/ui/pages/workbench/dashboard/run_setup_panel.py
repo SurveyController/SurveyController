@@ -177,6 +177,10 @@ class DashboardRunSetupPanel(QWidget):
             proxy_area_code=self.random_ip_card.get_area_code(),
             custom_proxy_api=self.random_ip_card.customApiEdit.text().strip(),
         )
+        if self.random_ip_switch.isChecked() and source != "custom":
+            controller = self.dashboard.controller
+            controller.request_toggle_random_ip(True)
+            self.apply_runtime_snapshot(controller.get_runtime_snapshot())
 
     def _on_area_changed(self) -> None:
         self.dashboard.workbench_state.update_settings(
