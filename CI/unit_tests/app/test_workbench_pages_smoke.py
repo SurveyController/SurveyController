@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import Future
 from types import SimpleNamespace
 
 import pytest
@@ -8,8 +10,12 @@ from PySide6.QtWidgets import QApplication, QWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
+from CI.unit_tests.application.fakes import FakeEngine, FakePreferences, FakeProxy
+from software.app.bootstrap import create_application_dependencies
 from software.app.config import HTTP_MAX_THREADS
+from software.application.errors import ProxyAuthenticationError
 from software.core.config.schema import RuntimeConfig
+from software.ui.controller.run_controller import RunController
 from software.ui.helpers.message_bar import InfoBar
 from software.ui.pages.workbench.dashboard.page import DashboardPage
 from software.ui.pages.workbench.presenter import WorkbenchPresenter
@@ -171,7 +177,7 @@ def _patch_page_dependencies(monkeypatch) -> None:
     )
     monkeypatch.setattr(random_ip_card, "get_proxy_settings", lambda: proxy_settings)
     monkeypatch.setattr(random_ip_card, "apply_proxy_area_code", lambda _code: None)
-    monkeypatch.setattr(random_ip_card, "apply_custom_proxy_api", lambda _url: None)
+    monkeypatch.setattr(random_ip_card, "apply_proxy_source_settings", lambda _source, **_kw: None)
     monkeypatch.setattr(random_ip_card, "test_custom_proxy_api", lambda _url: (True, "", []))
 
     monkeypatch.setattr(
@@ -475,3 +481,99 @@ def test_workbench_ready_snapshot_preserves_loaded_dimensions(monkeypatch, qtbot
     )
 
     assert presenter.state.snapshot().dimension_groups == ["A", "B"]
+
+
+def test_switching_to_custom_proxy_source_syncs_backend_policy_and_revalidates_official(
+    monkeypatch, qtbot
+) -> None:
+    import software.network.proxy.policy.source as proxy_source_policy
+    import software.ui.pages.workbench.runtime_panel.random_ip_card as random_ip_card
+
+    _patch_page_dependencies(monkeypatch)
+    monkeypatch.setattr(
+        random_ip_card,
+        "apply_proxy_source_settings",
+        proxy_source_policy.apply_proxy_source_settings,
+    )
+    monkeypatch.setattr(proxy_source_policy, "_current_proxy_source", "default")
+    monkeypatch.setattr(proxy_source_policy, "_proxy_api_url_override", None)
+
+    proxy = FakeProxy()
+    official_checks = []
+
+    async def reject_official_account():
+        official_checks.append(True)
+        raise ProxyAuthenticationError("not_authenticated")
+
+    monkeypatch.setattr(
+        proxy, "is_custom_api_active", proxy_source_policy.is_custom_proxy_api_active
+    )
+    monkeypatch.setattr(proxy, "ensure_authenticated_session", reject_official_account)
+    engine = FakeEngine()
+    pending = []
+
+    def submit_toggle(name, operation):
+        assert name == "toggle_random_ip"
+        future = Future()
+        pending.append((operation, future))
+        return future
+
+    monkeypatch.setattr(engine, "submit_ui_task", submit_toggle)
+    controller = RunController(
+        dependencies=create_application_dependencies(
+            runtime_engine=engine,
+            preference_store=FakePreferences(),
+            proxy_gateway=proxy,
+        )
+    )
+    try:
+        host = QWidget()
+        qtbot.addWidget(host)
+        presenter = WorkbenchPresenter(controller=controller, host=host)
+        panel = presenter.dashboard.run_setup_panel
+        card = panel.random_ip_card
+
+        custom_index = card.proxyCombo.findData("custom")
+        assert custom_index >= 0
+        card.proxyCombo.setCurrentIndex(custom_index)
+
+        assert proxy_source_policy.get_proxy_source() == "custom"
+        assert proxy_source_policy.is_custom_proxy_api_active() is True
+
+        card.customApiEdit.setText("not-a-valid-url")
+        card.customApiEdit.editingFinished.emit()
+        assert proxy_source_policy.get_custom_proxy_api_override() == ""
+        assert proxy_source_policy.is_custom_proxy_api_active() is True
+
+        api_url = "https://proxy.example.test/get?format=json"
+        card.customApiEdit.setText(api_url)
+        card.customApiEdit.editingFinished.emit()
+        assert proxy_source_policy.get_custom_proxy_api_override() == api_url
+
+        card.switchButton.setChecked(True)
+        operation, future = pending.pop(0)
+        future.set_result(asyncio.run(operation()))
+        qtbot.waitUntil(lambda: card.switchButton.isChecked() and card.switchButton.isEnabled())
+        assert official_checks == []
+
+        default_index = card.proxyCombo.findData("default")
+        assert default_index >= 0
+        card.proxyCombo.setCurrentIndex(default_index)
+
+        assert proxy_source_policy.get_proxy_source() == "default"
+        assert not card.proxyCombo.isEnabled()
+        assert not panel.start_btn.isEnabled()
+        operation, future = pending.pop(0)
+        future.set_result(asyncio.run(operation()))
+        qtbot.waitUntil(lambda: card.proxyCombo.isEnabled() and panel.start_btn.isEnabled())
+        assert official_checks == [True]
+        assert not card.switchButton.isChecked()
+
+        presenter.apply_config(RuntimeConfig(proxy_source="custom", custom_proxy_api=api_url))
+        assert card.proxyCombo.currentData() == "custom"
+        assert proxy_source_policy.get_proxy_source() == "custom"
+        assert proxy_source_policy.get_custom_proxy_api_override() == api_url
+        assert not pending
+    finally:
+        controller.request_shutdown_for_close()
+        assert controller.wait_for_shutdown()
