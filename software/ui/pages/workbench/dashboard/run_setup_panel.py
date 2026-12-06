@@ -6,6 +6,7 @@ from PySide6.QtCore import QSignalBlocker, QTime, Signal
 from PySide6.QtWidgets import QWidget
 
 from software.core.config.schema import RuntimeConfig
+from software.network.config import PROXY_SOURCE_CUSTOM
 from software.network.proxy.policy.source import normalize_proxy_source
 from software.ui.helpers.theme_style import apply_transparent_surface
 from software.ui.pages.workbench.dashboard.run_setup_sections import build_run_setup_ui
@@ -150,9 +151,9 @@ class DashboardRunSetupPanel(QWidget):
         )
         self.thread_card.setEnabled(not running)
         self._refresh_quota_subtitle()
-        self.random_ip_card.setLoading(
-            bool(random_ip.get("loading")), str(random_ip.get("loading_message") or "")
-        )
+        loading = bool(random_ip.get("loading"))
+        self.start_btn.setEnabled(not loading)
+        self.random_ip_card.setLoading(loading, str(random_ip.get("loading_message") or ""))
         self._refresh_conditional_sections()
 
     def render_runtime_snapshot(self, snapshot: dict[str, Any]) -> None:
@@ -172,11 +173,19 @@ class DashboardRunSetupPanel(QWidget):
 
     def _on_proxy_source_changed(self) -> None:
         source = self.random_ip_card._get_selected_source()
-        self.dashboard.workbench_state.update_settings(
+        state = self.dashboard.workbench_state
+        previous_source = state.proxy_source
+        state.update_settings(
             proxy_source=source,
             proxy_area_code=self.random_ip_card.get_area_code(),
             custom_proxy_api=self.random_ip_card.customApiEdit.text().strip(),
         )
+        if (
+            previous_source == PROXY_SOURCE_CUSTOM
+            and source != PROXY_SOURCE_CUSTOM
+            and self.random_ip_switch.isChecked()
+        ):
+            self._on_random_ip_toggled(True)
 
     def _on_area_changed(self) -> None:
         self.dashboard.workbench_state.update_settings(
