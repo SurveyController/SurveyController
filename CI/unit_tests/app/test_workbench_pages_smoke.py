@@ -171,6 +171,7 @@ def _patch_page_dependencies(monkeypatch) -> None:
     )
     monkeypatch.setattr(random_ip_card, "get_proxy_settings", lambda: proxy_settings)
     monkeypatch.setattr(random_ip_card, "apply_proxy_area_code", lambda _code: None)
+    monkeypatch.setattr(random_ip_card, "apply_proxy_source_settings", lambda _source, **_kw: None)
     monkeypatch.setattr(random_ip_card, "apply_custom_proxy_api", lambda _url: None)
     monkeypatch.setattr(random_ip_card, "test_custom_proxy_api", lambda _url: (True, "", []))
 
@@ -475,3 +476,63 @@ def test_workbench_ready_snapshot_preserves_loaded_dimensions(monkeypatch, qtbot
     )
 
     assert presenter.state.snapshot().dimension_groups == ["A", "B"]
+
+
+def test_switching_to_custom_proxy_source_syncs_backend_policy_and_revalidates_official(
+    monkeypatch, qtbot
+) -> None:
+    import software.network.proxy.policy.source as proxy_source_policy
+    import software.ui.pages.workbench.runtime_panel.random_ip_card as random_ip_card
+
+    _patch_page_dependencies(monkeypatch)
+    monkeypatch.setattr(
+        random_ip_card,
+        "apply_proxy_source_settings",
+        proxy_source_policy.apply_proxy_source_settings,
+    )
+    monkeypatch.setattr(
+        random_ip_card,
+        "apply_custom_proxy_api",
+        proxy_source_policy.apply_custom_proxy_api,
+    )
+    proxy_source_policy.apply_proxy_source_settings("default", custom_api_url=None)
+    try:
+        controller = _FakeController()
+        host = QWidget()
+        qtbot.addWidget(host)
+        presenter = WorkbenchPresenter(controller=controller, host=host)
+        panel = presenter.dashboard.run_setup_panel
+        card = panel.random_ip_card
+
+        custom_index = card.proxyCombo.findData("custom")
+        assert custom_index >= 0
+        card.proxyCombo.setCurrentIndex(custom_index)
+
+        assert proxy_source_policy.get_proxy_source() == "custom"
+        assert proxy_source_policy.is_custom_proxy_api_active() is True
+
+        card.customApiEdit.setText("https://proxy.example.test/get?format=json")
+        card.customApiEdit.editingFinished.emit()
+        assert (
+            proxy_source_policy.get_custom_proxy_api_override()
+            == "https://proxy.example.test/get?format=json"
+        )
+
+        # Invalid URL in customApiEdit should not break switching or raise in Qt slot
+        card.customApiEdit.setText("not-a-valid-url")
+        card.customApiEdit.editingFinished.emit()
+        assert proxy_source_policy.get_custom_proxy_api_override() == ""
+        assert proxy_source_policy.is_custom_proxy_api_active() is True
+
+        # Switching back to official source while random IP is enabled re-validates via controller
+        card.switchButton.setChecked(True)
+        controller.random_ip_toggle_requests.clear()
+        default_index = card.proxyCombo.findData("default")
+        assert default_index >= 0
+        card.proxyCombo.setCurrentIndex(default_index)
+
+        assert proxy_source_policy.get_proxy_source() == "default"
+        assert proxy_source_policy.is_custom_proxy_api_active() is False
+        assert controller.random_ip_toggle_requests == [True]
+    finally:
+        proxy_source_policy.apply_proxy_source_settings("default", custom_api_url=None)
