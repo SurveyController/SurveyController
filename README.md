@@ -118,6 +118,12 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
   <a href="https://github.com/Quchaosheng">
     <img src="https://github.com/Quchaosheng.png" width="50" height="50" alt="Quchaosheng" style="border-radius: 50%;" />
   </a>
+  <a href="https://github.com/usuvy666-dot">
+    <img src="https://github.com/usuvy666-dot.png" width="50" height="50" alt="usuvy666-dot" style="border-radius: 50%;" />
+  </a>
+  <a href="https://github.com/kaixinol">
+    <img src="https://github.com/kaixinol.png" width="50" height="50" alt="kaixinol" style="border-radius: 50%;" />
+  </a>
 </div>
 
 ## Star History

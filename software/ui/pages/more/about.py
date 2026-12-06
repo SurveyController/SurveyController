@@ -202,6 +202,8 @@ class AboutPage(ScrollArea):
             ("https://github.com/dAwn-Rebirth", "@dAwn-Rebirth"),
             ("https://github.com/qintaiyang", "@qintaiyang"),
             ("https://github.com/Quchaosheng", "@Quchaosheng"),
+            ("https://github.com/usuvy666-dot", "@usuvy666-dot"),
+            ("https://github.com/kaixinol", "@kaixinol")
         )
         links_widget = QWidget(contributors_widget)
         links_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
