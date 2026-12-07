@@ -359,3 +359,18 @@ class ConfigCodecTests:
         assert abs(counts["wechat"] / 10000 - 0.55) < 0.02
         assert abs(counts["mobile"] / 10000 - 0.34) < 0.02
         assert abs(counts["pc"] / 10000 - 0.11) < 0.02
+
+    def test_runtime_config_default_fields_roundtrip_and_redact_secrets(self) -> None:
+        from dataclasses import fields
+
+        default_cfg = RuntimeConfig(ai_api_key="ephemeral-secret")
+        payload = serialize_runtime_config(default_cfg)
+        assert "ai_api_key" not in payload
+        expected_fields = {f.name for f in fields(RuntimeConfig)} - {"ai_api_key"}
+        assert expected_fields.issubset(payload.keys())
+        restored = deserialize_runtime_config(payload)
+        assert restored.ai_api_key == ""
+        for field_info in fields(RuntimeConfig):
+            if field_info.name == "ai_api_key":
+                continue
+            assert getattr(restored, field_info.name) == getattr(default_cfg, field_info.name)
