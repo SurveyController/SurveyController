@@ -45,6 +45,8 @@ class DashboardPage(
 
     run_setup_panel: Any
     execution_panel: Any
+    scheduled_prefill_host: Any
+    scheduled_prefill_panel: Any
     reverse_fill_page: Any = None
     question_step_host: Any
     strategy_step_host: Any
@@ -72,6 +74,7 @@ class DashboardPage(
         self.reverse_fill_page = None
         self.run_coordinator = None
         self._open_wizard_after_parse = False
+        self._apply_scheduled_prefill_on_parse = False
         self._progress_infobar = None
         self._survey_title = ""
         self._pending_restart = False
@@ -157,6 +160,74 @@ class DashboardPage(
     def present_parse_failed(self, message: str, *, unavailable: bool = False) -> None:
         self._on_survey_parse_failed(message, unavailable=unavailable)
 
+    def present_parse_scheduled(
+        self,
+        *,
+        url: str,
+        title: str,
+        opens_at_iso: str,
+        server_offset_seconds: float,
+    ) -> None:
+        if self._progress_infobar:
+            try:
+                self._progress_infobar.close()
+            except Exception:
+                pass
+            self._progress_infobar = None
+        self._open_wizard_after_parse = False
+        self._apply_scheduled_prefill_on_parse = False
+        cfg = self.workbench_state.snapshot()
+        self.scheduled_prefill_panel.set_scheduled_context(
+            url=url,
+            title=title,
+            opens_at_iso=opens_at_iso,
+            server_offset_seconds=server_offset_seconds,
+            rules=list(getattr(cfg, "scheduled_prefill_rules", []) or []),
+        )
+        self.open_scheduled_prefill_step()
+        self._toast("问卷尚未开放，已进入定时预填模式", "info", duration=2600)
+
+    def _on_scheduled_rules_changed(self, rules: list[dict[str, str]]) -> None:
+        self.workbench_state.update_settings(scheduled_prefill_rules=list(rules or []))
+
+    def _on_scheduled_auto_open_reached(self) -> None:
+        context = self.scheduled_prefill_panel.get_scheduled_context()
+        url = str(context.get("url") or self.url_edit.text() or "").strip()
+        if not url:
+            return
+        rules = list(context.get("rules") or [])
+        self.workbench_state.update_settings(scheduled_prefill_rules=rules)
+        self._apply_scheduled_prefill_on_parse = True
+        self._open_wizard_after_parse = True
+        self.controller.parse_survey(url)
+
+    def _on_scheduled_start_clicked(self) -> None:
+        context = self.scheduled_prefill_panel.get_scheduled_context()
+        url = str(context.get("url") or self.url_edit.text() or "").strip()
+        if not url:
+            self._toast("请先输入问卷链接", "warning")
+            return
+        rules = list(context.get("rules") or [])
+        filled_rules = [r for r in rules if r.get("keyword") and r.get("answer")]
+        if not filled_rules:
+            self._toast("请至少填写一条「题目关键词」和「预填答案」", "warning", duration=2600)
+            return
+        self.workbench_state.update_settings(scheduled_prefill_rules=rules)
+        base_config = self.workbench_state.snapshot()
+        started = self.controller.start_scheduled_submit(
+            url=url,
+            opens_at=context.get("opens_at") or "",
+            server_offset_seconds=float(context.get("server_offset_seconds") or 0.0),
+            rules=filled_rules,
+            base_config=base_config,
+        )
+        if not started:
+            self._toast("定时预约任务已在运行中，请先停止当前任务", "warning")
+            return
+        self.scheduled_prefill_panel.stop_countdown()
+        self.open_execution_step()
+        self._toast("已开启定时等待", "success", 2000)
+
     def apply_runtime_snapshot(self, snapshot: dict) -> None:
         self.run_setup_panel.render_runtime_snapshot(snapshot)
         self.execution_panel.apply_runtime_snapshot(snapshot)
@@ -166,6 +237,11 @@ class DashboardPage(
             self.url_edit.setText(cfg.url)
         self.update_question_meta(cfg.survey_title or "", len(cfg.question_entries or []))
         self.run_setup_panel.apply_config(cfg)
+        if hasattr(self, "scheduled_prefill_panel") and self.scheduled_prefill_panel is not None:
+            self.scheduled_prefill_panel.set_rules(
+                list(getattr(cfg, "scheduled_prefill_rules", []) or []),
+                emit_signal=False,
+            )
         if (
             bool(getattr(cfg, "reverse_fill_enabled", False))
             and str(getattr(cfg, "reverse_fill_source_path", "") or "").strip()

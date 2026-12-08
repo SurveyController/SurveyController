@@ -26,6 +26,7 @@ _COLLECTION_FIELDS = frozenset(
         "question_entries",
         "questions_info",
         "answer_rules",
+        "scheduled_prefill_rules",
         "dimension_groups",
         "random_ua_ratios",
         "weixin_random_ua_ratios",

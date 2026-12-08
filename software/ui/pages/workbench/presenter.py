@@ -6,10 +6,15 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Slot
-from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
+from surveycore.providers.contracts import (
+    SurveyDefinition,
+    SurveyQuestionMeta,
+    ensure_survey_question_metas,
+)
 
 from software.core.config.codec import build_runtime_config_snapshot
 from software.core.config.schema import RuntimeConfig
+from software.core.scheduled_prefill import apply_prefill_rules_to_survey
 from software.logging.action_logger import log_action
 from software.ui.pages.workbench.dashboard.page import DashboardPage
 from software.ui.pages.workbench.reverse_fill.page import ReverseFillPage
@@ -154,6 +159,25 @@ class WorkbenchPresenter:
         phase = str((snapshot or {}).get("phase") or "")
         parsed_url = str((snapshot or {}).get("url") or "")
         self.state.set_url(parsed_url)
+        if phase == "scheduled":
+            self._clear_parsed_questions_state()
+            parsed_title = str((snapshot or {}).get("survey_title") or "")
+            self.state.update_settings(
+                url=parsed_url,
+                survey_title=parsed_title,
+                survey_provider=str((snapshot or {}).get("survey_provider") or "wjx"),
+                allow_weixin=True,
+            )
+            self.dashboard.present_parse_scheduled(
+                url=parsed_url,
+                title=parsed_title,
+                opens_at_iso=str((snapshot or {}).get("scheduled_opens_at") or ""),
+                server_offset_seconds=float(
+                    (snapshot or {}).get("scheduled_server_offset_seconds") or 0.0
+                ),
+            )
+            self.sync_wizard_navigation()
+            return
         if phase == "error":
             self.on_survey_parse_failed(
                 str((snapshot or {}).get("parse_error") or ""),
@@ -169,6 +193,23 @@ class WorkbenchPresenter:
         questions = ensure_survey_question_metas((snapshot or {}).get("questions_info") or [])
         parsed_title = str((snapshot or {}).get("survey_title") or "") or "问卷"
         entries = list((snapshot or {}).get("question_entries") or [])
+        if getattr(self.dashboard, "_apply_scheduled_prefill_on_parse", False):
+            self.dashboard._apply_scheduled_prefill_on_parse = False
+            prefill_rules = list(
+                getattr(self.state.snapshot(), "scheduled_prefill_rules", []) or []
+            )
+            if prefill_rules and questions:
+                definition = SurveyDefinition(
+                    provider=str((snapshot or {}).get("survey_provider") or "wjx"),
+                    title=parsed_title,
+                    questions=list(questions),
+                    allow_weixin=(snapshot or {}).get("allow_weixin"),
+                )
+                questions, entries, _ = apply_prefill_rules_to_survey(
+                    definition,
+                    prefill_rules,
+                    survey_url=parsed_url,
+                )
         self.state.update_settings(
             url=parsed_url,
             survey_title=parsed_title,

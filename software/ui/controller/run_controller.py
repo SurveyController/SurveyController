@@ -14,6 +14,7 @@ from software.application.models import RuntimeSnapshot, SurveySnapshot
 from software.application.ports import ProxyOperationsPort
 from software.application.run_service import RunApplicationService
 from software.application.run_state_store import RunStateStore
+from software.application.scheduled_submit_service import ScheduledSubmitService
 from software.application.survey_parse_service import SurveyParseService
 from software.core.config.codec import build_runtime_config_snapshot
 from software.core.config.schema import RuntimeConfig
@@ -65,6 +66,13 @@ class RunController(QObject):
         self._parse_service = SurveyParseService(
             async_engine_client=self._async_engine_client,
             state_store=self._state_store,
+            emit_event=self._emit_controller_event,
+            dispatch_async=self._dispatch_to_ui_async,
+        )
+        self._scheduled_submit_service = ScheduledSubmitService(
+            async_engine_client=self._async_engine_client,
+            state_store=self._state_store,
+            start_run_callback=self._command_service.start_run,
             emit_event=self._emit_controller_event,
             dispatch_async=self._dispatch_to_ui_async,
         )
@@ -124,7 +132,7 @@ class RunController(QObject):
 
     @property
     def running(self) -> bool:
-        return bool(self._command_service.running)
+        return bool(self._command_service.running or self._scheduled_submit_service.active)
 
     @running.setter
     def running(self, value: bool) -> None:
@@ -184,7 +192,27 @@ class RunController(QObject):
     def start_run(self, cfg: RuntimeConfig) -> None:
         self._command_service.start_run(cfg)
 
+    def start_scheduled_submit(
+        self,
+        *,
+        url: str,
+        opens_at: Any,
+        server_offset_seconds: float,
+        rules: list[dict[str, str]],
+        base_config: RuntimeConfig,
+    ) -> bool:
+        return self._scheduled_submit_service.start(
+            url=url,
+            opens_at=opens_at,
+            server_offset_seconds=server_offset_seconds,
+            rules=rules,
+            base_config=base_config,
+        )
+
     def stop_run(self) -> None:
+        if self._scheduled_submit_service.active:
+            self._scheduled_submit_service.cancel(emit_stopped=True)
+            return
         self._command_service.stop_run()
 
     def pause_run(self, reason: str = "") -> None:
@@ -195,6 +223,7 @@ class RunController(QObject):
 
     def request_shutdown_for_close(self, timeout_seconds: float = 5.0) -> None:
         self._parse_service.close()
+        self._scheduled_submit_service.close()
         self._command_service.request_shutdown_for_close(timeout_seconds=timeout_seconds)
 
     def wait_for_shutdown(self, timeout_seconds: float = 5.0) -> bool:

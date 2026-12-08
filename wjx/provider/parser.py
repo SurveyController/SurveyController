@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import logging
 import re
 from typing import Any
@@ -8,7 +9,8 @@ from urllib.parse import urljoin
 
 from surveycore.providers.common import SURVEY_PROVIDER_WJX
 from surveycore.providers.contracts import SurveyDefinition, build_survey_definition
-from surveycore.providers.errors import SurveyProviderStatusError
+from surveycore.providers.errors import SurveyNotOpenError, SurveyProviderStatusError
+from surveycore.wjx.provider.html_parser import extract_survey_title_from_html
 from surveycore.wjx.provider.multilevel import MULTILEVEL_DROPDOWN, parse_multilevel_options
 from surveycore.wjx.provider.parser import (
     _PARSE_RETRY_ATTEMPTS,
@@ -81,6 +83,34 @@ async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, u
         await asyncio.gather(*(_fetch_one(question) for question in targets))
 
 
+_BEIJING_TIME = timezone(timedelta(hours=8))
+_NOW_TIME_RE = re.compile(
+    r'^[ \t]*var[ \t]+nowTime[ \t]*=[ \t]*"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"[ \t]*;',
+    re.MULTILINE,
+)
+
+
+def _attach_not_open_metadata(exc: SurveyNotOpenError, html: str) -> SurveyNotOpenError:
+    now_match = _NOW_TIME_RE.search(html or "")
+    server_offset_seconds = 0.0
+    if now_match is not None:
+        try:
+            server_time = datetime.fromisoformat(now_match.group(1)).replace(tzinfo=_BEIJING_TIME)
+            local_now = datetime.now(_BEIJING_TIME)
+            server_offset_seconds = (server_time - local_now).total_seconds()
+        except Exception:
+            server_offset_seconds = 0.0
+    title = ""
+    try:
+        title = _normalize_html_text(extract_survey_title_from_html(html) or "")
+    except Exception:
+        title = ""
+    setattr(exc, "server_time_offset_seconds", server_offset_seconds)
+    setattr(exc, "survey_title", title)
+    setattr(exc, "allow_weixin", _extract_allow_weixin(html))
+    return exc
+
+
 async def parse_wjx_survey_definition(url: str) -> SurveyDefinition:
     html = ""
     try:
@@ -108,6 +138,8 @@ async def parse_wjx_survey_definition(url: str) -> SurveyDefinition:
                 summary,
             )
             await asyncio.sleep(_PARSE_RETRY_DELAY_SECONDS)
+    except SurveyNotOpenError as exc:
+        raise _attach_not_open_metadata(exc, html) from None
     except SurveyProviderStatusError:
         raise
     except Exception as exc:

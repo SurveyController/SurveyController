@@ -422,6 +422,7 @@ _RUNTIME_CONFIG_SCALAR_FIELDS = tuple(
         "question_entries",
         "questions_info",
         "answer_rules",
+        "scheduled_prefill_rules",
         "dimension_groups",
         "random_ua_ratios",
         "weixin_random_ua_ratios",
@@ -641,6 +642,9 @@ def build_runtime_config_snapshot(
     snapshot.question_entries = clone_question_entries(entry_source)
     snapshot.questions_info = clone_questions_info(info_source, default_provider=default_provider)
     snapshot.answer_rules = _clone_plain(config.answer_rules) if config.answer_rules else []
+    snapshot.scheduled_prefill_rules = (
+        _clone_plain(config.scheduled_prefill_rules) if config.scheduled_prefill_rules else []
+    )
     snapshot.dimension_groups = list(config.dimension_groups) if config.dimension_groups else []
     snapshot.random_ua_ratios = dict(config.random_ua_ratios) if config.random_ua_ratios else {}
     snapshot.weixin_random_ua_ratios = dict(config.weixin_random_ua_ratios)
@@ -736,6 +740,16 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
         1, _as_int(raw.get("reverse_fill_threads"), config.threads or 1)
     )
     config.answer_rules = []
+    config.scheduled_prefill_rules = []
+    raw_prefill = raw.get("scheduled_prefill_rules")
+    if isinstance(raw_prefill, list):
+        for item in raw_prefill:
+            if not isinstance(item, dict):
+                continue
+            keyword = str(item.get("keyword") or "").strip()
+            answer = str(item.get("answer") or "").strip()
+            if keyword or answer:
+                config.scheduled_prefill_rules.append({"keyword": keyword, "answer": answer})
     config.dimension_groups = _normalize_dimension_groups(raw.get("dimension_groups"))
     raw_rules = raw.get("answer_rules")
     if isinstance(raw_rules, list):
@@ -819,6 +833,9 @@ def serialize_runtime_config(
         name: getattr(config, name) for name in _RUNTIME_CONFIG_SCALAR_FIELDS
     }
     payload["answer_rules"] = _clone_plain(config.answer_rules) if config.answer_rules else []
+    payload["scheduled_prefill_rules"] = (
+        _clone_plain(config.scheduled_prefill_rules) if config.scheduled_prefill_rules else []
+    )
     payload["dimension_groups"] = list(config.dimension_groups) if config.dimension_groups else []
     payload["random_ua_ratios"] = dict(config.random_ua_ratios) if config.random_ua_ratios else {}
     payload["weixin_random_ua_ratios"] = dict(config.weixin_random_ua_ratios)

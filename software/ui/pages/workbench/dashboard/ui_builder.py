@@ -22,6 +22,7 @@ from software.ui.helpers.theme_style import (
 )
 from software.ui.pages.workbench.dashboard.execution_panel import DashboardExecutionPanel
 from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
+from software.ui.pages.workbench.dashboard.scheduled_prefill_panel import ScheduledPrefillPanel
 from software.ui.pages.workbench.shared.survey_link_entry import build_survey_link_entry
 from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidget
 
@@ -40,12 +41,14 @@ def build_dashboard_page_ui(page: Any) -> None:
 
     _build_import_step(page, main_stack)
     _build_questions_step(page, main_stack)
+    _build_scheduled_prefill_step(page, main_stack)
     _build_strategy_step(page, main_stack)
     _build_run_setup_step(page, main_stack)
     _build_execution_step(page, main_stack)
 
     main_stack.addWidget(page.home_view)
     main_stack.addWidget(page.question_step_host)
+    main_stack.addWidget(page.scheduled_prefill_host)
     main_stack.addWidget(page.strategy_step_host)
     main_stack.addWidget(page.run_setup_host)
     main_stack.addWidget(page.execution_host)
@@ -167,6 +170,23 @@ def _build_questions_step(page: Any, main_stack: HorizontalSlideStackedWidget) -
     page.wizard_host = wizard_host
     page.reverse_fill_host = reverse_fill_host
     mode_segmented.currentItemChanged.connect(page._on_fill_mode_selected)
+
+
+def _build_scheduled_prefill_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+    scheduled_prefill_host = QWidget(main_stack)
+    apply_transparent_surface(scheduled_prefill_host)
+    layout = QVBoxLayout(scheduled_prefill_host)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(0)
+    panel = ScheduledPrefillPanel(scheduled_prefill_host)
+    layout.addWidget(panel, 1)
+    page.scheduled_prefill_host = scheduled_prefill_host
+    page.scheduled_prefill_panel = panel
+
+    panel.backRequested.connect(page.return_to_home_view)
+    panel.autoOpenReached.connect(page._on_scheduled_auto_open_reached)
+    panel.startRequested.connect(page._on_scheduled_start_clicked)
+    panel.rulesChanged.connect(page._on_scheduled_rules_changed)
 
 
 def _build_strategy_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:

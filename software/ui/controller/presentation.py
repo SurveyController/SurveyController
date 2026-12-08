@@ -53,6 +53,9 @@ _PARSE_ERRORS = {
 
 
 def runtime_status(snapshot: RuntimeSnapshot) -> str:
+    scheduled = snapshot.get("scheduled") or {}
+    if scheduled.get("active") or snapshot.get("phase") == "scheduled_waiting":
+        return str(scheduled.get("status_text") or "定时预约等待中...")
     if (snapshot.get("initialization") or {}).get("active"):
         return "正在初始化"
     if snapshot.get("phase") == "idle":
@@ -94,6 +97,7 @@ def runtime_view(snapshot: RuntimeSnapshot) -> RuntimeViewDict:
     initialization["text"] = "正在初始化" if initialization.get("active") else ""
     initialization["logs"] = ["正在初始化"] if initialization.get("active") else []
     view["initialization"] = initialization
+    view["scheduled"] = dict(snapshot.get("scheduled") or {})
     proxy: dict[str, Any] = dict(snapshot.get("random_ip") or {})
     stage = str(proxy.pop("loading_stage", "") or "")
     proxy["loading_message"] = _LOADING_STAGES.get(stage, stage)

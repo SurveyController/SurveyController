@@ -11,6 +11,7 @@ _TERMINAL_ERROR_CATEGORIES = frozenset(
         "engine_start_failed",
         "engine_failed",
         "dispatch_failed",
+        "scheduled_submit_failed",
     }
 )
 
@@ -93,6 +94,9 @@ def _resolve_hero_status_text(data: dict[str, Any], current: int, target: int) -
     terminal = data.get("terminal_stop") or {}
     terminal_category = str(terminal.get("category") or "")
 
+    scheduled = data.get("scheduled") or {}
+    if scheduled.get("active") or phase_code == "scheduled_waiting":
+        return str(scheduled.get("status_text") or "定时预约等待中")
     if initializing:
         return "正在初始化"
     if phase_code == "failed" or terminal_category in _TERMINAL_ERROR_CATEGORIES:

@@ -200,9 +200,21 @@ class DashboardEntriesMixin:
 
     def return_to_home_view(self) -> None:
         self.close_inline_question_wizard(return_home=False)
+        scheduled_panel = getattr(self, "scheduled_prefill_panel", None)
+        if scheduled_panel is not None and hasattr(scheduled_panel, "stop_countdown"):
+            scheduled_panel.stop_countdown()
         if self.main_stack is not None and self.home_view is not None:
             self.main_stack.setCurrentWidget(self.home_view, isBack=True)
             self._set_current_step("import")
+
+    def open_scheduled_prefill_step(self, *, is_back: bool = False) -> None:
+        scheduled_host = getattr(self, "scheduled_prefill_host", None)
+        if self.main_stack is None or scheduled_host is None:
+            self.return_to_home_view()
+            return
+        self.close_inline_question_wizard(return_home=False)
+        self.main_stack.setCurrentWidget(scheduled_host, isBack=is_back)
+        self._set_current_step("questions")
 
     def open_strategy_step(self, *, is_back: bool = False) -> None:
         if self.main_stack is None or self.strategy_step_host is None:
@@ -250,6 +262,9 @@ class DashboardEntriesMixin:
             self.return_to_home_view()
             return
         cfg = self.workbench_state.snapshot()
+        if not list(cfg.question_entries or []) and getattr(self, "scheduled_prefill_host", None):
+            self.open_scheduled_prefill_step(is_back=True)
+            return
         self.open_run_setup_step(
             cfg.survey_title or self._survey_title,
             len(cfg.question_entries or []),

@@ -36,6 +36,9 @@ def _clone_runtime_snapshot(snapshot: Mapping[str, Any]) -> RuntimeSnapshot:
     initialization = cloned.get("initialization")
     if isinstance(initialization, dict):
         cloned["initialization"] = dict(initialization)
+    scheduled = cloned.get("scheduled")
+    if isinstance(scheduled, dict):
+        cloned["scheduled"] = dict(scheduled)
     settings = cloned.get("settings")
     if isinstance(settings, dict):
         cloned["settings"] = dict(settings)
@@ -118,6 +121,13 @@ class RunStateStore:
                 "active": False,
                 "stage": "",
             },
+            "scheduled": {
+                "active": False,
+                "opens_at": "",
+                "remaining_seconds": 0.0,
+                "stage": "",
+                "status_text": "",
+            },
             "settings": dict(settings_state),
             "random_ip": {
                 "enabled": bool(settings_state["random_ip_enabled"]),
@@ -146,6 +156,8 @@ class RunStateStore:
             "question_entries": [],
             "parse_error": "",
             "has_question_entries": False,
+            "scheduled_opens_at": "",
+            "scheduled_server_offset_seconds": 0.0,
         }
 
     def get_runtime_snapshot(self) -> RuntimeSnapshot:

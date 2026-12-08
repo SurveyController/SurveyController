@@ -36,6 +36,14 @@ class RuntimeTerminalStop(TypedDict, total=False):
     message: str
 
 
+class RuntimeScheduledState(TypedDict, total=False):
+    active: bool
+    opens_at: str
+    remaining_seconds: float
+    stage: str
+    status_text: str
+
+
 class RuntimeSnapshot(TypedDict, total=False):
     phase: str
     phase_code: str
@@ -47,6 +55,7 @@ class RuntimeSnapshot(TypedDict, total=False):
     progress: RuntimeProgress
     threads: RuntimeThreads
     initialization: RuntimeInitialization
+    scheduled: RuntimeScheduledState
     settings: dict[str, Any]
     random_ip: RuntimeRandomIp
     terminal_stop: RuntimeTerminalStop
@@ -64,3 +73,5 @@ class SurveySnapshot(TypedDict, total=False):
     error_code: str
     parse_error: str
     has_question_entries: bool
+    scheduled_opens_at: str
+    scheduled_server_offset_seconds: float

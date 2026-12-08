@@ -55,6 +55,7 @@ class RuntimeConfig:
     reverse_fill_start_row: int = 1
     reverse_fill_threads: int = 1
     answer_rules: List[Dict[str, Any]] = field(default_factory=list)
+    scheduled_prefill_rules: List[Dict[str, str]] = field(default_factory=list)
     dimension_groups: List[str] = field(default_factory=list)
     question_entries: List[QuestionEntry] = field(default_factory=list)
     questions_info: Optional[List[SurveyQuestionMeta]] = field(default_factory=list)

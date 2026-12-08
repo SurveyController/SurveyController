@@ -7,7 +7,7 @@ from typing import Any, Callable
 
 from surveycore.core.questions.config import build_default_question_entries
 from surveycore.providers.contracts import SurveyDefinition
-from surveycore.providers.errors import SurveyProviderStatusError
+from surveycore.providers.errors import SurveyNotOpenError, SurveyProviderStatusError
 
 from software.application.events import ApplicationEvent
 from software.application.ports import RuntimeEnginePort
@@ -81,6 +81,8 @@ class SurveyParseService:
                 "question_entries": [],
                 "parse_error": "",
                 "error_code": "",
+                "scheduled_opens_at": "",
+                "scheduled_server_offset_seconds": 0.0,
             }
         )
 
@@ -117,6 +119,8 @@ class SurveyParseService:
                     "question_entries": list(entries or []),
                     "parse_error": "",
                     "error_code": "",
+                    "scheduled_opens_at": "",
+                    "scheduled_server_offset_seconds": 0.0,
                 }
             )
             self._state_store.update_runtime_settings(
@@ -136,7 +140,36 @@ class SurveyParseService:
                     "question_entries": [],
                     "parse_error": str(message or ""),
                     "error_code": error_code,
+                    "scheduled_opens_at": "",
+                    "scheduled_server_offset_seconds": 0.0,
                 }
+            )
+
+        def _apply_parse_scheduled(exc: SurveyNotOpenError) -> None:
+            if self._closed or generation != self._generation:
+                return
+            opens_at = getattr(exc, "opens_at", None)
+            opens_at_iso = opens_at.isoformat() if opens_at is not None else ""
+            server_offset = float(getattr(exc, "server_time_offset_seconds", 0.0) or 0.0)
+            title = str(getattr(exc, "survey_title", "") or "")
+            self._state_store.apply_survey_patch(
+                {
+                    "phase": "scheduled",
+                    "url": normalized_url,
+                    "survey_provider": "wjx",
+                    "allow_weixin": True,
+                    "survey_title": title,
+                    "questions_info": [],
+                    "question_entries": [],
+                    "parse_error": str(exc),
+                    "error_code": "survey_not_open",
+                    "scheduled_opens_at": opens_at_iso,
+                    "scheduled_server_offset_seconds": server_offset,
+                }
+            )
+            self._state_store.update_runtime_settings(
+                emit=True,
+                survey_provider="wjx",
             )
 
         def _on_done(done_future: concurrent.futures.Future[ProviderParseResult]) -> None:
@@ -151,6 +184,13 @@ class SurveyParseService:
                 if result.definition is None:
                     raise RuntimeError("Provider 返回了空的解析结果")
                 definition = result.definition
+            except SurveyNotOpenError as exc:
+                logging.info(
+                    "检测到问卷星未到开放时间，进入定时预填流程，url=%r：%s",
+                    normalized_url,
+                    exc,
+                )
+                callback = lambda error=exc: _apply_parse_scheduled(error)
             except SurveyProviderStatusError as exc:
                 logging.info("解析问卷被业务状态拦截，url=%r：%s", normalized_url, exc)
                 callback = lambda message=str(exc): _apply_parse_failure(
