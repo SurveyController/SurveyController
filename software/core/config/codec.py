@@ -693,6 +693,10 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
         raw.get("survey_provider"),
         default=detect_survey_provider(config.url),
     )
+    allow_weixin = raw.get("allow_weixin")
+    if allow_weixin is not None and not isinstance(allow_weixin, bool):
+        raise ValueError("allow_weixin 必须为布尔值或空值")
+    config.allow_weixin = allow_weixin
     config.target = _as_int(raw.get("target"), 1)
     config.threads = _as_int(raw.get("threads"), 1)
     config.submit_interval = _tuple_pair(raw.get("submit_interval"))

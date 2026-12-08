@@ -5,17 +5,13 @@ from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
 import httpx
-
-from software.core.task import ExecutionConfig, ExecutionState
 from surveycore.providers.contracts import SurveyDefinition
 from surveycore.providers.errors import (
     SubmissionVerificationRequiredError,
-    SurveyEnterpriseUnavailableError,
-    SurveyNotOpenError,
-    SurveyPausedError,
-    SurveyProviderUnavailableAtRuntimeError,
-    SurveyStoppedError,
+    SurveyProviderStatusError,
 )
+
+from software.core.task import ExecutionConfig, ExecutionState
 from software.network.session_policy import SubmitProxyUnavailableError
 from software.providers.contracts import (
     ProviderErrorCategory,
@@ -97,17 +93,7 @@ def _provider_failure(provider: str, exc: Exception) -> ProviderFailure:
         category = ProviderErrorCategory.CANCELLED
     elif isinstance(exc, ProviderSubmissionRejectedError):
         category = ProviderErrorCategory.SUBMISSION_REJECTED
-    elif isinstance(
-        exc,
-        (
-            SurveyEnterpriseUnavailableError,
-            SurveyNotOpenError,
-            SurveyPausedError,
-            SurveyProviderUnavailableAtRuntimeError,
-            SurveyStoppedError,
-            SubmitProxyUnavailableError,
-        ),
-    ):
+    elif isinstance(exc, (SurveyProviderStatusError, SubmitProxyUnavailableError)):
         category = ProviderErrorCategory.UNAVAILABLE
     elif isinstance(exc, SubmissionVerificationRequiredError):
         category = ProviderErrorCategory.VERIFICATION_REQUIRED

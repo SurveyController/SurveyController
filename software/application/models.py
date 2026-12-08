@@ -58,6 +58,7 @@ class SurveySnapshot(TypedDict, total=False):
     url: str
     survey_title: str
     survey_provider: str
+    allow_weixin: bool | None
     questions_info: list[Any]
     question_entries: list[Any]
     error_code: str

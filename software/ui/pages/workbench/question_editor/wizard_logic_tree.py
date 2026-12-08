@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from surveycore.providers.contracts import (
+    LOGIC_PARSE_STATUS_INCOMPLETE,
     LOGIC_PARSE_STATUS_UNKNOWN,
     SurveyQuestionMeta,
     ensure_survey_question_meta,
@@ -22,6 +23,7 @@ class LogicRelation:
     target_index: int | None
     selectable: bool
     ends_flow: bool = False
+    rejects_flow: bool = False
 
 
 @dataclass
@@ -134,10 +136,25 @@ def _build_display_inbound_segments(
                 source_info,
                 list(condition.get("condition_option_indices") or []),
             )
-            current_segments.append(f"{_format_question_ref(source_question_num)}选中{option_text}")
+            selection = "未选中" if condition.get("condition_mode") == "not_selected" else "选中"
+            current_segments.append(
+                f"{_format_question_ref(source_question_num)}{selection}{option_text}"
+            )
         if current_segments:
             segments[target_index] = current_segments
     return segments
+
+
+def _format_jump_condition(info: SurveyQuestionMeta, rule: dict[str, Any]) -> str:
+    mode = rule.get("condition_mode")
+    if mode in ("text_equals", "text_not_equals"):
+        comparison = "等于" if mode == "text_equals" else "不等于"
+        return f"答案{comparison}“{_shorten_text(str(rule['condition_value']), 16)}”"
+    if mode == "not_selected":
+        return f"未选中{_format_option_text(info, [rule.get('option_index')])}"
+    if rule.get("option_index") == -1:
+        return "无条件"
+    return f"选中{_format_option_text(info, [rule.get('option_index')])}"
 
 
 def _build_jump_relations(
@@ -156,24 +173,37 @@ def _build_jump_relations(
                 target_question_num = int(rule.get("jumpto") or 0)
             except Exception:
                 target_question_num = 0
-            option_label = _format_option_text(info, [rule.get("option_index")])
             if target_question_num <= 0:
                 continue
-            ends_flow = target_question_num > max_question_num
+            condition = _format_jump_condition(info, rule)
+            rejects_flow = rule.get("rejects_survey") is True
+            ends_flow = (
+                rejects_flow
+                or rule.get("terminates_survey") is True
+                or target_question_num > max_question_num
+            )
+            destination = (
+                "拒收"
+                if rejects_flow
+                else "结束"
+                if ends_flow
+                else _format_question_ref(target_question_num)
+            )
             target_index = question_num_map.get(target_question_num)
             relation = LogicRelation(
                 kind="jump",
                 source_index=source_index,
-                label=f"选中{option_label} -> {'结束' if ends_flow else _format_question_ref(target_question_num)}",
+                label=f"{condition} -> {destination}",
                 target_question_num=target_question_num,
                 target_index=target_index,
                 selectable=(target_index is not None and not ends_flow),
                 ends_flow=ends_flow,
+                rejects_flow=rejects_flow,
             )
             current_relations.append(relation)
             if not ends_flow and target_index is not None:
                 inbound_segments.setdefault(target_index, []).append(
-                    f"{_format_question_ref(int(info.num or 0))}选中{option_label}后跳到本题"
+                    f"{_format_question_ref(int(info.num or 0))}{condition}后跳到本题"
                 )
         if current_relations:
             relations[source_index] = current_relations
@@ -200,12 +230,13 @@ def _build_display_relations(
                 info,
                 list(target.get("condition_option_indices") or []),
             )
+            selection = "未选中" if target.get("condition_mode") == "not_selected" else "选中"
             target_index = question_num_map.get(target_question_num)
             items.append(
                 LogicRelation(
                     kind="display",
                     source_index=source_index,
-                    label=f"选中{option_text} -> 显示{_format_question_ref(target_question_num)}",
+                    label=f"{selection}{option_text} -> 显示{_format_question_ref(target_question_num)}",
                     target_question_num=target_question_num,
                     target_index=target_index,
                     selectable=target_index is not None,
@@ -235,7 +266,7 @@ def build_logic_tree_state(
     info_list = _normalize_info_list(info_inputs)
     state = LogicTreeState(
         has_unknown_logic=any(
-            str(info.logic_parse_status or "").strip().lower() == LOGIC_PARSE_STATUS_UNKNOWN
+            info.logic_parse_status in {LOGIC_PARSE_STATUS_INCOMPLETE, LOGIC_PARSE_STATUS_UNKNOWN}
             for info in info_list
         )
     )
@@ -248,7 +279,6 @@ def build_logic_tree_state(
     jump_relations, jump_inbound = _build_jump_relations(info_list, question_num_map)
     display_relations = _build_display_relations(info_list, question_num_map)
     state.relations = _merge_relations(display_relations, jump_relations)
-    max_question_num = max((int(item.num or 0) for item in info_list), default=0)
 
     for index, info in enumerate(info_list):
         inbound_segments = list(display_inbound.get(index) or []) + list(
@@ -261,20 +291,22 @@ def build_logic_tree_state(
         outbound_segments: list[str] = []
         relation_items = list(state.relations.get(index) or [])
         display_targets: list[int] = []
-        jump_targets: list[int] = []
+        jump_labels: list[str] = []
         for relation in relation_items:
             if relation.kind == "display" and relation.target_question_num:
                 display_targets.append(relation.target_question_num)
             elif relation.kind == "jump" and relation.target_question_num:
-                jump_targets.append(relation.target_question_num)
+                jump_labels.append(
+                    "拒收"
+                    if relation.rejects_flow
+                    else "结束"
+                    if relation.ends_flow
+                    else _format_question_ref(relation.target_question_num)
+                )
         if display_targets:
             outbound_segments.append(f"显示 {_format_question_refs(display_targets)}")
-        if jump_targets:
-            labels = [
-                "结束" if target_num > max_question_num else _format_question_ref(target_num)
-                for target_num in jump_targets
-            ]
-            outbound_segments.append(f"跳转 {'、'.join(labels)}")
+        if jump_labels:
+            outbound_segments.append(f"跳转 {'、'.join(jump_labels)}")
         state.outbound_summary[index] = "；".join(outbound_segments) if outbound_segments else "无"
 
         search_chunks = [

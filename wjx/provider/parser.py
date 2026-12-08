@@ -6,25 +6,17 @@ import re
 from typing import Any
 from urllib.parse import urljoin
 
-from surveycore.providers.errors import (
-    SurveyEnterpriseUnavailableError,
-    SurveyNotOpenError,
-    SurveyPausedError,
-    SurveyStoppedError,
-)
+from surveycore.providers.common import SURVEY_PROVIDER_WJX
+from surveycore.providers.contracts import SurveyDefinition, build_survey_definition
+from surveycore.providers.errors import SurveyProviderStatusError
 from surveycore.wjx.provider.multilevel import MULTILEVEL_DROPDOWN, parse_multilevel_options
 from surveycore.wjx.provider.parser import (
     _PARSE_RETRY_ATTEMPTS,
     _PARSE_RETRY_DELAY_SECONDS,
-    ENTERPRISE_UNAVAILABLE_SURVEY_ERROR_MESSAGE,
-    NOT_OPEN_SURVEY_ERROR_MESSAGE,
-    PAUSED_SURVEY_ERROR_MESSAGE,
-    STOPPED_SURVEY_ERROR_MESSAGE,
     _build_unparseable_page_summary,
-    build_not_open_survey_message,
-    is_enterprise_unavailable_survey_page,
-    is_paused_survey_page,
-    is_stopped_survey_page,
+)
+from surveycore.wjx.provider.parser import (
+    _extract_allow_weixin as _extract_allow_weixin,
 )
 from surveycore.wjx.provider.parser import (
     _parse_wjx_html as _parse_wjx_html,
@@ -89,21 +81,25 @@ async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, u
         await asyncio.gather(*(_fetch_one(question) for question in targets))
 
 
-async def parse_wjx_survey(url: str) -> tuple[list[dict[str, Any]], str]:
-    resp = None
+async def parse_wjx_survey_definition(url: str) -> SurveyDefinition:
+    html = ""
     try:
-        info: list[dict[str, Any]] = []
-        title = ""
         for attempt in range(1, _PARSE_RETRY_ATTEMPTS + 1):
             resp = await http_client.aget(url, timeout=12, headers=DEFAULT_HTTP_HEADERS, proxies={})
             resp.raise_for_status()
-            info, title = _parse_wjx_html(resp.text)
+            html = resp.text
+            info, title = _parse_wjx_html(html)
             if info:
-                await _load_multilevel_options(info, resp.text, url)
-                break
+                await _load_multilevel_options(info, html, url)
+                return build_survey_definition(
+                    SURVEY_PROVIDER_WJX,
+                    _normalize_html_text(title) if title else "",
+                    info,
+                    allow_weixin=_extract_allow_weixin(html),
+                )
             if attempt >= _PARSE_RETRY_ATTEMPTS:
                 break
-            summary = _build_unparseable_page_summary(resp.text)
+            summary = _build_unparseable_page_summary(html)
             logging.warning(
                 "问卷星解析命中临时空页面，准备重试 | url=%r | attempt=%s/%s | summary=%s",
                 url,
@@ -112,36 +108,14 @@ async def parse_wjx_survey(url: str) -> tuple[list[dict[str, Any]], str]:
                 summary,
             )
             await asyncio.sleep(_PARSE_RETRY_DELAY_SECONDS)
-    except (
-        SurveyPausedError,
-        SurveyStoppedError,
-        SurveyEnterpriseUnavailableError,
-        SurveyNotOpenError,
-    ):
+    except SurveyProviderStatusError:
         raise
     except Exception as exc:
         if getattr(exc, "winerror", None) == 10013:
             raise RuntimeError(f"无法获取问卷网页：WinError 10013：{exc}") from exc
         raise RuntimeError(f"无法获取问卷网页：{exc}") from exc
-    if not info:
-        summary = _build_unparseable_page_summary(getattr(resp, "text", ""))
-        raise RuntimeError(f"无法打开问卷链接，HTTP 页面未返回可解析题目：{summary}")
-    normalized_title = _normalize_html_text(title) if title else ""
-    return info, normalized_title
+    summary = _build_unparseable_page_summary(html)
+    raise RuntimeError(f"无法打开问卷链接，HTTP 页面未返回可解析题目：{summary}")
 
 
-__all__ = [
-    "ENTERPRISE_UNAVAILABLE_SURVEY_ERROR_MESSAGE",
-    "NOT_OPEN_SURVEY_ERROR_MESSAGE",
-    "PAUSED_SURVEY_ERROR_MESSAGE",
-    "STOPPED_SURVEY_ERROR_MESSAGE",
-    "SurveyEnterpriseUnavailableError",
-    "SurveyNotOpenError",
-    "SurveyPausedError",
-    "SurveyStoppedError",
-    "build_not_open_survey_message",
-    "is_enterprise_unavailable_survey_page",
-    "is_paused_survey_page",
-    "is_stopped_survey_page",
-    "parse_wjx_survey",
-]
+__all__ = ["parse_wjx_survey_definition"]

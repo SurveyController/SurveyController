@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock
 
 import pytest
+from surveycore.providers.answering import AnswerAction
+from surveycore.providers.errors import SurveyNotOpenError, SurveyStoppedError
+from surveycore.providers.http_logic import build_http_logic_plan
 
+from software.providers.contracts import ProviderErrorCategory
+from software.providers.registry import parse_survey
 from tencent.provider import parser as qq_parser
 
 
@@ -36,6 +42,72 @@ class _FakeHttpResponse:
 
 
 class TencentParserTests:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("selected, expected", [(0, [1, 2, 3]), (1, [1, 3])])
+    async def test_qq_meta_rule_reaches_client_logic_plan(
+        self, monkeypatch, selected, expected
+    ) -> None:
+        rule = {
+            "version": "3.0",
+            "model": [
+                {
+                    "type": "ConditionStatement",
+                    "condition": [{"condition": {"subjects": ["q1::o1"], "action": "selectOn"}}],
+                    "expects": [{"action": "ShowAction", "objects": ["q2"]}],
+                }
+            ],
+        }
+        payloads = {
+            "session": {},
+            "meta": {"title": "样卷", "rule": json.dumps(rule)},
+            "questions": {
+                "questions": [
+                    {
+                        "id": "q1",
+                        "type": "radio",
+                        "options": [{"id": "o1", "text": "是"}, {"id": "o2", "text": "否"}],
+                    },
+                    {"id": "q2", "type": "text", "title": "仅选择是时显示"},
+                    {"id": "q3", "type": "text", "title": "始终显示"},
+                ]
+            },
+        }
+
+        async def fetch(_survey_id, endpoint, **_kwargs):
+            return {"code": "OK", "data": payloads[endpoint]}
+
+        async def answer(question):
+            return AnswerAction(question_num=question.num, selected_indices=(selected,))
+
+        monkeypatch.setattr(qq_parser, "_request_qq_api", fetch)
+        result = await parse_survey("https://wj.qq.com/s2/123/hash/")
+        assert result.succeeded
+        plan = await build_http_logic_plan(result.definition.questions, build_action=answer)
+        assert [action.question_num for action in plan.actions] == expected
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stopped", [False, True])
+    async def test_qq_survey_status_is_terminal(self, monkeypatch, stopped) -> None:
+        request = AsyncMock(
+            side_effect=[
+                {"code": "OK", "data": {}},
+                {"code": "OK", "data": {"started_on": 1796691600, "status": 3 if stopped else 2}},
+                {"code": "OK", "data": {"code": 20001}},
+            ]
+        )
+        monkeypatch.setattr(qq_parser, "_request_qq_api", request)
+        result = await parse_survey("https://wj.qq.com/s2/123/hash/")
+
+        assert result.failure.category == ProviderErrorCategory.UNAVAILABLE
+        error = result.failure.exception
+        if stopped:
+            assert isinstance(error, SurveyStoppedError)
+            assert request.await_count == 2
+        else:
+            assert isinstance(error, SurveyNotOpenError)
+            assert error.opens_at.isoformat() == "2026-12-08T09:00:00+08:00"
+            assert request.await_count == 3
+
     @pytest.mark.asyncio
     async def test_request_qq_api_raises_on_invalid_json_and_non_dict_payload(
         self, patch_attrs

@@ -37,14 +37,23 @@ async def test_credamo_save_keeps_encoded_answer_token_verbatim() -> None:
 
 
 @pytest.mark.asyncio
-async def test_credamo_http_runtime_uses_proxy_and_posts_json(monkeypatch) -> None:
+@pytest.mark.parametrize("match_by_id", [False, True])
+async def test_credamo_http_runtime_uses_proxy_and_posts_json(monkeypatch, match_by_id) -> None:
     config = ExecutionConfig(
         url="https://www.credamo.com/s/A73QR3ano",
         survey_provider="credamo",
         answer_duration_range_seconds=(70, 70),
     )
     config.questions_metadata = {
-        1: SurveyQuestionMeta(num=1, title="Q1", provider="credamo", options=2, type_code="3"),
+        1: SurveyQuestionMeta(
+            num=1,
+            title="Q1",
+            provider="credamo",
+            options=2,
+            type_code="3",
+            provider_question_id="q1" if match_by_id else "",
+            forced_option_text="指定选项" if match_by_id else "",
+        ),
     }
     config.question_config_index_map = {1: ("single", 0)}
     config.single_prob = [[1.0, 0.0]]
@@ -64,22 +73,18 @@ async def test_credamo_http_runtime_uses_proxy_and_posts_json(monkeypatch) -> No
 
     async def fake_fetch(_session, *_args, headers, **_kwargs):
         assert "signature" in headers
-        return {
-            "blocks": [
-                {
-                    "blockElements": [
-                        {
-                            "qstId": "101",
-                            "qstNo": "Q1",
-                            "questionId": "q1",
-                            "questionType": 2,
-                            "selector": 1,
-                            "choices": [{"choiceId": "11"}, {"choiceId": "12"}],
-                        }
-                    ]
-                }
-            ]
+        question = {
+            "qstId": "101",
+            "qstNo": "Q2" if match_by_id else "Q1",
+            "questionId": "q1",
+            "questionType": 2,
+            "selector": 1,
+            "choices": [{"choiceId": "11"}, {"choiceId": "12", "display": "指定选项"}],
         }
+        questions = [question]
+        if match_by_id:
+            questions.insert(0, {**question, "qstId": "100", "qstNo": "Q1", "questionId": "other"})
+        return {"blocks": [{"blockElements": questions}]}
 
     async def fake_init(_session, *_args, **_kwargs):
         return credamo_http._CredamoAnswerInit("answer-token", 1710000000000, "device-id")
@@ -115,4 +120,7 @@ async def test_credamo_http_runtime_uses_proxy_and_posts_json(monkeypatch) -> No
     assert captured.post_kwargs["body"]["answerEndTime"] == 1710000070000
     assert "answerQstEeg" not in captured.post_kwargs["body"]["answerQstList"][0]
     assert captured.post_kwargs["body"]["answerQstList"][0]["answerTime"] == 70000
-    assert captured.post_kwargs["body"]["answerQstList"][0]["answerQstChoice"]["choiceId"] == 11
+    submitted_question = captured.post_kwargs["body"]["answerQstList"][0]
+    assert submitted_question["qstId"] == 101
+    assert submitted_question["answerQstChoice"]["choiceId"] == (12 if match_by_id else 11)
+    assert state.config.questions_metadata[1].forced_option_index is None

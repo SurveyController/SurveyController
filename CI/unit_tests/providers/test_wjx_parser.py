@@ -4,8 +4,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from surveycore.providers.errors import SurveyNotOpenError
 from surveycore.wjx.provider import parser as core_parser
 
+from software.providers.registry import parse_survey
 from wjx.provider import parser as wjx_parser
 
 
@@ -27,16 +29,20 @@ class WjxParserTests:
                 wjx_parser.http_client,
                 "aget",
                 AsyncMock(
-                    return_value=_FakeHttpResponse("<html><body>问卷已暂停，不能填写</body></html>")
+                    return_value=_FakeHttpResponse(
+                        '<script>var nowTime = "2026-12-08 09:00:00";</script>'
+                        '<div id="divstarttime" left="90"></div>'
+                    )
                 ),
             ),
         )
-        with pytest.raises(wjx_parser.SurveyPausedError, match="问卷已暂停"):
-            await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
+        with pytest.raises(SurveyNotOpenError, match="预计开放时间") as exc:
+            await wjx_parser.parse_wjx_survey_definition("https://www.wjx.cn/vm/demo.aspx")
+        assert exc.value.opens_at.isoformat() == "2026-12-08T09:01:30+08:00"
 
     @pytest.mark.asyncio
     async def test_parse_wjx_survey_returns_http_parse_result(self, patch_attrs) -> None:
-        aget = AsyncMock(return_value=_FakeHttpResponse("<html><body>ok</body></html>"))
+        aget = AsyncMock(return_value=_FakeHttpResponse("<script>var allowWeiXin = 1;</script>"))
         patch_attrs(
             (wjx_parser.http_client, "aget", aget),
             (
@@ -46,9 +52,14 @@ class WjxParserTests:
             ),
             (core_parser, "extract_survey_title_from_html", lambda _html: "  标题  "),
         )
-        info, title = await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-        assert info == [{"num": 1, "title": "Q1", "type_code": "3"}]
-        assert title == "标题"
+        result = await parse_survey("https://www.wjx.cn/vm/demo.aspx")
+        assert result.succeeded
+        definition = result.definition
+        assert [(item.num, item.title, item.type_code) for item in definition.questions] == [
+            (1, "Q1", "3")
+        ]
+        assert definition.title == "标题"
+        assert definition.allow_weixin is True
         assert aget.await_args.kwargs.get("proxies") == {}
 
     @pytest.mark.asyncio
@@ -66,7 +77,7 @@ class WjxParserTests:
             (wjx_parser.asyncio, "sleep", AsyncMock()),
         )
         with pytest.raises(RuntimeError, match="无法打开问卷链接.*http-empty"):
-            await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
+            await wjx_parser.parse_wjx_survey_definition("https://www.wjx.cn/vm/demo.aspx")
 
     @pytest.mark.asyncio
     async def test_parse_wjx_survey_retries_when_http_page_is_temporarily_empty(
@@ -91,9 +102,10 @@ class WjxParserTests:
             (core_parser, "extract_survey_title_from_html", lambda _html: "标题"),
             (wjx_parser.asyncio, "sleep", sleep),
         )
-        info, title = await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
-        assert info == [{"num": 1, "title": "Q1", "type_code": "3"}]
-        assert title == "标题"
+        definition = await wjx_parser.parse_wjx_survey_definition("https://www.wjx.cn/vm/demo.aspx")
+        assert [question.title for question in definition.questions] == ["Q1"]
+        assert definition.title == "标题"
+        assert definition.allow_weixin is None
         assert aget.await_count == 2
         sleep.assert_awaited_once_with(wjx_parser._PARSE_RETRY_DELAY_SECONDS)
 
@@ -103,7 +115,7 @@ class WjxParserTests:
             (wjx_parser.http_client, "aget", AsyncMock(side_effect=RuntimeError("http failed"))),
         )
         with pytest.raises(RuntimeError, match="无法获取问卷网页：http failed"):
-            await wjx_parser.parse_wjx_survey("https://www.wjx.cn/vm/demo.aspx")
+            await wjx_parser.parse_wjx_survey_definition("https://www.wjx.cn/vm/demo.aspx")
 
     @pytest.mark.asyncio
     async def test_multilevel_options_use_client_http_and_keep_complete_paths(

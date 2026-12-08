@@ -3,8 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
-from software.providers.common import SURVEY_PROVIDER_WJX
 from surveycore.providers.contracts import SurveyQuestionMeta
+
+from software.providers.common import SURVEY_PROVIDER_WJX
 
 CONFIG_SCHEMA_VERSION = 2
 if TYPE_CHECKING:
@@ -17,6 +18,7 @@ class RuntimeConfig:
     url: str = ""
     survey_title: str = ""
     survey_provider: str = SURVEY_PROVIDER_WJX
+    allow_weixin: bool | None = field(default=None, kw_only=True)
     target: int = 1
     threads: int = 1
     submit_interval: Tuple[int, int] = (0, 0)

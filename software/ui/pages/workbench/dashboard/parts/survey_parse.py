@@ -3,10 +3,10 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from software.logging.action_logger import log_action
-from software.logging.log_utils import log_suppressed_exception
 from surveycore.providers.contracts import ensure_survey_question_metas
 
+from software.logging.action_logger import log_action
+from software.logging.log_utils import log_suppressed_exception
 from software.providers.common import (
     SURVEY_PROVIDER_CREDAMO,
     SURVEY_PROVIDER_QQ,
@@ -132,7 +132,7 @@ class DashboardSurveyParseMixin:
             payload={"question_count": count},
         )
 
-    def _on_survey_parse_failed(self, error_msg: str):
+    def _on_survey_parse_failed(self, error_msg: str, *, unavailable: bool = False):
 
         if self._progress_infobar:
             try:
@@ -146,27 +146,7 @@ class DashboardSurveyParseMixin:
             self._progress_infobar = None
 
         text = str(error_msg or "").strip()
-        if text == _QQ_LOGIN_REQUIRED_MESSAGE:
-            self._toast(text, "warning", duration=2200)
-        elif "问卷已暂停" in text:
-            self._toast(
-                "问卷已暂停，需要前往问卷星后台重新发布",
-                "warning",
-                duration=2200,
-            )
-        elif "问卷已停止" in text or "停止状态" in text:
-            self._toast(
-                "问卷已停止，无法作答",
-                "warning",
-                duration=2200,
-            )
-        elif "企业标准版" in text:
-            self._toast(
-                "问卷发布者企业标准版未购买或已到期，暂时不能填写",
-                "warning",
-                duration=2200,
-            )
-        elif "暂未开放" in text:
+        if unavailable or text == _QQ_LOGIN_REQUIRED_MESSAGE:
             self._toast(text, "warning", duration=2200)
         else:
             self._toast(

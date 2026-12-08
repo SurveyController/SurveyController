@@ -7,12 +7,7 @@ from typing import Any, Callable
 
 from surveycore.core.questions.config import build_default_question_entries
 from surveycore.providers.contracts import SurveyDefinition
-from surveycore.providers.errors import (
-    SurveyEnterpriseUnavailableError,
-    SurveyNotOpenError,
-    SurveyPausedError,
-    SurveyStoppedError,
-)
+from surveycore.providers.errors import SurveyProviderStatusError
 
 from software.application.events import ApplicationEvent
 from software.application.ports import RuntimeEnginePort
@@ -56,6 +51,7 @@ class SurveyParseService:
                 {
                     "phase": "error",
                     "url": "",
+                    "allow_weixin": None,
                     "parse_error": "",
                     "error_code": "url_required",
                 }
@@ -67,6 +63,7 @@ class SurveyParseService:
                 {
                     "phase": "error",
                     "url": normalized_url,
+                    "allow_weixin": None,
                     "parse_error": "",
                     "error_code": "url_unsupported",
                 }
@@ -79,6 +76,7 @@ class SurveyParseService:
                 "phase": "parsing",
                 "url": normalized_url,
                 "survey_title": "",
+                "allow_weixin": None,
                 "questions_info": [],
                 "question_entries": [],
                 "parse_error": "",
@@ -113,6 +111,7 @@ class SurveyParseService:
                     "phase": "ready",
                     "url": normalized_url,
                     "survey_provider": provider,
+                    "allow_weixin": definition.allow_weixin,
                     "survey_title": title or "",
                     "questions_info": list(info or []),
                     "question_entries": list(entries or []),
@@ -125,7 +124,7 @@ class SurveyParseService:
                 survey_provider=provider,
             )
 
-        def _apply_parse_failure(message: str) -> None:
+        def _apply_parse_failure(message: str, *, error_code: str = "parse_failed") -> None:
             if self._closed or generation != self._generation:
                 return
             self._state_store.apply_survey_patch(
@@ -136,7 +135,7 @@ class SurveyParseService:
                     "questions_info": [],
                     "question_entries": [],
                     "parse_error": str(message or ""),
-                    "error_code": "parse_failed",
+                    "error_code": error_code,
                 }
             )
 
@@ -152,14 +151,11 @@ class SurveyParseService:
                 if result.definition is None:
                     raise RuntimeError("Provider 返回了空的解析结果")
                 definition = result.definition
-            except (
-                SurveyPausedError,
-                SurveyStoppedError,
-                SurveyEnterpriseUnavailableError,
-                SurveyNotOpenError,
-            ) as exc:
+            except SurveyProviderStatusError as exc:
                 logging.info("解析问卷被业务状态拦截，url=%r：%s", normalized_url, exc)
-                callback = lambda message=str(exc): _apply_parse_failure(message)
+                callback = lambda message=str(exc): _apply_parse_failure(
+                    message, error_code="survey_unavailable"
+                )
             except Exception as exc:
                 logging.exception("解析问卷流程失败，url=%r", normalized_url)
                 callback = lambda message=str(exc): _apply_parse_failure(message)

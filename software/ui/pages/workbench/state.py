@@ -121,7 +121,9 @@ class WorkbenchState(QObject):
         text = url.strip()
         if text == self._config.url:
             return
-        self.update_settings(url=text, survey_provider=detect_survey_provider(text, default=""))
+        self.update_settings(
+            url=text, survey_provider=detect_survey_provider(text, default=""), allow_weixin=None
+        )
 
     def set_questions(self, info: list[SurveyQuestionMeta], entries: list[QuestionEntry]) -> None:
         self.set_entries(entries, info)

@@ -217,7 +217,18 @@ def test_build_config_completes_url_scheme_before_run():
 def test_presenter_clears_old_questions_while_parsing_snapshot() -> None:
     p = _presenter()
     info = [SurveyQuestionMeta(num=1, title="Q1", type_code="3", option_texts=["A"])]
-    p.state.set_questions(info, p.controller.question_entries)
+    p.on_survey_snapshot_changed(
+        {
+            "phase": "ready",
+            "url": "https://v.wjx.cn/vm/demo.aspx",
+            "survey_provider": "wjx",
+            "survey_title": "微信问卷",
+            "allow_weixin": True,
+            "questions_info": info,
+            "question_entries": p.controller.question_entries,
+        }
+    )
+    assert p.build_current_config_snapshot().allow_weixin is True
 
     p.on_survey_snapshot_changed(
         {
@@ -231,4 +242,5 @@ def test_presenter_clears_old_questions_while_parsing_snapshot() -> None:
     )
 
     assert p.state.get_entries() == []
+    assert p.build_current_config_snapshot().allow_weixin is None
     assert p.strategy_page.set_questions_info.call_args.args[0] == []

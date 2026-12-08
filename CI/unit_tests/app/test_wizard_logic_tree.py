@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import pytest
 from surveycore.providers.contracts import (
     LOGIC_PARSE_STATUS_COMPLETE,
+    LOGIC_PARSE_STATUS_INCOMPLETE,
     LOGIC_PARSE_STATUS_UNKNOWN,
     SurveyQuestionMeta,
 )
@@ -47,15 +49,55 @@ def test_build_logic_tree_state_builds_inbound_outbound_and_search_text() -> Non
     assert "第1题选中“a”" in state.search_text[1]
 
 
-def test_build_logic_tree_state_marks_unknown_logic() -> None:
-    info = [
-        SurveyQuestionMeta(
-            num=1, title="普通题", page=1, logic_parse_status=LOGIC_PARSE_STATUS_UNKNOWN
-        )
-    ]
+@pytest.mark.parametrize("status", [LOGIC_PARSE_STATUS_UNKNOWN, LOGIC_PARSE_STATUS_INCOMPLETE])
+def test_build_logic_tree_state_marks_unknown_logic(status) -> None:
+    info = [SurveyQuestionMeta(num=1, title="普通题", page=1, logic_parse_status=status)]
 
     state = build_logic_tree_state(info)
 
     assert state.has_unknown_logic is True
     assert state.inbound_summary[0] == "始终显示"
     assert state.outbound_summary[0] == "无"
+
+
+def test_build_logic_tree_state_describes_negative_conditions_and_rejection() -> None:
+    state = build_logic_tree_state(
+        [
+            SurveyQuestionMeta(
+                num=1,
+                title="入口",
+                option_texts=["甲"],
+                controls_display_targets=[
+                    {
+                        "condition_mode": "not_selected",
+                        "condition_option_indices": [0],
+                        "target_question_num": 2,
+                    }
+                ],
+            ),
+            SurveyQuestionMeta(
+                num=2,
+                title="条件题",
+                display_conditions=[
+                    {
+                        "condition_mode": "not_selected",
+                        "condition_option_indices": [0],
+                        "condition_question_num": 1,
+                    }
+                ],
+                jump_rules=[
+                    {
+                        "condition_mode": "text_not_equals",
+                        "condition_value": "乙",
+                        "rejects_survey": True,
+                        "jumpto": 3,
+                    }
+                ],
+            ),
+        ]
+    )
+
+    assert state.inbound_summary[1] == "第1题未选中“甲”"
+    assert state.relations[0][0].label == "未选中“甲” -> 显示第2题"
+    assert state.relations[1][0].label == "答案不等于“乙” -> 拒收"
+    assert state.outbound_summary[1] == "跳转 拒收"

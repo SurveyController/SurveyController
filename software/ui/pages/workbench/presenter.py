@@ -153,7 +153,10 @@ class WorkbenchPresenter:
         parsed_url = str((snapshot or {}).get("url") or "")
         self.state.set_url(parsed_url)
         if phase == "error":
-            self.on_survey_parse_failed(str((snapshot or {}).get("parse_error") or ""))
+            self.on_survey_parse_failed(
+                str((snapshot or {}).get("parse_error") or ""),
+                unavailable=(snapshot or {}).get("error_code") == "survey_unavailable",
+            )
             return
         if phase in {"idle", "parsing"}:
             self._clear_parsed_questions_state()
@@ -168,6 +171,7 @@ class WorkbenchPresenter:
             url=parsed_url,
             survey_title=parsed_title,
             survey_provider=str((snapshot or {}).get("survey_provider") or "wjx"),
+            allow_weixin=(snapshot or {}).get("allow_weixin"),
         )
         self.dashboard.present_parse_succeeded(questions, parsed_title)
         self.reverse_fill_page.present_parse_succeeded(questions, parsed_title)
@@ -185,11 +189,10 @@ class WorkbenchPresenter:
         self.dashboard.update_question_meta(parsed_title, len(entries))
         self.sync_reverse_fill_context()
 
-    @Slot(str)
-    def on_survey_parse_failed(self, msg: str) -> None:
+    def on_survey_parse_failed(self, msg: str, *, unavailable: bool = False) -> None:
         text = str(msg or "").strip()
         self._clear_parsed_questions_state()
-        self.dashboard.present_parse_failed(text)
+        self.dashboard.present_parse_failed(text, unavailable=unavailable)
         self.reverse_fill_page.present_parse_failed(text)
         self.dashboard._open_wizard_after_parse = False
 
@@ -198,6 +201,7 @@ class WorkbenchPresenter:
             question_entries=[],
             questions_info=[],
             survey_title="",
+            allow_weixin=None,
             dimension_groups=[],
         )
 

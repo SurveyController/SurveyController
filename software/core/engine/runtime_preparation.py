@@ -11,7 +11,7 @@ from surveycore.core.psychometrics.psychometric import normalize_target_alpha
 from surveycore.core.questions.config import configure_probabilities, validate_question_config
 from surveycore.core.reverse_fill import ReverseFillSpec
 from surveycore.providers.contracts import SurveyQuestionMeta
-from surveycore.providers.errors import SurveyEnterpriseUnavailableError, SurveyStoppedError
+from surveycore.providers.errors import SurveyProviderStatusError
 
 from software.core.config.answer_datetime_window import (
     answer_datetime_window_to_epoch_ms,
@@ -39,12 +39,7 @@ from software.providers.common import (
     normalize_survey_provider,
     supports_answer_datetime_window,
 )
-from wjx.provider.parser import (
-    ENTERPRISE_UNAVAILABLE_SURVEY_ERROR_MESSAGE,
-    STOPPED_SURVEY_ERROR_MESSAGE,
-    is_enterprise_unavailable_survey_page,
-    is_stopped_survey_page,
-)
+from wjx.provider.parser import _extract_allow_weixin, _raise_wjx_page_state_errors
 
 
 def _resolve_thread_limit(config: RuntimeConfig) -> int:
@@ -93,18 +88,18 @@ def _validate_answer_datetime_window(config: RuntimeConfig, survey_provider: str
         raise RuntimePreparationError("见数作答时间窗太窄，容不下当前最长作答时长")
 
 
-def _verify_wjx_survey_is_answerable(
+def _check_wjx_survey_page(
     config: RuntimeConfig,
     survey_provider: str,
     stop_signal: threading.Event | None = None,
-) -> None:
+) -> bool | None:
     if survey_provider != SURVEY_PROVIDER_WJX:
-        return
+        return None
     url = str(getattr(config, "url", "") or "").strip()
     if not url:
-        return
+        return None
     if stop_signal is not None and stop_signal.is_set():
-        return
+        return None
     try:
         import software.network.http as http_client
 
@@ -112,14 +107,11 @@ def _verify_wjx_survey_is_answerable(
         response.raise_for_status()
     except Exception:
         logging.info("启动前问卷星状态复查失败，已放行到运行时处理", exc_info=True)
-        return
+        return None
     if stop_signal is not None and stop_signal.is_set():
-        return
-    html = str(getattr(response, "text", "") or "")
-    if is_stopped_survey_page(html):
-        raise SurveyStoppedError(STOPPED_SURVEY_ERROR_MESSAGE)
-    if is_enterprise_unavailable_survey_page(html):
-        raise SurveyEnterpriseUnavailableError(ENTERPRISE_UNAVAILABLE_SURVEY_ERROR_MESSAGE)
+        return None
+    _raise_wjx_page_state_errors(response.text)
+    return _extract_allow_weixin(response.text)
 
 
 def _build_questions_metadata(
@@ -156,6 +148,7 @@ def _build_execution_config_template(
     *,
     survey_title: str,
     survey_provider: str,
+    weixin_only: bool,
     reverse_fill_spec: Optional[ReverseFillSpec],
     questions_info: List[SurveyQuestionMeta],
 ) -> ExecutionConfig:
@@ -203,16 +196,9 @@ def _build_execution_config_template(
         random_proxy_ip_enabled=bool(getattr(config, "random_ip_enabled", False)),
         proxy_source=str(getattr(config, "proxy_source", "default") or "default").strip().lower(),
         proxy_ip_pool=deque(),
-        random_user_agent_enabled=bool(getattr(config, "random_ua_enabled", False)),
-        user_agent_ratios=copy.deepcopy(
-            dict(
-                getattr(
-                    config,
-                    "random_ua_ratios",
-                    {"wechat": 33, "mobile": 33, "pc": 34},
-                )
-                or {}
-            )
+        random_user_agent_enabled=weixin_only or config.random_ua_enabled,
+        user_agent_ratios=(
+            {"wechat": 100, "mobile": 0, "pc": 0} if weixin_only else dict(config.random_ua_ratios)
         ),
         pause_on_aliyun_captcha=bool(getattr(config, "pause_on_aliyun_captcha", True)),
         stop_on_fail_enabled=bool(getattr(config, "fail_stop_enabled", True)),
@@ -252,14 +238,16 @@ def prepare_execution_artifacts(
     survey_provider = _resolve_survey_provider(config)
     _validate_answer_datetime_window(config, survey_provider)
     try:
-        _verify_wjx_survey_is_answerable(config, survey_provider, stop_signal)
-    except (SurveyStoppedError, SurveyEnterpriseUnavailableError) as exc:
+        allow_weixin = _check_wjx_survey_page(config, survey_provider, stop_signal)
+    except (SurveyProviderStatusError, ValueError, OverflowError) as exc:
         raise RuntimePreparationError(
             str(exc),
             log_message=f"启动前问卷状态检查失败：{exc}",
         ) from exc
     if stop_signal is not None and stop_signal.is_set():
         raise RuntimePreparationError("运行准备已取消")
+    if allow_weixin is None:
+        allow_weixin = config.allow_weixin
 
     questions_info = clone_questions_info(
         getattr(config, "questions_info", []) or [],
@@ -307,6 +295,7 @@ def prepare_execution_artifacts(
         config,
         survey_title=_resolve_survey_title(config, fallback_survey_title),
         survey_provider=survey_provider,
+        weixin_only=survey_provider == SURVEY_PROVIDER_WJX and allow_weixin is True,
         reverse_fill_spec=reverse_fill_spec,
         questions_info=questions_info,
     )

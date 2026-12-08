@@ -32,9 +32,12 @@ def test_wjx_submit_rejected_detects_submission_verification() -> None:
     config = ExecutionConfig(url="https://www.wjx.cn/vm/demo.aspx", survey_provider="wjx")
 
     with pytest.raises(SubmissionVerificationRequiredError, match="启用随机 IP"):
-        wjx_http._raise_submit_rejected(config, "7〒需要安全校验，请重新提交！")
+        wjx_http._raise_submit_rejected(config, "7〒请按提示操作")
     with pytest.raises(SubmissionVerificationRequiredError, match="启用随机 IP"):
-        wjx_http._raise_submit_rejected(config, "22〒请输入验证码")
+        wjx_http._raise_submit_rejected(config, "22〒请按提示操作")
+
+    with pytest.raises(ProviderSubmissionRejectedError):
+        wjx_http._raise_submit_rejected(config, "8〒请输入验证码")
 
     with pytest.raises(SubmissionVerificationRequiredError, match="更换随机 IP"):
         wjx_http._raise_submit_rejected(
@@ -47,11 +50,11 @@ def test_wjx_submit_rejected_detects_submission_verification() -> None:
 @pytest.mark.asyncio
 async def test_wjx_http_runtime_converts_status_page_to_runtime_stop(monkeypatch) -> None:
     async def fake_get(*_args, **_kwargs):
-        return _FakeResponse(text="<html><body>此问卷（123）已暂停，不能填写</body></html>")
+        return _FakeResponse(text="<script>var isRunning = 0;</script>")
 
     monkeypatch.setattr(wjx_http.http_client, "aget", fake_get)
 
-    with pytest.raises(SurveyProviderUnavailableAtRuntimeError, match="问卷已暂停"):
+    with pytest.raises(SurveyProviderUnavailableAtRuntimeError, match="问卷已停止"):
         await wjx_http._load_wjx_page(
             "https://www.wjx.cn/vm/demo.aspx",
             headers={},

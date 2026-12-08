@@ -154,8 +154,8 @@ class DashboardPage(
     def present_parse_succeeded(self, info: list, title: str) -> None:
         self._on_survey_parsed(info, title)
 
-    def present_parse_failed(self, message: str) -> None:
-        self._on_survey_parse_failed(message)
+    def present_parse_failed(self, message: str, *, unavailable: bool = False) -> None:
+        self._on_survey_parse_failed(message, unavailable=unavailable)
 
     def apply_runtime_snapshot(self, snapshot: dict) -> None:
         self.run_setup_panel.render_runtime_snapshot(snapshot)

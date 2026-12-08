@@ -4,14 +4,18 @@ import logging
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
+from surveycore.providers.errors import SurveyProviderStatusError, SurveyStoppedError
 from surveycore.tencent.provider.parser import (
     _QQ_HTTP_LOCALES,
+    _QQ_QUESTIONS_CODE_NOT_OPEN,
+    _QQ_SURVEY_STATUS_STOPPED,
     QQ_PROVIDER_TYPE_TO_INTERNAL,
     QQ_SUPPORTED_PROVIDER_TYPES,
     _build_qq_parse_result,
     _is_qq_login_required_error,
     _is_qq_login_required_response,
     _is_qq_login_required_url,
+    _qq_not_open_error,
     _raise_if_qq_login_required,
     _raise_qq_login_required,
 )
@@ -91,6 +95,9 @@ async def _fetch_qq_locale_payload(
         extra_params={"locale": locale},
     )
     meta_data = _ensure_qq_api_ok(meta_payload, f"meta?locale={locale}")
+    status = meta_data.get("status")
+    if type(status) is int and status == _QQ_SURVEY_STATUS_STOPPED:
+        raise SurveyStoppedError("腾讯问卷已停止收集")
 
     questions_payload = await _request_qq_api(
         survey_id,
@@ -100,6 +107,9 @@ async def _fetch_qq_locale_payload(
         extra_params={"locale": locale},
     )
     questions_data = _ensure_qq_api_ok(questions_payload, f"questions?locale={locale}")
+    code = questions_data.get("code")
+    if type(code) is int and code == _QQ_QUESTIONS_CODE_NOT_OPEN:
+        raise _qq_not_open_error(meta_data.get("started_on"))
     questions = questions_data.get("questions")
     if not isinstance(questions, list) or not questions:
         raise RuntimeError(f"腾讯问卷题目接口未返回可解析的题目数据（locale={locale}）")
@@ -130,7 +140,10 @@ async def _fetch_qq_survey_via_http(
                 questions,
                 raw_title=meta_data.get("title") or "",
                 empty_error_message=f"腾讯问卷解析结果为空（locale={locale}）",
+                raw_rule=meta_data.get("rule"),
             )
+        except SurveyProviderStatusError:
+            raise
         except Exception as exc:
             _raise_if_qq_login_required(exc)
             last_error = exc
@@ -147,6 +160,8 @@ async def parse_qq_survey(url: str) -> Tuple[List[Dict[str, Any]], str]:
 
     try:
         return await _fetch_qq_survey_via_http(survey_id, hash_value)
+    except SurveyProviderStatusError:
+        raise
     except Exception as exc:
         _raise_if_qq_login_required(exc)
         logging.exception("腾讯问卷 HTTP 解析失败，url=%r", url)

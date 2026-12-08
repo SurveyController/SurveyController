@@ -3,13 +3,10 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from surveycore.core.engine.provider_common import provider_run_context
+from surveycore.providers.hooks import HookTarget, build_fill_http_hook, build_parse_hook
+
 from software.core.task import ExecutionConfig, ExecutionState
 from software.providers.adapter_base import CallableProviderAdapter, ProviderAdapterHooks
-from software.providers.contracts import (
-    ProviderAdapter,
-    ProviderParseResult,
-    ProviderSubmissionResult,
-)
 from software.providers.common import (
     SURVEY_PROVIDER_CREDAMO,
     SURVEY_PROVIDER_QQ,
@@ -18,7 +15,11 @@ from software.providers.common import (
     normalize_survey_parse_url,
     normalize_survey_provider,
 )
-from surveycore.providers.hooks import HookTarget, build_fill_http_hook, build_parse_hook
+from software.providers.contracts import (
+    ProviderAdapter,
+    ProviderParseResult,
+    ProviderSubmissionResult,
+)
 
 
 def _resolve_provider(*, provider: Optional[str] = None, ctx: Any = None) -> str:
@@ -32,7 +33,7 @@ def _resolve_provider(*, provider: Optional[str] = None, ctx: Any = None) -> str
     return SURVEY_PROVIDER_WJX
 
 
-_WJX_PARSE: HookTarget = ("wjx.provider.parser", "parse_wjx_survey")
+_WJX_PARSE: HookTarget = ("wjx.provider.parser", "parse_wjx_survey_definition")
 _QQ_PARSE: HookTarget = ("tencent.provider.parser", "parse_qq_survey")
 _CREDAMO_PARSE: HookTarget = ("credamo.provider.parser", "parse_credamo_survey")
 

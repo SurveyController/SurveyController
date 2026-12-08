@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from concurrent.futures import Future
-from types import SimpleNamespace
 
 import pytest
+from surveycore.providers.contracts import SurveyDefinition
 
 from CI.unit_tests.application.fakes import FakeEngine
 from software.application.run_state_store import RunStateStore
@@ -51,7 +51,7 @@ def test_loading_config_rejects_previous_parse_results(outcome, entry_point, qtb
             engine.parse_future.set_result(
                 ProviderParseResult(
                     provider="wjx",
-                    definition=SimpleNamespace(title="旧问卷", provider="wjx", questions=[]),
+                    definition=SurveyDefinition(title="旧问卷", provider="wjx", questions=[]),
                 )
             )
         else:
@@ -100,7 +100,7 @@ def test_loading_config_cancels_pending_parse_and_allows_new_parse():
     engine.parse_future.set_result(
         ProviderParseResult(
             provider="wjx",
-            definition=SimpleNamespace(title="当前问卷", provider="wjx", questions=[]),
+            definition=SurveyDefinition(title="当前问卷", provider="wjx", questions=[]),
         )
     )
 

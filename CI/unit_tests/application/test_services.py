@@ -331,13 +331,16 @@ def test_parse_success_failure_invalid_url_and_engine_submission_failure(caplog)
     engine.parse_future.set_result(
         ProviderParseResult(
             provider="wjx",
-            definition=SimpleNamespace(title="Demo", provider="wjx", questions=[]),
+            definition=SurveyDefinition(
+                title="Demo", provider="wjx", questions=[], allow_weixin=True
+            ),
         )
     )
     assert state.get_survey_snapshot()["survey_title"] == "Demo"
+    assert state.get_survey_snapshot()["allow_weixin"] is True
     engine.parse_future = Future()
     service.parse_survey("https://v.wjx.cn/vm/demo.aspx")
-    failure = RuntimeError("provider unavailable")
+    failure = SurveyPausedError("问卷已暂停")
     engine.parse_future.set_result(
         ProviderParseResult(
             provider="wjx",
@@ -349,13 +352,16 @@ def test_parse_success_failure_invalid_url_and_engine_submission_failure(caplog)
             ),
         )
     )
-    assert state.get_survey_snapshot()["parse_error"] == "provider unavailable"
+    assert state.get_survey_snapshot()["parse_error"] == "问卷已暂停"
+    assert state.get_survey_snapshot()["allow_weixin"] is None
+    assert state.get_survey_snapshot()["error_code"] == "survey_unavailable"
     assert any("category=unavailable" in record.message for record in caplog.records)
     assert failure.__notes__ == ["provider=wjx; category=unavailable"]
     engine.parse_future = Future()
     service.parse_survey("https://v.wjx.cn/vm/demo.aspx")
     engine.parse_future.set_exception(RuntimeError("unavailable"))
     assert state.get_survey_snapshot()["parse_error"] == "unavailable"
+    assert state.get_survey_snapshot()["error_code"] == "parse_failed"
     engine.parse_error = RuntimeError("not initialized")
     service.parse_survey("https://v.wjx.cn/vm/demo.aspx")
     assert state.get_survey_snapshot()["phase"] == "error"

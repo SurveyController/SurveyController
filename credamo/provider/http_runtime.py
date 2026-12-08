@@ -5,6 +5,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -19,6 +20,11 @@ from surveycore.credamo.provider.http_runtime import (
 )
 from surveycore.credamo.provider.http_runtime import (
     _answer_page_url as _answer_page_url,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _as_mapping_list,
+    _forced_index_from_config,
+    _raw_questions_for_submission,
 )
 from surveycore.credamo.provider.http_runtime import (
     _build_signature_headers as _build_signature_headers,
@@ -45,14 +51,15 @@ from surveycore.credamo.provider.http_runtime import (
     _noauth_short_url as _noauth_short_url,
 )
 from surveycore.credamo.provider.http_runtime import (
+    _numbered_raw_questions as _numbered_raw_questions,
+)
+from surveycore.credamo.provider.http_runtime import (
     _origin_from_url as _origin_from_url,
 )
 from surveycore.credamo.provider.http_runtime import (
     _question_items as _question_items,
 )
-from surveycore.credamo.provider.http_runtime import (
-    _raw_questions_by_num as _raw_questions_by_num,
-)
+from surveycore.credamo.provider.http_runtime import _raw_question_type as _raw_question_type
 from surveycore.credamo.provider.http_runtime import (
     _resolve_httpx_proxy as _resolve_httpx_proxy,
 )
@@ -68,9 +75,11 @@ from surveycore.credamo.provider.http_runtime import (
 from surveycore.credamo.provider.http_runtime import (
     classify_credamo_api_payload as classify_credamo_api_payload,
 )
+from surveycore.credamo.provider.parser import _CREDAMO_SURVEY_STATUS_PAUSED
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.answering.recording import record_answer_action
 from surveycore.providers.contracts import SurveyQuestionMeta
+from surveycore.providers.errors import SurveyPausedError, SurveyProviderUnavailableAtRuntimeError
 from surveycore.providers.http_logic import build_http_logic_plan
 from surveycore.providers.http_progress import update_http_submit_step
 
@@ -189,7 +198,11 @@ async def _fetch_detail(
         headers=headers,
         timeout=_CREDAMO_REQUEST_TIMEOUT_SECONDS,
     )
-    return _ensure_api_ok(_json_payload(response, "详情"), "详情")
+    detail = _ensure_api_ok(_json_payload(response, "详情"), "详情")
+    status = detail.get("surveyStatus")
+    if type(status) is int and status == _CREDAMO_SURVEY_STATUS_PAUSED:
+        raise SurveyPausedError("见数问卷已暂停")
+    return detail
 
 
 async def _init_answer(
@@ -250,6 +263,10 @@ async def _build_actions(
         if entry is None:
             return None
         entry_type, config_index = entry
+        if entry_type in {"single", "dropdown", "scale", "score"}:
+            choices = _as_mapping_list(raw_by_num[question.num].get("choices"))
+            forced_index = _forced_index_from_config(config, question.num, choices)
+            question = replace(question, forced_option_index=forced_index)
         action = build_answer_action(
             root_index=int(getattr(question, "num", 0) or 0) - 1,
             question_num=int(getattr(question, "num", 0) or 0),
@@ -345,16 +362,19 @@ async def brush_credamo_http(
         user_agent=user_agent_value,
     )
     async with _CredamoHttpSession() as read_session:
-        detail_data = await _fetch_detail(
-            read_session,
-            origin=origin,
-            short_url=short_url,
-            headers=base_headers,
-        )
+        try:
+            detail_data = await _fetch_detail(
+                read_session,
+                origin=origin,
+                short_url=short_url,
+                headers=base_headers,
+            )
+        except SurveyPausedError as exc:
+            raise SurveyProviderUnavailableAtRuntimeError(str(exc)) from exc
         raw_questions = _iter_raw_questions(detail_data)
         if not raw_questions:
             raise RuntimeError("见数详情接口未返回可提交题目")
-        raw_by_num = _raw_questions_by_num(raw_questions)
+        raw_by_num = _raw_questions_for_submission(config, raw_questions)
 
         await update_http_submit_step(ctx, thread_name, "生成答案")
         actions = await _build_actions(

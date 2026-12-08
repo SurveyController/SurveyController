@@ -9,6 +9,7 @@ from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.reverse_fill.schema import ReverseFillSpec
 from surveycore.wjx.provider.http_runtime import _submitdata_answer
 
+from software.core.config.codec import deserialize_runtime_config, serialize_runtime_config
 from software.core.config.schema import RuntimeConfig
 from software.core.engine.runtime_preparation import (
     PreparedExecutionArtifacts,
@@ -16,6 +17,7 @@ from software.core.engine.runtime_preparation import (
     prepare_execution_artifacts,
 )
 from software.core.task import ExecutionState
+from software.network.session_policy import _select_user_agent_for_session
 from wjx.provider import answering_builders as wjx_builders
 
 
@@ -105,7 +107,10 @@ class RuntimePreparationTests:
                 "options": 3,
             }
         ]
-        with patch("software.core.engine.runtime_preparation._verify_wjx_survey_is_answerable"):
+        with patch(
+            "software.core.engine.runtime_preparation._check_wjx_survey_page",
+            return_value=False,
+        ):
             prepared = prepare_execution_artifacts(config)
         runtime_config = prepared.execution_config_template
         assert prepared.question_entries[0].question_type == "multilevel_dropdown"
@@ -147,7 +152,10 @@ class RuntimePreparationTests:
             )
         ]
         config.questions_info = [{"num": 1, "title": "地区", "type_code": "7", "options": 2}]
-        with patch("software.core.engine.runtime_preparation._verify_wjx_survey_is_answerable"):
+        with patch(
+            "software.core.engine.runtime_preparation._check_wjx_survey_page",
+            return_value=False,
+        ):
             with pytest.raises(RuntimePreparationError, match="配置存在冲突"):
                 prepare_execution_artifacts(config)
 
@@ -157,9 +165,7 @@ class RuntimePreparationTests:
         config.survey_provider = "wjx"
         config.question_entries[0].survey_provider = "wjx"
         config.questions_info[0]["provider"] = "wjx"
-        html = (
-            "<html><body><div id='divWorkError'>此问卷处于停止状态，无法作答！</div></body></html>"
-        )
+        html = "<script>var isRunning = 0;</script>"
         with (
             patch("software.network.http.get", return_value=_FakeHttpResponse(html)) as http_get,
             patch(
@@ -171,19 +177,15 @@ class RuntimePreparationTests:
         assert cm.value.user_message == "问卷已停止，无法作答"
         assert http_get.call_args.kwargs.get("proxies") == {}
 
-    def test_prepare_execution_artifacts_blocks_enterprise_unavailable_wjx_before_runtime(
-        self,
-    ) -> None:
+    def test_prepare_execution_artifacts_blocks_scheduled_wjx_before_runtime(self) -> None:
         config = self._build_config()
         config.url = "https://v.wjx.cn/vm/demo.aspx"
         config.survey_provider = "wjx"
         config.question_entries[0].survey_provider = "wjx"
         config.questions_info[0]["provider"] = "wjx"
         html = """
-        <html><body>
-          <div>问卷发布者还未购买企业标准版或企业标准版已到期，此问卷暂时不能被填写！</div>
-          <div id="divQuestion"><fieldset><div topic="1" type="3">Q1</div></fieldset></div>
-        </body></html>
+        <script>var nowTime = "2026-12-08 09:00:00";</script>
+        <div id="divstarttime" left="90"></div>
         """
         with (
             patch("software.network.http.get", return_value=_FakeHttpResponse(html)),
@@ -193,7 +195,45 @@ class RuntimePreparationTests:
             pytest.raises(RuntimePreparationError) as cm,
         ):
             prepare_execution_artifacts(config)
-        assert cm.value.user_message == "问卷发布者企业标准版未购买或已到期，暂时不能填写"
+        assert "2026-12-08 09:01:30（北京时间）" in cm.value.user_message
+
+    @pytest.mark.parametrize(
+        "remote_flag, saved_flag, requires_wechat",
+        [(0, True, False), (1, None, True), (None, True, True), (None, None, False)],
+    )
+    def test_prepare_execution_artifacts_uses_wechat_for_weixin_only_wjx(
+        self, remote_flag, saved_flag, requires_wechat
+    ) -> None:
+        config = self._build_config()
+        config.url = "https://www.wjx.cn/vm/demo.aspx"
+        config.survey_provider = "wjx"
+        config.question_entries[0].survey_provider = "wjx"
+        config.questions_info[0]["provider"] = "wjx"
+        config.random_ua_enabled = False
+        config.allow_weixin = saved_flag
+        config = deserialize_runtime_config(serialize_runtime_config(config))
+        assert config.allow_weixin is saved_flag
+        flag_script = f"var allowWeiXin = {remote_flag};" if remote_flag is not None else ""
+        html = f"""
+        <script>
+        var isRunning = 1;
+        {flag_script}
+        </script>
+        <p>此问卷处于停止状态，无法作答是题目内容。</p>
+        """
+        with patch("software.network.http.get", return_value=_FakeHttpResponse(html)):
+            prepared = prepare_execution_artifacts(config)
+
+        execution = prepared.execution_config_template
+        profile = _select_user_agent_for_session(ExecutionState(config=execution))
+        assert not config.random_ua_enabled
+        assert config.random_ua_ratios == {"wechat": 20, "mobile": 30, "pc": 50}
+        if requires_wechat:
+            assert execution.user_agent_ratios == {"wechat": 100, "mobile": 0, "pc": 0}
+            assert profile.category == "wechat"
+        else:
+            assert execution.user_agent_ratios == config.random_ua_ratios
+            assert profile is None
 
     def test_prepare_execution_artifacts_builds_template_and_questions_metadata(self) -> None:
         config = self._build_config()
