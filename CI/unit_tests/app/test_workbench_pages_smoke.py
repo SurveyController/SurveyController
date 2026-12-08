@@ -16,12 +16,15 @@ from software.app.bootstrap import create_application_dependencies
 from software.app.config import HTTP_MAX_THREADS
 from software.application.errors import ProxyAuthenticationError
 from software.core.config.schema import RuntimeConfig
+from software.providers.registry import parse_survey
 from software.ui.controller.run_controller import RunController
 from software.ui.helpers.message_bar import InfoBar
 from software.ui.pages.workbench.dashboard.page import DashboardPage
 from software.ui.pages.workbench.presenter import WorkbenchPresenter
 from software.ui.pages.workbench.session import WorkbenchState
 from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
+from software.ui.shell.wizard_step_bar import WizardStepBar
+from wjx.provider import parser as wjx_parser
 
 
 class _FakeController(QObject):
@@ -203,6 +206,99 @@ def test_dashboard_run_setup_builds_and_syncs_config_without_network(monkeypatch
     assert cfg.target == 7
     assert cfg.threads == 99
     assert cfg.answer_datetime_window == ("", "")
+
+
+def test_workbench_shows_weixin_only_and_applies_ua_after_parsing(monkeypatch, qtbot) -> None:
+    _patch_page_dependencies(monkeypatch)
+    url = "https://v.wjx.cn/vm/ei3sVrE.aspx"
+    html = """
+    <script>var allowWeiXin=1;</script>
+    <div id="divQuestion"><fieldset>
+      <div topic="1" id="div1" type="1">
+        <div class="topichtml">1. 测试题</div><input type="text" />
+      </div>
+    </fieldset></div>
+    """
+
+    async def get_page(request_url, **_kwargs):
+        assert request_url == url
+        return SimpleNamespace(text=html, raise_for_status=lambda: None)
+
+    monkeypatch.setattr(wjx_parser.http_client, "aget", get_page)
+    result = asyncio.run(parse_survey(url))
+    assert result.definition.allow_weixin is True
+
+    engine = FakeEngine()
+    controller = RunController(
+        dependencies=create_application_dependencies(
+            runtime_engine=engine,
+            preference_store=FakePreferences(),
+            proxy_gateway=FakeProxy(),
+        )
+    )
+    try:
+        host = QWidget()
+        qtbot.addWidget(host)
+        host.step_bar = WizardStepBar(parent=host)
+        presenter = WorkbenchPresenter(controller=controller, host=host)
+        manual_ratios = {"wechat": 10, "mobile": 20, "pc": 70}
+        presenter.apply_config(RuntimeConfig(random_ua_ratios=manual_ratios))
+        page = presenter.dashboard
+        panel = page.run_setup_panel
+        page.url_edit.setText(url)
+        page.parse_btn.click()
+        assert engine.parsed_url == url
+        engine.parse_future.set_result(result)
+        qtbot.waitUntil(lambda: page.current_step() == "questions")
+
+        step_bar = host.step_bar
+        badge = step_bar.weixin_only_badge
+        assert badge.text() == "仅微信可作答"
+        assert not badge.isHidden()
+        assert step_bar.layout().indexOf(badge) + 1 == step_bar.layout().indexOf(
+            step_bar.context_label
+        )
+        assert not any("微信" in bar.content for bar in host.findChildren(InfoBar))
+        assert panel.ua_switch.isChecked()
+        assert panel.ua_ratio_slider.getValues() == {"wechat": 100, "mobile": 0, "pc": 0}
+        assert panel.ua_switch.isEnabled()
+        assert panel.ua_ratio_slider.isEnabled()
+        assert presenter.state.snapshot().random_ua_ratios == manual_ratios
+        assert not presenter.state.snapshot().random_ua_enabled
+
+        page.open_run_setup_step()
+        assert badge.isHidden()
+        panel.ua_ratio_slider.sliders["mobile"].setValue(25)
+        adjusted_ratios = {"wechat": 75, "mobile": 25, "pc": 0}
+        assert panel.ua_ratio_slider.getValues() == adjusted_ratios
+        assert presenter.run_coordinator.build_config().weixin_random_ua_ratios == adjusted_ratios
+        panel.ua_switch.setChecked(False)
+        assert not panel.ua_switch.isChecked()
+        assert not panel.ua_ratio_slider.isEnabled()
+        assert not presenter.run_coordinator.build_config().weixin_random_ua_enabled
+        panel.ua_switch.setChecked(True)
+        assert presenter.run_coordinator.build_config().weixin_random_ua_enabled
+        assert panel.ua_ratio_slider.isEnabled()
+        assert panel.ua_ratio_slider.getValues() == adjusted_ratios
+        panel.ua_switch.setChecked(False)
+
+        page.url_edit.setText("https://v.wjx.cn/vm/another.aspx")
+        assert presenter.state.snapshot().allow_weixin is None
+        assert panel.ua_switch.isEnabled()
+        assert not panel.ua_switch.isChecked()
+        assert panel.ua_ratio_slider.getValues() == manual_ratios
+        assert presenter.run_coordinator.build_config().weixin_random_ua_enabled
+        assert presenter.run_coordinator.build_config().weixin_random_ua_ratios == {
+            "wechat": 100,
+            "mobile": 0,
+            "pc": 0,
+        }
+        panel.ua_switch.setChecked(True)
+        assert panel.ua_ratio_slider.isEnabled()
+        assert presenter.state.snapshot().random_ua_enabled
+    finally:
+        controller.request_shutdown_for_close()
+        assert controller.wait_for_shutdown()
 
 
 @pytest.mark.parametrize(

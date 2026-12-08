@@ -196,9 +196,11 @@ def _build_execution_config_template(
         random_proxy_ip_enabled=bool(getattr(config, "random_ip_enabled", False)),
         proxy_source=str(getattr(config, "proxy_source", "default") or "default").strip().lower(),
         proxy_ip_pool=deque(),
-        random_user_agent_enabled=weixin_only or config.random_ua_enabled,
-        user_agent_ratios=(
-            {"wechat": 100, "mobile": 0, "pc": 0} if weixin_only else dict(config.random_ua_ratios)
+        random_user_agent_enabled=(
+            config.weixin_random_ua_enabled if weixin_only else config.random_ua_enabled
+        ),
+        user_agent_ratios=dict(
+            config.weixin_random_ua_ratios if weixin_only else config.random_ua_ratios
         ),
         pause_on_aliyun_captcha=bool(getattr(config, "pause_on_aliyun_captcha", True)),
         stop_on_fail_enabled=bool(getattr(config, "fail_stop_enabled", True)),

@@ -166,19 +166,21 @@ def _coerce_int(value: Any, default: int = 0) -> int:
         return default
 
 
-def _normalize_user_agent_ratios(raw_ratios: Any) -> dict[str, int]:
+def _normalize_user_agent_ratios(
+    raw_ratios: Any, *, default: dict[str, int] = _DEFAULT_RANDOM_UA_RATIOS
+) -> dict[str, int]:
     if not isinstance(raw_ratios, dict):
-        return dict(_DEFAULT_RANDOM_UA_RATIOS)
+        return dict(default)
 
     ratios: dict[str, int] = {}
     for device_type in _DEFAULT_RANDOM_UA_RATIOS:
         value = _coerce_int(raw_ratios.get(device_type), 0)
         if value < 0 or value > 100:
-            return dict(_DEFAULT_RANDOM_UA_RATIOS)
+            return dict(default)
         ratios[device_type] = value
 
     if sum(ratios.values()) != 100:
-        return dict(_DEFAULT_RANDOM_UA_RATIOS)
+        return dict(default)
     return ratios
 
 
@@ -422,6 +424,7 @@ _RUNTIME_CONFIG_SCALAR_FIELDS = tuple(
         "answer_rules",
         "dimension_groups",
         "random_ua_ratios",
+        "weixin_random_ua_ratios",
     }
 )
 
@@ -640,6 +643,7 @@ def build_runtime_config_snapshot(
     snapshot.answer_rules = _clone_plain(config.answer_rules) if config.answer_rules else []
     snapshot.dimension_groups = list(config.dimension_groups) if config.dimension_groups else []
     snapshot.random_ua_ratios = dict(config.random_ua_ratios) if config.random_ua_ratios else {}
+    snapshot.weixin_random_ua_ratios = dict(config.weixin_random_ua_ratios)
     return snapshot
 
 
@@ -714,7 +718,11 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
     raw_area_code = raw.get("proxy_area_code")
     config.proxy_area_code = None if raw_area_code is None else str(raw_area_code)
     config.random_ua_enabled = _as_bool(raw.get("random_ua_enabled"), False)
+    config.weixin_random_ua_enabled = _as_bool(raw.get("weixin_random_ua_enabled"), True)
     config.random_ua_ratios = _normalize_user_agent_ratios(raw.get("random_ua_ratios"))
+    config.weixin_random_ua_ratios = _normalize_user_agent_ratios(
+        raw.get("weixin_random_ua_ratios"), default=config.weixin_random_ua_ratios
+    )
 
     config.fail_stop_enabled = bool(raw.get("fail_stop_enabled", True))
     config.pause_on_aliyun_captcha = bool(raw.get("pause_on_aliyun_captcha", True))
@@ -813,6 +821,7 @@ def serialize_runtime_config(
     payload["answer_rules"] = _clone_plain(config.answer_rules) if config.answer_rules else []
     payload["dimension_groups"] = list(config.dimension_groups) if config.dimension_groups else []
     payload["random_ua_ratios"] = dict(config.random_ua_ratios) if config.random_ua_ratios else {}
+    payload["weixin_random_ua_ratios"] = dict(config.weixin_random_ua_ratios)
     payload["ai_mode"] = "provider"
     payload["schema_version"] = CONFIG_SCHEMA_VERSION
     payload["question_entries"] = [

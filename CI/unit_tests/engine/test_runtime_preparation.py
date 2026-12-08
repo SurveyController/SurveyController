@@ -198,11 +198,18 @@ class RuntimePreparationTests:
         assert "2026-12-08 09:01:30（北京时间）" in cm.value.user_message
 
     @pytest.mark.parametrize(
-        "remote_flag, saved_flag, requires_wechat",
-        [(0, True, False), (1, None, True), (None, True, True), (None, None, False)],
+        "remote_flag, saved_flag, weixin_ua_enabled, requires_wechat, custom_ratios",
+        [
+            (0, True, True, False, None),
+            (1, None, True, True, None),
+            (None, True, True, True, None),
+            (None, None, True, False, None),
+            (1, True, False, True, None),
+            (1, True, True, True, {"wechat": 0, "mobile": 100, "pc": 0}),
+        ],
     )
     def test_prepare_execution_artifacts_uses_wechat_for_weixin_only_wjx(
-        self, remote_flag, saved_flag, requires_wechat
+        self, remote_flag, saved_flag, weixin_ua_enabled, requires_wechat, custom_ratios
     ) -> None:
         config = self._build_config()
         config.url = "https://www.wjx.cn/vm/demo.aspx"
@@ -211,8 +218,17 @@ class RuntimePreparationTests:
         config.questions_info[0]["provider"] = "wjx"
         config.random_ua_enabled = False
         config.allow_weixin = saved_flag
-        config = deserialize_runtime_config(serialize_runtime_config(config))
+        config.weixin_random_ua_enabled = weixin_ua_enabled
+        payload = serialize_runtime_config(config)
+        if custom_ratios is None:
+            payload.pop("weixin_random_ua_ratios")
+        else:
+            payload["weixin_random_ua_ratios"] = custom_ratios
+        config = deserialize_runtime_config(
+            serialize_runtime_config(deserialize_runtime_config(payload))
+        )
         assert config.allow_weixin is saved_flag
+        assert config.weixin_random_ua_enabled is weixin_ua_enabled
         flag_script = f"var allowWeiXin = {remote_flag};" if remote_flag is not None else ""
         html = f"""
         <script>
@@ -229,10 +245,15 @@ class RuntimePreparationTests:
         assert not config.random_ua_enabled
         assert config.random_ua_ratios == {"wechat": 20, "mobile": 30, "pc": 50}
         if requires_wechat:
-            assert execution.user_agent_ratios == {"wechat": 100, "mobile": 0, "pc": 0}
-            assert profile.category == "wechat"
+            assert execution.user_agent_ratios == (
+                custom_ratios or {"wechat": 100, "mobile": 0, "pc": 0}
+            )
         else:
             assert execution.user_agent_ratios == config.random_ua_ratios
+        if requires_wechat and weixin_ua_enabled:
+            assert profile is not None
+            assert profile.category == ("mobile" if custom_ratios else "wechat")
+        else:
             assert profile is None
 
     def test_prepare_execution_artifacts_builds_template_and_questions_metadata(self) -> None:

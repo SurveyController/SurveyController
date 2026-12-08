@@ -112,6 +112,8 @@ class WorkbenchPresenter:
             self.strategy_page.set_entries(self.state.entries, self.state.entry_questions_info)
             self.sync_reverse_fill_context()
             self.sync_wizard_navigation()
+        elif "allow_weixin" in changed_fields:
+            self.sync_wizard_navigation()
         if "answer_rules" in changed_fields:
             self.strategy_page.set_rules(cfg.answer_rules or [])
         if "dimension_groups" in changed_fields:
@@ -270,7 +272,7 @@ class WorkbenchPresenter:
         step_bar.set_current_step(self.dashboard.current_step())
         step_bar.set_unlocked_steps(unlocked)
         step_bar.set_navigation_locked(bool(self._last_running_state))
-        step_bar.set_context_text(self.state.survey_title)
+        step_bar.set_context_text(self.state.survey_title, weixin_only=self.state.weixin_only)
 
     def open_reverse_fill_wizard(self, issue_question_nums: list[int]) -> None:
         info = list(self.state.questions_info or [])

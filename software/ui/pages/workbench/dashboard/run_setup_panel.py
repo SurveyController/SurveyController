@@ -12,6 +12,7 @@ from software.ui.helpers.theme_style import apply_transparent_surface
 from software.ui.pages.workbench.dashboard.run_setup_sections import build_run_setup_ui
 from software.ui.pages.workbench.dashboard.run_setup_sync import (
     apply_config_to_panel,
+    apply_user_agent_config,
     refresh_conditional_sections,
     refresh_quota_subtitle,
 )
@@ -85,6 +86,7 @@ class DashboardRunSetupPanel(QWidget):
         apply_transparent_surface(self)
         self._build_ui()
         self._bind_events()
+        self.dashboard.workbench_state.configChanged.connect(self._on_draft_config_changed)
         self.apply_config(self.dashboard.workbench_state.snapshot())
         ai_config = RuntimeConfig()
         self.ai_section.update_config(ai_config)
@@ -243,11 +245,18 @@ class DashboardRunSetupPanel(QWidget):
         self.dashboard.workbench_state.update_settings(answer_datetime_window=tuple(window))
 
     def _on_ua_switch_changed(self, checked: bool) -> None:
-        set_widget_enabled_with_opacity(self.ua_container, bool(checked))
-        self.dashboard.workbench_state.update_settings(random_ua_enabled=bool(checked))
+        state = self.dashboard.workbench_state
+        if state.weixin_only:
+            state.update_settings(weixin_random_ua_enabled=checked)
+        else:
+            state.update_settings(random_ua_enabled=checked)
 
     def _on_ua_ratio_changed(self, ratios: dict[str, int]) -> None:
-        self.dashboard.workbench_state.update_settings(random_ua_ratios=dict(ratios))
+        state = self.dashboard.workbench_state
+        if state.weixin_only:
+            state.update_settings(weixin_random_ua_ratios=ratios)
+        else:
+            state.update_settings(random_ua_ratios=ratios)
 
     def _on_reliability_toggled(self, checked: bool) -> None:
         set_widget_enabled_with_opacity(self.reliability_container, bool(checked))
@@ -295,6 +304,17 @@ class DashboardRunSetupPanel(QWidget):
 
     def apply_config(self, cfg: Any) -> None:
         apply_config_to_panel(self, cfg)
+
+    def _on_draft_config_changed(self, cfg: RuntimeConfig, changed_fields: frozenset[str]) -> None:
+        if changed_fields & {
+            "allow_weixin",
+            "survey_provider",
+            "random_ua_enabled",
+            "random_ua_ratios",
+            "weixin_random_ua_enabled",
+            "weixin_random_ua_ratios",
+        }:
+            apply_user_agent_config(self, cfg)
 
     def get_reliability_mode_enabled(self) -> bool:
         return bool(self.reliability_switch.isChecked())

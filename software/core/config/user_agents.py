@@ -22,6 +22,7 @@ USER_AGENT_PRESETS = {
 }
 
 DEFAULT_USER_AGENT = USER_AGENT_PRESETS["pc_web"]["ua"]
+WECHAT_ONLY_USER_AGENT_RATIOS = {"wechat": 100, "mobile": 0, "pc": 0}
 
 
 class UserAgentRandomSource(Protocol):
@@ -76,7 +77,8 @@ def select_user_agent_from_ratios(
 
 __all__ = [
     "DEFAULT_USER_AGENT",
-    "UserAgentRandomSource",
     "USER_AGENT_PRESETS",
+    "WECHAT_ONLY_USER_AGENT_RATIOS",
+    "UserAgentRandomSource",
     "select_user_agent_from_ratios",
 ]

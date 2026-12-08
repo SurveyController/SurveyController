@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from surveycore.providers.contracts import SurveyQuestionMeta
 
+from software.core.config.user_agents import WECHAT_ONLY_USER_AGENT_RATIOS
 from software.providers.common import SURVEY_PROVIDER_WJX
 
 CONFIG_SCHEMA_VERSION = 2
@@ -19,6 +20,10 @@ class RuntimeConfig:
     survey_title: str = ""
     survey_provider: str = SURVEY_PROVIDER_WJX
     allow_weixin: bool | None = field(default=None, kw_only=True)
+    weixin_random_ua_enabled: bool = field(default=True, kw_only=True)
+    weixin_random_ua_ratios: dict[str, int] = field(
+        default_factory=WECHAT_ONLY_USER_AGENT_RATIOS.copy, kw_only=True
+    )
     target: int = 1
     threads: int = 1
     submit_interval: Tuple[int, int] = (0, 0)
@@ -53,3 +58,7 @@ class RuntimeConfig:
     dimension_groups: List[str] = field(default_factory=list)
     question_entries: List[QuestionEntry] = field(default_factory=list)
     questions_info: Optional[List[SurveyQuestionMeta]] = field(default_factory=list)
+
+    @property
+    def weixin_only(self) -> bool:
+        return self.survey_provider == SURVEY_PROVIDER_WJX and self.allow_weixin is True

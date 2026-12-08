@@ -14,6 +14,7 @@ from software.core.config.codec import (
     clone_questions_info,
 )
 from software.core.config.schema import RuntimeConfig
+from software.core.config.user_agents import WECHAT_ONLY_USER_AGENT_RATIOS
 from software.providers.common import detect_survey_provider, normalize_survey_parse_url
 from software.ui.pages.workbench.question_editor.utils import (
     build_entry_info_list,
@@ -27,6 +28,7 @@ _COLLECTION_FIELDS = frozenset(
         "answer_rules",
         "dimension_groups",
         "random_ua_ratios",
+        "weixin_random_ua_ratios",
     }
 )
 _ALL_CONFIG_FIELDS = frozenset(RuntimeConfig.__dataclass_fields__)
@@ -65,6 +67,10 @@ class WorkbenchState(QObject):
     @property
     def survey_provider(self) -> str:
         return str(self._config.survey_provider or "wjx")
+
+    @property
+    def weixin_only(self) -> bool:
+        return self._config.weixin_only
 
     @property
     def proxy_source(self) -> str:
@@ -122,7 +128,11 @@ class WorkbenchState(QObject):
         if text == self._config.url:
             return
         self.update_settings(
-            url=text, survey_provider=detect_survey_provider(text, default=""), allow_weixin=None
+            url=text,
+            survey_provider=detect_survey_provider(text, default=""),
+            allow_weixin=None,
+            weixin_random_ua_enabled=True,
+            weixin_random_ua_ratios=WECHAT_ONLY_USER_AGENT_RATIOS,
         )
 
     def set_questions(self, info: list[SurveyQuestionMeta], entries: list[QuestionEntry]) -> None:

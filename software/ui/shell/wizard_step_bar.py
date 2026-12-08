@@ -3,11 +3,13 @@ from __future__ import annotations
 from typing import Sequence
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
 from qfluentwidgets import (
     CaptionLabel,
     FluentIcon,
     IconWidget,
+    InfoBadge,
     PillPushButton,
 )
 
@@ -63,6 +65,12 @@ class WizardStepBar(QWidget):
 
         layout.addStretch(1)
 
+        self.weixin_only_badge = InfoBadge.custom(
+            "仅微信可作答", QColor("#166534"), QColor("#4ade80"), parent=self
+        )
+        self.weixin_only_badge.hide()
+        layout.addWidget(self.weixin_only_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+
         self.context_label = CaptionLabel("", self)
         self.context_label.setSizePolicy(
             QSizePolicy.Policy.Maximum,
@@ -106,8 +114,11 @@ class WizardStepBar(QWidget):
         self._locked_all = bool(locked)
         self._sync_button_states()
 
-    def set_context_text(self, text: str) -> None:
+    def set_context_text(self, text: str, *, weixin_only: bool = False) -> None:
         clean = str(text or "").strip()
+        self.weixin_only_badge.setVisible(
+            bool(clean) and weixin_only and self._current_step == "questions"
+        )
         if clean:
             self.context_label.setText(clean)
             self.context_label.setToolTip(clean)

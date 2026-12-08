@@ -6,6 +6,7 @@ from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QColor
 from qfluentwidgets import themeColor
 
+from software.core.config.schema import RuntimeConfig
 from software.core.engine.constants import HTTP_MAX_THREADS
 from software.core.questions.text_values import has_ai_fill_entries
 from software.network.proxy.policy.source import normalize_proxy_source
@@ -111,6 +112,15 @@ def _set_inactive_quota_display(panel: Any, text: str) -> None:
     panel.quota_progress_bar.setValue(0)
 
 
+def apply_user_agent_config(panel: Any, cfg: RuntimeConfig) -> None:
+    enabled = cfg.weixin_random_ua_enabled if cfg.weixin_only else cfg.random_ua_enabled
+    ratios = cfg.weixin_random_ua_ratios if cfg.weixin_only else cfg.random_ua_ratios
+    with QSignalBlocker(panel.ua_switch), QSignalBlocker(panel.ua_ratio_slider):
+        panel.ua_switch.setChecked(enabled)
+        panel.ua_ratio_slider.setValues(dict(ratios or {"wechat": 33, "mobile": 33, "pc": 34}))
+    set_widget_enabled_with_opacity(panel.ua_container, enabled)
+
+
 def apply_config_to_panel(panel: Any, cfg: Any) -> None:
     with QSignalBlocker(panel.target_spin):
         panel.target_spin.setValue(max(1, int(cfg.target or 1)))
@@ -119,17 +129,11 @@ def apply_config_to_panel(panel: Any, cfg: Any) -> None:
     with QSignalBlocker(panel.random_ip_switch):
         panel.random_ip_switch.setChecked(bool(cfg.random_ip_enabled))
     panel.random_ip_card._sync_ip_enabled(bool(cfg.random_ip_enabled))
-    with QSignalBlocker(panel.ua_switch):
-        panel.ua_switch.setChecked(bool(cfg.random_ua_enabled))
-    with QSignalBlocker(panel.ua_ratio_slider):
-        panel.ua_ratio_slider.setValues(
-            dict(cfg.random_ua_ratios or {"wechat": 33, "mobile": 33, "pc": 34})
-        )
+    apply_user_agent_config(panel, cfg)
     with QSignalBlocker(panel.reliability_switch):
         panel.reliability_switch.setChecked(bool(cfg.reliability_mode_enabled))
     with QSignalBlocker(panel.alpha_edit):
         panel.alpha_edit.setText(f"{float(cfg.psycho_target_alpha or 0.85):.2f}")
-    set_widget_enabled_with_opacity(panel.ua_container, panel.ua_switch.isChecked())
     set_widget_enabled_with_opacity(
         panel.reliability_container, panel.reliability_switch.isChecked()
     )
