@@ -1,6 +1,6 @@
 version = 1
 revision = 5
-requires-python = "==3.15.2"
+requires-python = "==3.15.3"
 
 [manifest]
 excludes = [{ package = { name = "pyside6", version = "6.12.1" }, dependencies = ["pyside6-pdf", "pyside6-webengine"] }]
@@ -3423,7 +3423,7 @@ wheels = [
 
 [[package]]
 name = "surveycontroller"
-version = "5.1.1-rc.1"
+version = "5.1.1rc1"
 source = { virtual = "." }
 dependencies = [
     { name = "httpx" },
@@ -3456,7 +3456,7 @@ requires-dist = [
     { name = "packaging" },
     { name = "pyside6", specifier = "==6.12.1" },
     { name = "pyside6-fluent-widgets", specifier = "==1.11.3" },
-    { name = "surveycore-py", specifier = "==0.4.0" },
+    { name = "surveycore-py", specifier = "==0.4.1" },
     { name = "zxing-cpp" },
 ]
 
@@ -3474,15 +3474,15 @@ dev = [
 
 [[package]]
 name = "surveycore-py"
-version = "0.4.0"
+version = "0.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "selectolax" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/57/7f/e4ba688f550c0f604e736afd679ac38a982bfda22ce2b2ce27f7f5e516f1/surveycore_py-0.4.0.tar.gz", hash = "sha256:1f45d92ef5494395902434b56c644288c91abf7eaaa84878f765003c37bdddcf", size = 173867, upload-time = "2026-12-07T17:35:36.294Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/49/35/f6ff76fd7104d68d09f3f5a39be1f8fd4bb240c3e6752a9d68da3e26adde/surveycore_py-0.4.1.tar.gz", hash = "sha256:a9e435202d9e9072e3cf19acbf3f5ced7fcf1fe58f79641c215bda51d1a4895e", size = 176321, upload-time = "2026-12-09T14:13:10.005Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8f/a4/2307edf41d5976bd7d0c3ef663669e967c2c1af0c1590cdee05fcbf40572/surveycore_py-0.4.0-py3-none-any.whl", hash = "sha256:bf9d857b98f87e72f4b9dc3ccba500f80967b9df817bcca88c16b267e664cfd7", size = 214359, upload-time = "2026-12-07T17:35:35.123Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/fc/e2a45849786a60a380b6be9da73f45b66a6af4148320661406a9cf859b16/surveycore_py-0.4.1-py3-none-any.whl", hash = "sha256:5a4deddd36524cffee0cc787adc196025a2b4a29530035a5d405677a8d7c5ce5", size = 217165, upload-time = "2026-12-09T14:13:09.041Z" },
 ]
 
 [[package]]
