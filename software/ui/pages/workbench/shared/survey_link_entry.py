@@ -8,7 +8,6 @@ from qfluentwidgets import FluentIcon, LineEdit, PrimaryPushButton, PushButton, 
 
 from software.ui.helpers.fluent_tooltip import install_tooltip_filter
 from software.ui.helpers.theme_style import apply_transparent_surface
-from software.ui.widgets.paste_only_menu import PasteOnlyMenu
 
 
 @dataclass(frozen=True)
@@ -18,7 +17,6 @@ class SurveyLinkEntryParts:
     url_edit: LineEdit
     qr_btn: PushButton
     parse_btn: PrimaryPushButton
-    paste_only_menu: PasteOnlyMenu
     title_label: TitleLabel | None = None
 
 
@@ -58,8 +56,6 @@ def build_survey_link_entry(
     url_font = url_edit.font()
     url_font.setPointSize(11)
     url_edit.setFont(url_font)
-    paste_only_menu = PasteOnlyMenu(container)
-    url_edit.installEventFilter(paste_only_menu)
     layout.addWidget(url_edit)
 
     action_row = QHBoxLayout()
@@ -91,6 +87,5 @@ def build_survey_link_entry(
         url_edit=url_edit,
         qr_btn=qr_btn,
         parse_btn=parse_btn,
-        paste_only_menu=paste_only_menu,
         title_label=title_label,
     )

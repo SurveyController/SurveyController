@@ -101,7 +101,6 @@ def _build_import_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> N
     page.qr_btn = parts.qr_btn
     page.url_edit = parts.url_edit
     page.parse_btn = parts.parse_btn
-    page._paste_only_menu = parts.paste_only_menu
     page._link_entry_widgets = (parts.container, parts.qr_btn, parts.url_edit, parts.parse_btn)
     for widget in page._link_entry_widgets:
         widget.installEventFilter(page)

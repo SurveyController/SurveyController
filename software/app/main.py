@@ -3,7 +3,7 @@ import logging
 import os
 import sys
 
-from PySide6.QtCore import qInstallMessageHandler, QtMsgType
+from PySide6.QtCore import QLocale, qInstallMessageHandler, QtMsgType
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
@@ -71,6 +71,8 @@ def _qt_message_handler(mode, context, message):
 
 
 def main():
+    from qfluentwidgets import FluentTranslator
+
     from software.io.runtime_environment import configure_runtime_environment
     from software.app.settings_store import app_settings
     from software.app.user_paths import (
@@ -91,6 +93,8 @@ def main():
     qInstallMessageHandler(_qt_message_handler)
     app = QApplication(sys.argv)
     app.setApplicationVersion(APP_VERSION)
+    translator = FluentTranslator(QLocale("zh_CN"), parent=app)
+    app.installTranslator(translator)
 
     font = QFont("Microsoft YaHei UI" if sys.platform == "win32" else "Sans Serif", 9)
     app.setFont(font)

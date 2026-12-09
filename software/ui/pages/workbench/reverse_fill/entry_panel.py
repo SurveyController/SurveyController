@@ -60,7 +60,6 @@ class ReverseFillEntryPanel(QWidget):
         self.qr_btn = parts.qr_btn
         self.parse_btn = parts.parse_btn
         self.continue_btn = continue_btn
-        self._paste_only_menu = parts.paste_only_menu
 
         layout.addLayout(entry_row)
         layout.addStretch(1)
