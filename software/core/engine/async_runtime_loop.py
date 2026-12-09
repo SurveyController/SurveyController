@@ -111,6 +111,22 @@ class AsyncSlotRunner:
     async def _update_http_step(self, status_text: str) -> None:
         await update_http_submit_step(self.state, self.slot_label, status_text)
 
+    def _has_reached_max_submit_attempts(self) -> bool:
+        limit = max(0, int(getattr(self.config, "max_submit_attempts", 0) or 0))
+        if limit <= 0:
+            return False
+        with self.state.lock:
+            return int(getattr(self.state, "submit_attempt_count", 0) or 0) >= limit
+
+    def _consume_submit_attempt(self) -> bool:
+        limit = max(0, int(getattr(self.config, "max_submit_attempts", 0) or 0))
+        with self.state.lock:
+            current = int(getattr(self.state, "submit_attempt_count", 0) or 0)
+            if limit > 0 and current >= limit:
+                return False
+            self.state.submit_attempt_count = current + 1
+            return True
+
     async def _should_stop_loop(self) -> bool:
         await self.run_context.wait_if_paused()
         if self.run_context.stop_requested():
@@ -121,6 +137,9 @@ class AsyncSlotRunner:
             )
         if target_reached:
             self.stop_policy.trigger_target_reached_stop(self.stop_proxy)
+            return True
+        if self._has_reached_max_submit_attempts():
+            self.run_context.stop_event.set()
             return True
         return False
 
@@ -372,6 +391,12 @@ class AsyncSlotRunner:
                     self.proxy_session.set_current_submit_proxy(submit_proxy.address)
                     return submit_proxy
 
+                if not self._consume_submit_attempt():
+                    self._release_round_resources(requeue_reverse_fill=True)
+                    should_requeue_dispatch = False
+                    self.run_context.stop_event.set()
+                    break
+
                 finished = await self.http_submitter.submit(
                     stop_signal=self.stop_proxy,
                     proxy_address=None,
@@ -470,6 +495,10 @@ class AsyncSlotRunner:
                     break
                 self._release_round_resources(requeue_reverse_fill=True)
             finally:
+                if self._has_reached_max_submit_attempts():
+                    should_requeue_dispatch = False
+                    if not self.run_context.stop_requested():
+                        self.run_context.stop_event.set()
                 if self.proxy_session.proxy_address:
                     release_submit_proxy(
                         self.state, self.slot_label, self.proxy_session.proxy_address

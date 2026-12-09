@@ -25,6 +25,7 @@ class ExecutionConfig(CoreExecutionConfig):
     proxy_source: str = "default"
     proxy_ip_pool: deque[ProxyLease] = field(default_factory=deque)
     reverse_fill_intent_by_question: dict[int, str] = field(default_factory=dict)
+    max_submit_attempts: int = 0
 
     def __post_init__(self) -> None:
         self.ai_mode = "provider"
@@ -35,6 +36,7 @@ class ExecutionState(ProxyRuntimeMixin, CoreExecutionState):
     config: CoreExecutionConfig = field(default_factory=ExecutionConfig)
     device_quota_fail_count: int = 0
     consecutive_unknown_submissions: int = 0
+    submit_attempt_count: int = 0
     proxy_waiting_threads: int = 0
     proxy_in_use_by_thread: dict[str, ProxyLease] = field(default_factory=dict)
     successful_proxy_addresses: set[str] = field(default_factory=set)

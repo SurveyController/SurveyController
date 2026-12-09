@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
+import logging
 import threading
 import time
 from typing import Any, cast
@@ -9,6 +10,7 @@ from typing import Any, cast
 from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
 from surveycore.providers.errors import SurveyNotOpenError, SurveyStoppedError
 
+import software.application.scheduled_submit_service as scheduled_submit_module
 from software.application.run_state_store import RunStateStore
 from software.application.scheduled_submit_service import ScheduledSubmitService
 from software.application.survey_parse_service import SurveyParseService
@@ -209,3 +211,227 @@ def test_scheduled_submit_cancel_stops_waiting_cleanly():
     snap = cast(dict[str, Any], store.get_runtime_snapshot())
     assert snap["running"] is False
     assert snap["terminal_stop"]["category"] == "user_stopped"
+
+
+def test_parse_service_non_wjx_not_open_does_not_enter_wjx_scheduled_flow():
+    opens_at = datetime.now(_BEIJING_TIME) + timedelta(minutes=10)
+    not_open_exc = SurveyNotOpenError("该问卷暂未开放，无法解析", opens_at=opens_at)
+    engine = _SequenceParseEngine(
+        [
+            ProviderParseResult(
+                provider="qq",
+                failure=ProviderFailure(
+                    provider="qq",
+                    exception=not_open_exc,
+                    category=ProviderErrorCategory.UNAVAILABLE,
+                    message=str(not_open_exc),
+                ),
+            )
+        ]
+    )
+    store = RunStateStore()
+    service = SurveyParseService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        emit_event=lambda _ev: None,
+        dispatch_async=lambda cb: cb(),
+    )
+
+    service.parse_survey("https://wj.qq.com/s2/123456/abcd/")
+    snap = store.get_survey_snapshot()
+    assert snap["phase"] == "error"
+    assert snap["error_code"] == "survey_unavailable"
+    assert snap["survey_provider"] == "qq"
+    assert snap["allow_weixin"] is None
+
+
+def test_scheduled_submit_cancel_before_queued_handoff_prevents_start():
+    opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
+    definition = _make_definition()
+    engine = _SequenceParseEngine([ProviderParseResult(provider="wjx", definition=definition)])
+    store = RunStateStore()
+    started_configs: list[RuntimeConfig] = []
+    queued_callbacks: list[Any] = []
+    handoff_queued = threading.Event()
+
+    def _queue_callback(cb: Any) -> None:
+        queued_callbacks.append(cb)
+        if getattr(cb, "__name__", "") == "_handoff_to_run_service":
+            handoff_queued.set()
+
+    service = ScheduledSubmitService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        start_run_callback=started_configs.append,
+        emit_event=lambda _ev: None,
+        dispatch_async=_queue_callback,
+        lead_probe_seconds=1.0,
+        probe_interval_seconds=0.05,
+        wait_tick_seconds=0.05,
+    )
+
+    assert service.start(
+        url="https://v.wjx.cn/vm/demo1.aspx",
+        opens_at=opens_at,
+        server_offset_seconds=0.0,
+        rules=[{"keyword": "姓名", "answer": "王五"}, {"keyword": "志愿", "answer": "技术部"}],
+        base_config=RuntimeConfig(url="https://v.wjx.cn/vm/demo1.aspx"),
+    )
+    assert handoff_queued.wait(timeout=3.0)
+    assert service.active is True
+    assert service.cancel(emit_stopped=True) is True
+    assert service.active is False
+
+    for cb in list(queued_callbacks):
+        cb()
+
+    assert started_configs == []
+    snap = cast(dict[str, Any], store.get_runtime_snapshot())
+    assert snap["running"] is False
+    assert snap["terminal_stop"]["category"] == "user_stopped"
+
+
+def test_scheduled_submit_aborts_when_prefill_rule_cannot_uniquely_match():
+    opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
+    definition = SurveyDefinition(
+        provider="wjx",
+        title="隐私条款测试",
+        questions=(
+            SurveyQuestionMeta(
+                num=1,
+                title="隐私保护条款",
+                type_code="3",
+                options=2,
+                option_texts=["我同意", "我不同意"],
+            ),
+        ),
+        allow_weixin=True,
+    )
+    engine = _SequenceParseEngine([ProviderParseResult(provider="wjx", definition=definition)])
+    store = RunStateStore()
+    started_configs: list[RuntimeConfig] = []
+    events: list[dict[str, Any]] = []
+    failed_event = threading.Event()
+
+    def _emit_event(ev: Any) -> None:
+        payload = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+        events.append(payload)
+        if payload.get("type") == "run_failed":
+            failed_event.set()
+
+    service = ScheduledSubmitService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        start_run_callback=started_configs.append,
+        emit_event=_emit_event,
+        dispatch_async=lambda cb: cb(),
+        lead_probe_seconds=1.0,
+        probe_interval_seconds=0.05,
+        wait_tick_seconds=0.05,
+    )
+
+    assert service.start(
+        url="https://v.wjx.cn/vm/demo1.aspx",
+        opens_at=opens_at,
+        server_offset_seconds=0.0,
+        rules=[{"keyword": "隐私", "answer": "不同意提交"}],
+        base_config=RuntimeConfig(url="https://v.wjx.cn/vm/demo1.aspx"),
+    )
+    assert failed_event.wait(timeout=3.0)
+    assert started_configs == []
+    assert any(
+        ev.get("type") == "run_failed" and "第1题" in str(ev.get("detail", "")) for ev in events
+    )
+
+
+def test_scheduled_submit_returns_to_waiting_when_open_time_postponed(monkeypatch):
+    initial_opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
+    postponed_opens_at = datetime.now(_BEIJING_TIME) + timedelta(hours=1)
+    not_open_exc = SurveyNotOpenError("该问卷暂未开放，无法解析", opens_at=postponed_opens_at)
+    engine = _SequenceParseEngine(
+        [
+            ProviderParseResult(
+                provider="wjx",
+                failure=ProviderFailure(
+                    provider="wjx",
+                    exception=not_open_exc,
+                    category=ProviderErrorCategory.UNAVAILABLE,
+                    message=str(not_open_exc),
+                ),
+            )
+        ]
+    )
+    store = RunStateStore()
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(scheduled_submit_module.time, "monotonic", lambda: clock["now"])
+
+    service = ScheduledSubmitService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        start_run_callback=lambda _cfg: None,
+        emit_event=lambda _ev: None,
+        dispatch_async=lambda cb: cb(),
+        lead_probe_seconds=1.5,
+        probe_interval_seconds=0.05,
+        probe_timeout_after_open_seconds=120.0,
+        wait_tick_seconds=0.05,
+    )
+
+    assert service.start(
+        url="https://v.wjx.cn/vm/demo1.aspx",
+        opens_at=initial_opens_at,
+        server_offset_seconds=0.0,
+        rules=[],
+        base_config=RuntimeConfig(url="https://v.wjx.cn/vm/demo1.aspx"),
+    )
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        snap = cast(dict[str, Any], store.get_runtime_snapshot())
+        if len(engine.calls) >= 1 and snap["scheduled"]["stage"] == "waiting":
+            break
+        time.sleep(0.02)
+
+    clock["now"] = 1130.0
+    time.sleep(0.12)
+    snap = cast(dict[str, Any], store.get_runtime_snapshot())
+    assert len(engine.calls) == 1
+    assert snap["scheduled"]["stage"] == "waiting"
+    assert snap["scheduled"]["opens_at"] == postponed_opens_at.isoformat()
+    assert service.cancel(emit_stopped=True) is True
+
+
+def test_scheduled_submit_logs_do_not_expose_prefill_answer_values(caplog):
+    opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
+    definition = _make_definition()
+    engine = _SequenceParseEngine([ProviderParseResult(provider="wjx", definition=definition)])
+    store = RunStateStore()
+    done_event = threading.Event()
+
+    service = ScheduledSubmitService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        start_run_callback=lambda _cfg: done_event.set(),
+        emit_event=lambda _ev: None,
+        dispatch_async=lambda cb: cb(),
+        lead_probe_seconds=1.0,
+        probe_interval_seconds=0.05,
+        wait_tick_seconds=0.05,
+    )
+
+    with caplog.at_level(logging.INFO):
+        assert service.start(
+            url="https://v.wjx.cn/vm/demo1.aspx",
+            opens_at=opens_at,
+            server_offset_seconds=0.0,
+            rules=[
+                {"keyword": "姓名", "answer": "测试敏感姓名999"},
+                {"keyword": "志愿", "answer": "技术部"},
+            ],
+            base_config=RuntimeConfig(url="https://v.wjx.cn/vm/demo1.aspx"),
+        )
+        assert done_event.wait(timeout=3.0)
+
+    joined_logs = "\n".join(record.getMessage() for record in caplog.records)
+    assert "第1题" in joined_logs
+    assert "已命中预填规则" in joined_logs
+    assert "测试敏感姓名999" not in joined_logs

@@ -72,7 +72,7 @@ def _sample_definition() -> SurveyDefinition:
     )
 
 
-def test_apply_prefill_rules_matches_multiple_question_types_and_agreement():
+def test_apply_prefill_rules_matches_multiple_question_types_without_auto_agreement():
     definition = _sample_definition()
     rules = [
         {"keyword": "姓名", "answer": "张三"},
@@ -93,8 +93,9 @@ def test_apply_prefill_rules_matches_multiple_question_types_and_agreement():
     assert len(questions_info) == 7
     assert len(entries) == 7
     assert report.total_questions == 7
-    assert report.matched_questions == 6
-    assert report.unmatched_question_nums == (4,)
+    assert report.matched_questions == 5
+    assert report.unmatched_question_nums == (4, 7)
+    assert report.failed_items == ()
 
     assert entries[0].texts == ["张三"]
     assert entries[0].text_random_mode == "none"
@@ -107,7 +108,46 @@ def test_apply_prefill_rules_matches_multiple_question_types_and_agreement():
 
     assert entries[5].location_parts == ["北京市", "北京市", "海淀区"]
 
-    assert entries[6].custom_weights == [0.0, 100.0]
+    assert entries[6].custom_weights != [0.0, 100.0]
+
+
+def test_apply_prefill_rules_reports_unmatched_or_ambiguous_rule_without_auto_agree():
+    definition = SurveyDefinition(
+        provider="wjx",
+        title="隐私协议与部门选择",
+        questions=(
+            SurveyQuestionMeta(
+                num=1,
+                title="1. 隐私保护条款确认",
+                type_code="3",
+                options=2,
+                option_texts=["我同意", "我不同意"],
+            ),
+            SurveyQuestionMeta(
+                num=2,
+                title="2. 志愿部门",
+                type_code="3",
+                options=2,
+                option_texts=["部门甲", "部门乙"],
+            ),
+        ),
+        allow_weixin=True,
+    )
+
+    _, entries, report = apply_prefill_rules_to_survey(
+        definition,
+        [
+            {"keyword": "隐私", "answer": "不同意提交"},
+            {"keyword": "志愿部门", "answer": "部门"},
+        ],
+        survey_url="https://v.wjx.cn/vm/demo123.aspx",
+    )
+
+    assert report.matched_questions == 0
+    assert [item.question_num for item in report.failed_items] == [1, 2]
+    assert report.failed_items[0].error_detail == "未找到匹配选项"
+    assert "无法唯一" in report.failed_items[1].error_detail
+    assert entries[0].custom_weights != [100.0, 0.0]
 
 
 def test_build_scheduled_submit_config_enforces_wechat_ua_100_and_single_submit():
@@ -137,6 +177,7 @@ def test_build_scheduled_submit_config_enforces_wechat_ua_100_and_single_submit(
 
     assert submit_cfg.target == 1
     assert submit_cfg.threads == 1
+    assert submit_cfg.max_submit_attempts == 1
     assert submit_cfg.reverse_fill_enabled is False
     assert submit_cfg.allow_weixin is True
     assert submit_cfg.weixin_only is True

@@ -41,6 +41,50 @@ class WjxParserTests:
         assert exc.value.opens_at.isoformat() == "2026-12-08T09:01:30+08:00"
 
     @pytest.mark.asyncio
+    async def test_parse_wjx_not_open_computes_server_offset_when_nowtime_follows_script_tag(
+        self, patch_attrs
+    ) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        beijing = timezone(timedelta(hours=8))
+        fixed_local = datetime(2026, 12, 8, 9, 0, 0, tzinfo=beijing)
+
+        class _FixedDateTime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed_local if tz is None else fixed_local.astimezone(tz)
+
+        html_inline = (
+            '<script>var nowTime = "2026-12-08 09:00:05";</script>'
+            '<div id="divstarttime" left="90"></div>'
+        )
+        html_newline = (
+            '<script>\nvar nowTime = "2026-12-08 09:00:05";\n</script>'
+            '<div id="divstarttime" left="90"></div>'
+        )
+        patch_attrs(
+            (wjx_parser, "datetime", _FixedDateTime),
+            (
+                wjx_parser.http_client,
+                "aget",
+                AsyncMock(
+                    side_effect=[
+                        _FakeHttpResponse(html_inline),
+                        _FakeHttpResponse(html_newline),
+                    ]
+                ),
+            ),
+        )
+
+        with pytest.raises(SurveyNotOpenError) as exc_inline:
+            await wjx_parser.parse_wjx_survey_definition("https://www.wjx.cn/vm/demo.aspx")
+        with pytest.raises(SurveyNotOpenError) as exc_newline:
+            await wjx_parser.parse_wjx_survey_definition("https://www.wjx.cn/vm/demo.aspx")
+
+        assert getattr(exc_inline.value, "server_time_offset_seconds") == pytest.approx(5.0)
+        assert getattr(exc_newline.value, "server_time_offset_seconds") == pytest.approx(5.0)
+
+    @pytest.mark.asyncio
     async def test_parse_wjx_survey_returns_http_parse_result(self, patch_attrs) -> None:
         aget = AsyncMock(return_value=_FakeHttpResponse("<script>var allowWeiXin = 1;</script>"))
         patch_attrs(

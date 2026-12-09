@@ -15,6 +15,7 @@ from surveycore.wjx.provider.multilevel import MULTILEVEL_DROPDOWN, parse_multil
 from surveycore.wjx.provider.parser import (
     _PARSE_RETRY_ATTEMPTS,
     _PARSE_RETRY_DELAY_SECONDS,
+    _WjxStateFields,
     _build_unparseable_page_summary,
 )
 from surveycore.wjx.provider.parser import (
@@ -84,22 +85,26 @@ async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, u
 
 
 _BEIJING_TIME = timezone(timedelta(hours=8))
-_NOW_TIME_RE = re.compile(
-    r'^[ \t]*var[ \t]+nowTime[ \t]*=[ \t]*"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"[ \t]*;',
-    re.MULTILINE,
-)
+
+
+def _extract_server_now_time(html: str) -> datetime | None:
+    fields = _WjxStateFields()
+    fields.feed(html or "")
+    fields.close()
+    if not fields.now_time:
+        return None
+    return datetime.fromisoformat(fields.now_time).replace(tzinfo=_BEIJING_TIME)
 
 
 def _attach_not_open_metadata(exc: SurveyNotOpenError, html: str) -> SurveyNotOpenError:
-    now_match = _NOW_TIME_RE.search(html or "")
     server_offset_seconds = 0.0
-    if now_match is not None:
-        try:
-            server_time = datetime.fromisoformat(now_match.group(1)).replace(tzinfo=_BEIJING_TIME)
+    try:
+        server_time = _extract_server_now_time(html)
+        if server_time is not None:
             local_now = datetime.now(_BEIJING_TIME)
             server_offset_seconds = (server_time - local_now).total_seconds()
-        except Exception:
-            server_offset_seconds = 0.0
+    except Exception:
+        server_offset_seconds = 0.0
     title = ""
     try:
         title = _normalize_html_text(extract_survey_title_from_html(html) or "")

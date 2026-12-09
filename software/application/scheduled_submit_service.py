@@ -156,7 +156,8 @@ class ScheduledSubmitService:
                     ),
                 },
                 "terminal_stop": {"category": "", "failure_reason": "", "message": ""},
-            }
+            },
+            generation=generation,
         )
         worker.start()
         logging.info(
@@ -205,13 +206,20 @@ class ScheduledSubmitService:
             self._generation += 1
             self._stop_event.set()
 
+    def _estimated_server_now(self, server_offset_seconds: float) -> datetime:
+        return datetime.now(_BEIJING_TIME) + timedelta(seconds=server_offset_seconds)
+
     def _remaining_seconds(self, opens_at: datetime | None, server_offset_seconds: float) -> float:
         if opens_at is None:
             return 0.0
-        estimated_server_now = datetime.now(_BEIJING_TIME) + timedelta(
-            seconds=server_offset_seconds
-        )
+        estimated_server_now = self._estimated_server_now(server_offset_seconds)
         return max(0.0, (opens_at - estimated_server_now).total_seconds())
+
+    def _overdue_seconds(self, opens_at: datetime | None, server_offset_seconds: float) -> float:
+        if opens_at is None:
+            return 0.0
+        estimated_server_now = self._estimated_server_now(server_offset_seconds)
+        return max(0.0, (estimated_server_now - opens_at).total_seconds())
 
     def _format_waiting_status(
         self, opens_at: datetime | None, server_offset_seconds: float
@@ -221,10 +229,18 @@ class ScheduledSubmitService:
         remaining = self._remaining_seconds(opens_at, server_offset_seconds)
         return f"距离开放 {format_countdown(remaining)}"
 
-    def _dispatch_runtime_patch(self, patch: dict[str, Any]) -> None:
+    def _dispatch_runtime_patch(
+        self,
+        patch: dict[str, Any],
+        *,
+        generation: int | None = None,
+    ) -> None:
         def _apply() -> None:
-            if self._closed:
-                return
+            with self._lock:
+                if self._closed:
+                    return
+                if generation is not None and generation != self._generation:
+                    return
             self._state_store.apply_runtime_patch(patch)
 
         try:
@@ -242,8 +258,9 @@ class ScheduledSubmitService:
         logging.warning("定时预约自动提交中止：%s", message)
 
         def _apply_failure() -> None:
-            if self._closed:
-                return
+            with self._lock:
+                if self._closed or generation != self._generation:
+                    return
             self._state_store.apply_runtime_patch(
                 {
                     "phase": "failed",
@@ -289,36 +306,50 @@ class ScheduledSubmitService:
         stop_event: threading.Event,
     ) -> None:
         opens_at_iso = opens_at.isoformat() if opens_at is not None else ""
-        while not stop_event.is_set():
-            remaining = self._remaining_seconds(opens_at, server_offset_seconds)
-            if remaining <= self._lead_probe_seconds:
-                break
-            self._dispatch_runtime_patch(
-                {
-                    "phase": "scheduled_waiting",
-                    "running": True,
-                    "scheduled": {
-                        "active": True,
-                        "opens_at": opens_at_iso,
-                        "remaining_seconds": remaining,
-                        "stage": "waiting",
-                        "status_text": self._format_waiting_status(opens_at, server_offset_seconds),
-                    },
-                }
-            )
-            sleep_for = min(
-                self._wait_tick_seconds, max(0.05, remaining - self._lead_probe_seconds)
-            )
-            if stop_event.wait(sleep_for):
-                return
-
-        if stop_event.is_set():
-            return
-
-        probe_started_at = time.monotonic()
+        probe_started_at: float | None = None
+        overdue_started_at: float | None = None
         probe_attempt = 0
         definition = None
+
         while not stop_event.is_set():
+            remaining = self._remaining_seconds(opens_at, server_offset_seconds)
+            if opens_at is not None and remaining > self._lead_probe_seconds:
+                probe_started_at = None
+                overdue_started_at = None
+                probe_attempt = 0
+                self._dispatch_runtime_patch(
+                    {
+                        "phase": "scheduled_waiting",
+                        "running": True,
+                        "scheduled": {
+                            "active": True,
+                            "opens_at": opens_at_iso,
+                            "remaining_seconds": remaining,
+                            "stage": "waiting",
+                            "status_text": self._format_waiting_status(
+                                opens_at, server_offset_seconds
+                            ),
+                        },
+                    },
+                    generation=generation,
+                )
+                sleep_for = min(
+                    self._wait_tick_seconds,
+                    max(0.05, remaining - self._lead_probe_seconds),
+                )
+                if stop_event.wait(sleep_for):
+                    return
+                continue
+
+            now_mono = time.monotonic()
+            if probe_started_at is None:
+                probe_started_at = now_mono
+            if remaining <= 0.0:
+                if overdue_started_at is None:
+                    overdue_started_at = now_mono
+            else:
+                overdue_started_at = None
+
             probe_attempt += 1
             self._dispatch_runtime_patch(
                 {
@@ -327,13 +358,12 @@ class ScheduledSubmitService:
                     "scheduled": {
                         "active": True,
                         "opens_at": opens_at_iso,
-                        "remaining_seconds": self._remaining_seconds(
-                            opens_at, server_offset_seconds
-                        ),
+                        "remaining_seconds": remaining,
                         "stage": "probing",
                         "status_text": f"问卷即将开放，正在探测可作答状态（第 {probe_attempt} 次）...",
                     },
-                }
+                },
+                generation=generation,
             )
             try:
                 future = self._async_engine_client.parse_survey(url)
@@ -345,27 +375,59 @@ class ScheduledSubmitService:
                 definition = result.definition
                 break
             except SurveyNotOpenError as exc:
+                previous_opens_at = opens_at
                 refreshed_opens_at = getattr(exc, "opens_at", None)
                 if isinstance(refreshed_opens_at, datetime):
-                    opens_at = refreshed_opens_at
-                    opens_at_iso = opens_at.isoformat()
+                    opens_at = _parse_opens_at(refreshed_opens_at)
+                    opens_at_iso = opens_at.isoformat() if opens_at is not None else ""
                 refreshed_offset = getattr(exc, "server_time_offset_seconds", None)
                 if isinstance(refreshed_offset, (int, float)):
                     server_offset_seconds = float(refreshed_offset)
-                elapsed_after_open = time.monotonic() - probe_started_at
-                if (
-                    self._remaining_seconds(opens_at, server_offset_seconds) <= 0.0
-                    and elapsed_after_open > self._probe_timeout_after_open_seconds
-                ):
-                    self._fail(generation, "超过预计开放时间仍未开放，已自动停止等待")
-                    return
+
+                updated_remaining = self._remaining_seconds(opens_at, server_offset_seconds)
+                if opens_at != previous_opens_at and updated_remaining > 0.0:
+                    overdue_started_at = None
+
+                if opens_at is not None and updated_remaining > self._lead_probe_seconds:
+                    logging.info(
+                        "检测到问卷开放时间调整，回到等待状态 | opens_at=%s | remaining=%.1fs",
+                        opens_at_iso,
+                        updated_remaining,
+                    )
+                    probe_started_at = None
+                    overdue_started_at = None
+                    probe_attempt = 0
+                    continue
+
+                if updated_remaining <= 0.0:
+                    check_mono = time.monotonic()
+                    if overdue_started_at is None:
+                        overdue_started_at = check_mono
+                    elapsed_after_open = max(
+                        check_mono - overdue_started_at,
+                        self._overdue_seconds(opens_at, server_offset_seconds),
+                    )
+                    if elapsed_after_open > self._probe_timeout_after_open_seconds:
+                        self._fail(generation, "超过预计开放时间仍未开放，已自动停止等待")
+                        return
                 if stop_event.wait(self._probe_interval_seconds):
                     return
             except SurveyProviderStatusError as exc:
                 self._fail(generation, f"问卷状态已变更，无法提交：{exc}")
                 return
             except Exception as exc:
-                elapsed_after_open = time.monotonic() - probe_started_at
+                check_mono = time.monotonic()
+                timeout_origin = (
+                    overdue_started_at if overdue_started_at is not None else probe_started_at
+                )
+                elapsed_after_open = (
+                    max(
+                        check_mono - timeout_origin,
+                        self._overdue_seconds(opens_at, server_offset_seconds),
+                    )
+                    if timeout_origin is not None
+                    else 0.0
+                )
                 logging.warning(
                     "定时预约探测问卷异常（第 %s 次）：%s",
                     probe_attempt,
@@ -386,6 +448,47 @@ class ScheduledSubmitService:
                 rules,
                 survey_url=url,
             )
+        except Exception as exc:
+            logging.exception("定时预约匹配预填内容失败")
+            self._fail(generation, f"自动匹配预填内容失败：{exc}")
+            return
+
+        logging.info(
+            "问卷已开放并完成内容匹配 | total=%s | matched=%s | unmatched=%s | failed=%s",
+            report.total_questions,
+            report.matched_questions,
+            list(report.unmatched_question_nums),
+            [item.question_num for item in report.failed_items],
+        )
+        for item in report.items:
+            if item.matched:
+                logging.info(
+                    "  第%s题 -> 已命中预填规则（关键词：%s）",
+                    item.question_num,
+                    item.rule_keyword,
+                )
+            elif item.error_detail:
+                logging.warning(
+                    "  第%s题 -> 预填规则匹配失败（关键词：%s，原因：%s）",
+                    item.question_num,
+                    item.rule_keyword,
+                    item.error_detail,
+                )
+            else:
+                logging.info(
+                    "  第%s题 -> 未命中预填规则，使用默认填充",
+                    item.question_num,
+                )
+
+        if report.failed_items:
+            details = "；".join(
+                f"第{item.question_num}题「{item.question_title or '未命名题目'}」（{item.error_detail}）"
+                for item in report.failed_items
+            )
+            self._fail(generation, f"预填答案无法唯一匹配，已中止自动提交：{details}")
+            return
+
+        try:
             submit_cfg = build_scheduled_submit_config(
                 base_config,
                 url=url,
@@ -395,31 +498,9 @@ class ScheduledSubmitService:
                 rules=rules,
             )
         except Exception as exc:
-            logging.exception("定时预约匹配预填内容失败")
+            logging.exception("定时预约构建提交配置失败")
             self._fail(generation, f"自动匹配预填内容失败：{exc}")
             return
-
-        logging.info(
-            "问卷已开放并完成内容匹配 | total=%s | matched=%s | unmatched=%s",
-            report.total_questions,
-            report.matched_questions,
-            list(report.unmatched_question_nums),
-        )
-        for item in report.items:
-            if item.matched:
-                logging.info(
-                    "  第%s题 [%s] -> 规则「%s」=> %s",
-                    item.question_num,
-                    item.question_title,
-                    item.rule_keyword,
-                    item.applied_summary,
-                )
-            else:
-                logging.info(
-                    "  第%s题 [%s] -> 未命中预填规则，使用默认填充",
-                    item.question_num,
-                    item.question_title,
-                )
 
         with self._lock:
             if (
@@ -429,12 +510,18 @@ class ScheduledSubmitService:
                 or self._submitted_generation == generation
             ):
                 return
-            self._submitted_generation = generation
-            self._active = False
 
         def _handoff_to_run_service() -> None:
-            if self._closed:
-                return
+            with self._lock:
+                if (
+                    self._closed
+                    or generation != self._generation
+                    or stop_event.is_set()
+                    or self._submitted_generation == generation
+                ):
+                    return
+                self._submitted_generation = generation
+                self._active = False
             self._state_store.apply_survey_patch(
                 {
                     "phase": "ready",

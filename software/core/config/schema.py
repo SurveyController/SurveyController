@@ -26,6 +26,7 @@ class RuntimeConfig:
     )
     target: int = 1
     threads: int = 1
+    max_submit_attempts: int = field(default=0, kw_only=True)
     submit_interval: Tuple[int, int] = (0, 0)
     answer_duration: Tuple[int, int] = (60, 120)
     answer_datetime_window: Tuple[str, str] = ("", "")

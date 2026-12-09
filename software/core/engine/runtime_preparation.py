@@ -175,13 +175,16 @@ def _build_execution_config_template(
         )
         requested_num_threads = min(requested_num_threads, requested_target_num)
 
+    max_submit_attempts = max(0, int(getattr(config, "max_submit_attempts", 0) or 0))
+    fail_threshold = min(5, max_submit_attempts) if max_submit_attempts > 0 else 5
     execution_config = ExecutionConfig(
         url=str(getattr(config, "url", "") or ""),
         survey_title=survey_title,
         survey_provider=survey_provider,
         target_num=requested_target_num,
         num_threads=max(1, min(thread_limit, requested_num_threads)),
-        fail_threshold=5,
+        fail_threshold=fail_threshold,
+        max_submit_attempts=max_submit_attempts,
         submit_interval_range_seconds=(
             int(getattr(config, "submit_interval", (0, 0))[0]),
             int(getattr(config, "submit_interval", (0, 0))[1]),

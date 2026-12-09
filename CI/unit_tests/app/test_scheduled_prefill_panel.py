@@ -35,7 +35,17 @@ def test_scheduled_prefill_panel_edit_and_signals(qtbot):
     assert panel.rules_table.horizontalHeaderItem(1).text() == "预填答案"
     expected_rules = [
         {"keyword": keyword, "answer": ""}
-        for keyword in ("姓名", "学号", "学院", "专业", "班级", "联系方式", "手机", "微信号", "邮箱")
+        for keyword in (
+            "姓名",
+            "学号",
+            "学院",
+            "专业",
+            "班级",
+            "联系方式",
+            "手机",
+            "微信号",
+            "邮箱",
+        )
     ]
     assert panel.get_rules() == expected_rules
 

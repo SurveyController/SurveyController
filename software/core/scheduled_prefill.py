@@ -29,8 +29,6 @@ _TITLE_PREFIX_RE = re.compile(r"^\s*(?:第?\s*\d+\s*题|[（(]?\d+[)）]?)\s*[.�
 _PUNCT_RE = re.compile(r"[\s\*＊:：?？!！,，。;；、()（）\[\]【】《》“”\"'‘’\-—_/+]+")
 _MULTI_VALUE_SPLIT_RE = re.compile(r"[|｜,，、;\n]+")
 _LOCATION_SPLIT_RE = re.compile(r"[/\\\-\s,，]+")
-_AGREEMENT_TITLE_KEYWORDS = ("同意", "知情", "承诺", "隐私", "已阅读", "确认")
-_AGREEMENT_OPTION_KEYWORDS = ("同意", "确认", "已知晓", "已阅读", "是", "接受")
 
 
 @dataclass(frozen=True)
@@ -47,6 +45,7 @@ class ScheduledPrefillMatchItem:
     matched: bool
     rule_keyword: str = ""
     applied_summary: str = ""
+    error_detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -55,6 +54,7 @@ class ScheduledPrefillMatchReport:
     matched_questions: int
     unmatched_question_nums: tuple[int, ...] = ()
     items: tuple[ScheduledPrefillMatchItem, ...] = ()
+    failed_items: tuple[ScheduledPrefillMatchItem, ...] = ()
 
 
 def normalize_scheduled_prefill_rules(
@@ -132,19 +132,25 @@ def _parse_option_answer_with_fill(answer: str) -> tuple[str, str]:
     return text, ""
 
 
-def _match_option_index(option_texts: Sequence[str], target: str) -> int | None:
+def _resolve_option_match(option_texts: Sequence[str], target: str) -> tuple[int | None, str]:
     if not option_texts:
-        return None
+        return None, "题目缺少可匹配选项"
     raw_target = str(target or "").strip()
     if not raw_target:
-        return None
+        return None, "预填答案为空"
     norm_target = _normalize_match_text(raw_target)
 
-    for idx, option in enumerate(option_texts):
-        if _normalize_match_text(option) == norm_target and norm_target:
-            return idx
+    exact_matches = [
+        idx
+        for idx, option in enumerate(option_texts)
+        if norm_target and _normalize_match_text(option) == norm_target
+    ]
+    if len(exact_matches) == 1:
+        return exact_matches[0], ""
+    if len(exact_matches) > 1:
+        return None, "存在多个完全相同的选项，无法唯一匹配"
 
-    best_idx: int | None = None
+    best_indices: list[int] = []
     best_score = 0
     for idx, option in enumerate(option_texts):
         norm_opt = _normalize_match_text(option)
@@ -158,32 +164,28 @@ def _match_option_index(option_texts: Sequence[str], target: str) -> int | None:
             score = 0
         if score > best_score:
             best_score = score
-            best_idx = idx
-    if best_idx is not None:
-        return best_idx
+            best_indices = [idx]
+        elif score > 0 and score == best_score:
+            best_indices.append(idx)
+    if len(best_indices) == 1:
+        return best_indices[0], ""
+    if len(best_indices) > 1:
+        return None, "匹配到多个候选选项，无法唯一确定"
 
     if raw_target.isascii() and raw_target.isdigit():
         idx = int(raw_target) - 1
         if 0 <= idx < len(option_texts):
-            return idx
+            return idx, ""
     if len(raw_target) == 1 and raw_target.isascii() and raw_target.isalpha():
         idx = ord(raw_target.upper()) - ord("A")
         if 0 <= idx < len(option_texts):
-            return idx
-    return None
+            return idx, ""
+    return None, "未找到匹配选项"
 
 
-def _match_agreement_option_index(title: str, option_texts: Sequence[str]) -> int | None:
-    norm_title = _normalize_match_text(title)
-    if not any(token in norm_title for token in _AGREEMENT_TITLE_KEYWORDS):
-        return None
-    for idx, option in enumerate(option_texts):
-        norm_opt = _normalize_match_text(option)
-        if any(token in norm_opt for token in _AGREEMENT_OPTION_KEYWORDS):
-            if "不同意" in norm_opt or "拒绝" in norm_opt or "否" == norm_opt:
-                continue
-            return idx
-    return None
+def _match_option_index(option_texts: Sequence[str], target: str) -> int | None:
+    selected_idx, _ = _resolve_option_match(option_texts, target)
+    return selected_idx
 
 
 def _set_single_choice_weight(entry: QuestionEntry, option_count: int, selected_idx: int) -> None:
@@ -274,15 +276,16 @@ def _apply_rule_to_entry(
             raw_matrix = entry.custom_weights if isinstance(entry.custom_weights, list) else []
             matrix_weights: list[list[float]] = []
             matched_keywords = []
+            failed_keywords: list[str] = []
+            failed_reasons: list[str] = []
             any_matched = False
             for r_idx in range(row_count):
                 row_label = row_texts[r_idx] if r_idx < len(row_texts) else q_title
                 row_rule = _find_best_rule(row_label, rules) or _find_best_rule(q_title, rules)
-                selected = (
-                    _match_option_index(option_texts, row_rule.answer)
-                    if row_rule is not None
-                    else None
-                )
+                selected: int | None = None
+                row_error = ""
+                if row_rule is not None:
+                    selected, row_error = _resolve_option_match(option_texts, row_rule.answer)
                 raw_row = raw_matrix[r_idx] if r_idx < len(raw_matrix) else None
                 if selected is not None and row_rule is not None:
                     matrix_weights.append(
@@ -290,10 +293,26 @@ def _apply_rule_to_entry(
                     )
                     matched_keywords.append(row_rule.keyword)
                     any_matched = True
+                elif row_rule is not None:
+                    failed_keywords.append(row_rule.keyword)
+                    failed_reasons.append(f"第{r_idx + 1}行{row_error or '无法唯一匹配选项'}")
+                    if isinstance(raw_row, list):
+                        matrix_weights.append([float(v) for v in raw_row])
+                    else:
+                        matrix_weights.append([1.0] * option_count)
                 elif isinstance(raw_row, list):
                     matrix_weights.append([float(v) for v in raw_row])
                 else:
                     matrix_weights.append([1.0] * option_count)
+            if failed_reasons:
+                return ScheduledPrefillMatchItem(
+                    question_num=q_num,
+                    question_title=q_title,
+                    question_type=q_type,
+                    matched=False,
+                    rule_keyword=",".join(dict.fromkeys(failed_keywords)),
+                    error_detail="；".join(failed_reasons),
+                )
             if any_matched:
                 entry.custom_weights = matrix_weights
                 entry.probabilities = [list(row) for row in matrix_weights]
@@ -329,6 +348,14 @@ def _apply_rule_to_entry(
                     rule_keyword=rule.keyword,
                     applied_summary="-".join(parts),
                 )
+            return ScheduledPrefillMatchItem(
+                question_num=q_num,
+                question_title=q_title,
+                question_type=q_type,
+                matched=False,
+                rule_keyword=rule.keyword,
+                error_detail="地区预填答案格式无效",
+            )
         return ScheduledPrefillMatchItem(
             question_num=q_num,
             question_title=q_title,
@@ -359,7 +386,7 @@ def _apply_rule_to_entry(
     if q_type in {"single", "dropdown", "scale", "multilevel_dropdown"}:
         if rule is not None:
             option_target, fill_text = _parse_option_answer_with_fill(rule.answer)
-            selected_idx = _match_option_index(option_texts, option_target)
+            selected_idx, error_detail = _resolve_option_match(option_texts, option_target)
             if selected_idx is not None:
                 _set_single_choice_weight(entry, option_count, selected_idx)
                 if fill_text:
@@ -377,16 +404,13 @@ def _apply_rule_to_entry(
                     rule_keyword=rule.keyword,
                     applied_summary=chosen_label,
                 )
-        agree_idx = _match_agreement_option_index(q_title, option_texts)
-        if agree_idx is not None:
-            _set_single_choice_weight(entry, option_count, agree_idx)
             return ScheduledPrefillMatchItem(
                 question_num=q_num,
                 question_title=q_title,
                 question_type=q_type,
-                matched=True,
-                rule_keyword="自动同意协议",
-                applied_summary=option_texts[agree_idx],
+                matched=False,
+                rule_keyword=rule.keyword,
+                error_detail=error_detail or "无法唯一匹配选项",
             )
         return ScheduledPrefillMatchItem(
             question_num=q_num,
@@ -452,11 +476,13 @@ def apply_prefill_rules_to_survey(
         else:
             unmatched_nums.append(item.question_num)
 
+    failed_items = tuple(item for item in match_items if item.error_detail)
     report = ScheduledPrefillMatchReport(
         total_questions=len(match_items),
         matched_questions=matched_count,
         unmatched_question_nums=tuple(unmatched_nums),
         items=tuple(match_items),
+        failed_items=failed_items,
     )
     return questions, entries, report
 
@@ -487,6 +513,7 @@ def build_scheduled_submit_config(
 
     cfg.target = 1
     cfg.threads = 1
+    cfg.max_submit_attempts = 1
     cfg.submit_interval = (0, 0)
     cfg.answer_duration = (5, 10)
     cfg.reverse_fill_enabled = False

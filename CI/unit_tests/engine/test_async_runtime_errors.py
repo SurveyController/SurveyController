@@ -14,6 +14,7 @@ from software.core.ai.runtime import AIRuntimeError
 from software.core.engine.failure_reason import FailureReason
 from software.core.task import ExecutionConfig, ProxyLease
 from software.network.http.submission import post_submission
+from software.providers.contracts import ProviderSubmissionRejectedError
 
 
 def _raise(exc: BaseException):
@@ -49,6 +50,40 @@ def _setup_runner(
 
 
 class AsyncRuntimeErrorsTests:
+    @pytest.mark.asyncio
+    async def test_run_max_submit_attempts_stops_after_single_rejected_attempt(
+        self, monkeypatch
+    ) -> None:
+        attempts = 0
+
+        async def _reject_once(**_kwargs):
+            nonlocal attempts
+            attempts += 1
+            raise ProviderSubmissionRejectedError("提交被拒")
+
+        config = ExecutionConfig(
+            url="https://www.wjx.cn/vm/demo.aspx",
+            survey_provider="wjx",
+            target_num=1,
+            num_threads=1,
+            fail_threshold=5,
+            max_submit_attempts=1,
+        )
+        runner, state, ctx, scheduler = _build_runner(config=config)
+        scheduler.acquire_values = [1, 2, None]
+        monkeypatch.setattr(runner.http_submitter, "submit", _reject_once)
+        monkeypatch.setattr(runner, "_prepare_round_context", lambda: asyncio.sleep(0, result=True))
+        monkeypatch.setattr(
+            runner, "_select_session_proxy_and_ua", lambda: asyncio.sleep(0, result=(None, "UA"))
+        )
+
+        await runner.run()
+
+        assert attempts == 1
+        assert state.submit_attempt_count == 1
+        assert ctx.stop_requested() is True
+        assert scheduler.release_calls[0]["requeue"] is False
+
     @pytest.mark.asyncio
     async def test_run_airuntime_error_releases_resources_and_requeues(self, monkeypatch) -> None:
         _, runner, _, _, scheduler = _setup_runner(
