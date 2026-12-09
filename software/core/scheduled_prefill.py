@@ -16,12 +16,13 @@ from software.providers.common import SURVEY_PROVIDER_WJX
 DEFAULT_SCHEDULED_PREFILL_RULES: tuple[dict[str, str], ...] = (
     {"keyword": "姓名", "answer": ""},
     {"keyword": "学号", "answer": ""},
-    {"keyword": "手机", "answer": ""},
     {"keyword": "学院", "answer": ""},
     {"keyword": "专业", "answer": ""},
     {"keyword": "班级", "answer": ""},
-    {"keyword": "第一志愿", "answer": ""},
-    {"keyword": "第二志愿", "answer": ""},
+    {"keyword": "联系方式", "answer": ""},
+    {"keyword": "手机", "answer": ""},
+    {"keyword": "微信号", "answer": ""},
+    {"keyword": "邮箱", "answer": ""},
 )
 
 _TITLE_PREFIX_RE = re.compile(r"^\s*(?:第?\s*\d+\s*题|[（(]?\d+[)）]?)\s*[.、:：)\]]*\s*")

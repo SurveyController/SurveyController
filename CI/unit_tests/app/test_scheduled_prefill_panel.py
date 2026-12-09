@@ -33,7 +33,11 @@ def test_scheduled_prefill_panel_edit_and_signals(qtbot):
     assert not hasattr(panel, "recheck_btn")
     assert panel.rules_table.horizontalHeaderItem(0).text() == "题目关键词"
     assert panel.rules_table.horizontalHeaderItem(1).text() == "预填答案"
-    assert panel.rules_table.rowCount() >= 6
+    expected_rules = [
+        {"keyword": keyword, "answer": ""}
+        for keyword in ("姓名", "学号", "学院", "专业", "班级", "联系方式", "手机", "微信号", "邮箱")
+    ]
+    assert panel.get_rules() == expected_rules
 
     panel.rules_table.item(0, 1).setText("张三")
     assert changed_payloads
@@ -42,6 +46,8 @@ def test_scheduled_prefill_panel_edit_and_signals(qtbot):
 
     panel.clear_btn.click()
     assert panel.rules_table.rowCount() == 0
+    panel.load_template_btn.click()
+    assert panel.get_rules() == expected_rules
 
     panel.set_rules([{"keyword": "志愿部门", "answer": "技术部"}], emit_signal=True)
     ctx: dict[str, Any] = panel.get_scheduled_context()
