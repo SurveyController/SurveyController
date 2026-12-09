@@ -80,6 +80,16 @@ missing-type-argument = "error"
 possibly-unresolved-reference = "warn"
 unsound-return = "error"
 
+[tool.pytest.ini_options]
+testpaths = ["CI/unit_tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*", "*Tests"]
+python_functions = ["test_*"]
+addopts = "-ra"
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
 [tool.coverage.run]
 branch = true
 source = ["software", "wjx", "tencent", "credamo"]
