@@ -142,7 +142,7 @@ class DashboardRunSetupPanel(QWidget):
         _ = title
         if self._scheduled_mode:
             self.summary_label.setText(
-                f"定时抢填模式 · 已配置 {max(0, int(question_count or 0))} 条预填规则"
+                f"定时抢填模式，已配置 {max(0, int(question_count or 0))} 条预填规则"
             )
             return
         self.summary_label.setText(f"共 {max(0, int(question_count or 0))} 题")

@@ -741,7 +741,7 @@ def print_issues(title: str, issues: Iterable[dict]) -> None:
             print(f"   {item['message']}")
             continue
 
-        if phase in {"comment", "unicode-escape"}:
+        if phase in {"comment", "policy", "unicode-escape"}:
             print(f"{index}. {item['path']}:{item['row']}:{item['column']}")
             print(f"   {item['message']}")
 

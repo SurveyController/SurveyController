@@ -67,7 +67,7 @@ class ScheduledManualCompletionDialog(QDialog):
         self._collectors: list[tuple[int, Callable[[], tuple[bool, str]]]] = []
         self._updated_entries: list[QuestionEntry] = []
 
-        self.setWindowTitle("定时抢填 · 快速补全剩余题目")
+        self.setWindowTitle("定时抢填：快速补全剩余题目")
         self.setMinimumSize(640, 480)
         self.resize(720, 580)
         self.setModal(False)
@@ -160,7 +160,7 @@ class ScheduledManualCompletionDialog(QDialog):
         ).strip()
         required_tag = " [必填]" if bool(getattr(question, "required", False)) else ""
         header_label = StrongBodyLabel(
-            f"第 {item.question_num} 题 · {title_text}{required_tag}", card
+            f"第 {item.question_num} 题：{title_text}{required_tag}", card
         )
         header_label.setWordWrap(True)
         layout.addWidget(header_label)

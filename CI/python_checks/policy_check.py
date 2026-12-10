@@ -17,7 +17,7 @@ BROWSER_AUTOMATION_IMPORTS = (
     "undetected_chromedriver",
 )
 FORBIDDEN_UI_SUBSTRINGS = (
-    ("\u00b7", "GUI 文案禁止使用中点符号 '·'。"),
+    ("·", "GUI 文案禁止使用中点符号 '·'。"),
     ("#6b6b6b", "GUI 禁止硬编码浅色专属颜色 '#6b6b6b'，请使用主题托管样式。"),
 )
 
