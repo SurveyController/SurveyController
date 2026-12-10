@@ -2,6 +2,7 @@
 name = "surveycontroller"
 version = "5.1.1-rc.2"
 description = "SurveyController desktop application"
+authors = [{ name = "HUNGRY_M0" }]
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
@@ -33,7 +34,6 @@ build = [
 [tool.briefcase]
 project_name = "SurveyController"
 bundle = "com.hungrym0"
-author = "HUNGRY_M0"
 url = "https://surveydoc.hungrym0.com/"
 
 [tool.briefcase.app.surveycontroller]
