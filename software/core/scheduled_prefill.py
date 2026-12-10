@@ -43,6 +43,7 @@ class ScheduledPrefillMatchItem:
     question_title: str
     question_type: str
     matched: bool
+    required: bool = False
     rule_keyword: str = ""
     applied_summary: str = ""
     error_detail: str = ""
@@ -55,6 +56,10 @@ class ScheduledPrefillMatchReport:
     unmatched_question_nums: tuple[int, ...] = ()
     items: tuple[ScheduledPrefillMatchItem, ...] = ()
     failed_items: tuple[ScheduledPrefillMatchItem, ...] = ()
+
+    @property
+    def pending_items(self) -> tuple[ScheduledPrefillMatchItem, ...]:
+        return tuple(item for item in self.items if (not item.matched) or bool(item.error_detail))
 
 
 def normalize_scheduled_prefill_rules(
@@ -470,6 +475,8 @@ def apply_prefill_rules_to_survey(
         if question is None:
             continue
         item = _apply_rule_to_entry(question, entry, rules)
+        if bool(getattr(question, "required", False)):
+            item = replace(item, required=True)
         match_items.append(item)
         if item.matched:
             matched_count += 1
@@ -487,6 +494,17 @@ def apply_prefill_rules_to_survey(
     return questions, entries, report
 
 
+def _normalize_duration_tuple(raw: Any, default: tuple[int, int] = (0, 0)) -> tuple[int, int]:
+    if isinstance(raw, (list, tuple)) and len(raw) >= 2:
+        try:
+            low = max(0, int(raw[0]))
+            high = max(low, int(raw[1]))
+            return (low, high)
+        except TypeError, ValueError:
+            return default
+    return default
+
+
 def build_scheduled_submit_config(
     base_config: RuntimeConfig,
     *,
@@ -495,6 +513,7 @@ def build_scheduled_submit_config(
     questions_info: list[SurveyQuestionMeta],
     question_entries: list[QuestionEntry],
     rules: Sequence[Mapping[str, Any] | ScheduledPrefillRule] | None = None,
+    answer_duration_override: tuple[int, int] | None = None,
 ) -> RuntimeConfig:
     cfg = copy.deepcopy(base_config)
     cfg.url = str(url or base_config.url or "").strip()
@@ -515,7 +534,13 @@ def build_scheduled_submit_config(
     cfg.threads = 1
     cfg.max_submit_attempts = 1
     cfg.submit_interval = (0, 0)
-    cfg.answer_duration = (5, 10)
+    if answer_duration_override is not None:
+        cfg.answer_duration = _normalize_duration_tuple(answer_duration_override, default=(0, 0))
+    else:
+        cfg.answer_duration = _normalize_duration_tuple(
+            getattr(base_config, "answer_duration", None),
+            default=(5, 10),
+        )
     cfg.reverse_fill_enabled = False
     cfg.fail_stop_enabled = True
     cfg.reliability_mode_enabled = False

@@ -741,6 +741,9 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
     )
     config.answer_rules = []
     config.scheduled_prefill_rules = []
+    config.scheduled_wait_manual_completion = _as_bool(
+        raw.get("scheduled_wait_manual_completion", True), True
+    )
     raw_prefill = raw.get("scheduled_prefill_rules")
     if isinstance(raw_prefill, list):
         for item in raw_prefill:

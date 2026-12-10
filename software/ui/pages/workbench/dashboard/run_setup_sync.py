@@ -42,6 +42,10 @@ def dashboard_has_ai_fill_entries(dashboard: Any) -> bool:
 
 
 def refresh_conditional_sections(panel: Any) -> None:
+    if bool(getattr(panel, "_scheduled_mode", False)):
+        panel.answer_datetime_card.setVisible(False)
+        panel.ai_section_container.setVisible(False)
+        return
     provider = detect_current_provider(panel.dashboard)
     panel.answer_datetime_card.setVisible(panel.answer_datetime_card.set_provider(provider))
     panel.ai_section_container.setVisible(dashboard_has_ai_fill_entries(panel.dashboard))
@@ -139,6 +143,11 @@ def apply_config_to_panel(panel: Any, cfg: Any) -> None:
     )
     set_duration_range(panel.interval_start_picker, panel.interval_end_picker, cfg.submit_interval)
     set_duration_range(panel.duration_start_picker, panel.duration_end_picker, cfg.answer_duration)
+    if hasattr(panel, "scheduled_manual_switch"):
+        with QSignalBlocker(panel.scheduled_manual_switch):
+            panel.scheduled_manual_switch.setChecked(
+                bool(getattr(cfg, "scheduled_wait_manual_completion", True))
+            )
     with QSignalBlocker(panel.answer_datetime_card):
         panel.answer_datetime_card.setDateTimeWindow(tuple(cfg.answer_datetime_window or ("", "")))
     source = normalize_proxy_source(str(cfg.proxy_source or "default"))

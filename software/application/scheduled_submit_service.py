@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 import time
@@ -7,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.errors import SurveyNotOpenError, SurveyProviderStatusError
 
 from software.application.events import ApplicationEvent, event_payload
@@ -83,11 +85,93 @@ class ScheduledSubmitService:
         self._closed = False
         self._submitted_generation: int | None = None
         self._generation = 0
+        self._pending_completion: dict[str, Any] | None = None
 
     @property
     def active(self) -> bool:
         with self._lock:
             return self._active
+
+    def get_pending_manual_completion(self) -> dict[str, Any] | None:
+        with self._lock:
+            if not self._active or self._pending_completion is None:
+                return None
+            pending = self._pending_completion
+            return {
+                "generation": pending["generation"],
+                "url": pending["url"],
+                "survey_title": pending["survey_title"],
+                "questions_info": copy.deepcopy(pending["questions_info"]),
+                "entries": copy.deepcopy(pending["entries"]),
+                "report": pending["report"],
+                "opened_at_mono": pending["opened_at_mono"],
+            }
+
+    def submit_manual_completion(
+        self,
+        updated_entries: Sequence[QuestionEntry],
+        *,
+        skip_answer_duration: bool = False,
+    ) -> bool:
+        with self._lock:
+            if self._closed or not self._active or self._pending_completion is None:
+                return False
+            pending = self._pending_completion
+            generation = int(pending["generation"])
+            if generation != self._generation or self._submitted_generation == generation:
+                return False
+            self._pending_completion = None
+            stop_event = self._stop_event
+
+        merged_by_num = {
+            int(getattr(entry, "question_num", 0) or 0): copy.deepcopy(entry)
+            for entry in updated_entries
+            if int(getattr(entry, "question_num", 0) or 0) > 0
+        }
+        final_entries: list[QuestionEntry] = []
+        for entry in pending["entries"]:
+            q_num = int(getattr(entry, "question_num", 0) or 0)
+            replacement = merged_by_num.get(q_num)
+            final_entries.append(replacement if replacement is not None else copy.deepcopy(entry))
+
+        base_config: RuntimeConfig = pending["base_config"]
+        duration_override: tuple[int, int] | None = None
+        if skip_answer_duration:
+            duration_override = (0, 0)
+        else:
+            raw_duration = getattr(base_config, "answer_duration", (0, 0))
+            if isinstance(raw_duration, (list, tuple)) and len(raw_duration) >= 2:
+                elapsed = int(max(0.0, time.monotonic() - float(pending["opened_at_mono"])))
+                low = max(0, int(raw_duration[0]) - elapsed)
+                high = max(low, int(raw_duration[1]) - elapsed)
+                duration_override = (low, high)
+
+        try:
+            submit_cfg = build_scheduled_submit_config(
+                base_config,
+                url=pending["url"],
+                definition=pending["definition"],
+                questions_info=pending["questions_info"],
+                question_entries=final_entries,
+                rules=pending["rules"],
+                answer_duration_override=duration_override,
+            )
+        except Exception as exc:
+            logging.exception("定时预约手动补全构建提交配置失败")
+            self._fail(generation, f"构建提交配置失败：{exc}")
+            return False
+
+        total = len(final_entries)
+        self._handoff_submit(
+            generation=generation,
+            url=pending["url"],
+            questions_info=pending["questions_info"],
+            entries=final_entries,
+            submit_cfg=submit_cfg,
+            status_text=f"已完成手动补全（{total}/{total} 题），正在提交...",
+            stop_event=stop_event,
+        )
+        return True
 
     def start(
         self,
@@ -112,6 +196,7 @@ class ScheduledSubmitService:
             generation = self._generation
             self._active = True
             self._submitted_generation = None
+            self._pending_completion = None
             stop_event = threading.Event()
             self._stop_event = stop_event
             worker = threading.Thread(
@@ -173,6 +258,7 @@ class ScheduledSubmitService:
             if not self._active:
                 return False
             self._active = False
+            self._pending_completion = None
             self._generation += 1
             self._stop_event.set()
         if emit_stopped and not self._closed:
@@ -203,6 +289,7 @@ class ScheduledSubmitService:
         with self._lock:
             self._closed = True
             self._active = False
+            self._pending_completion = None
             self._generation += 1
             self._stop_event.set()
 
@@ -480,6 +567,91 @@ class ScheduledSubmitService:
                     item.question_num,
                 )
 
+        pending_items = report.pending_items
+        wait_manual = bool(getattr(base_config, "scheduled_wait_manual_completion", True))
+        if pending_items and wait_manual:
+            opened_at_mono = time.monotonic()
+            survey_title = str(definition.title or base_config.survey_title or "")
+            with self._lock:
+                if self._closed or generation != self._generation or stop_event.is_set():
+                    return
+                self._pending_completion = {
+                    "generation": generation,
+                    "url": url,
+                    "survey_title": survey_title,
+                    "definition": definition,
+                    "questions_info": list(questions_info),
+                    "entries": list(entries),
+                    "rules": list(rules),
+                    "report": report,
+                    "base_config": base_config,
+                    "opened_at_mono": opened_at_mono,
+                }
+            pending_nums = [int(item.question_num) for item in pending_items]
+            status_text = f"问卷已开放，还剩 {len(pending_items)} 题待手动补全"
+            logging.info(
+                "问卷已开放但存在未匹配/歧义题目，暂停自动提交等待手动补全 | pending=%s",
+                pending_nums,
+            )
+
+            def _notify_manual_completion() -> None:
+                with self._lock:
+                    if (
+                        self._closed
+                        or generation != self._generation
+                        or stop_event.is_set()
+                        or self._pending_completion is None
+                    ):
+                        return
+                self._state_store.apply_survey_patch(
+                    {
+                        "phase": "ready",
+                        "url": url,
+                        "survey_provider": str(definition.provider or "wjx"),
+                        "allow_weixin": True,
+                        "survey_title": survey_title,
+                        "questions_info": list(questions_info),
+                        "question_entries": list(entries),
+                        "parse_error": "",
+                        "error_code": "",
+                        "scheduled_opens_at": "",
+                        "scheduled_server_offset_seconds": 0.0,
+                    }
+                )
+                self._state_store.apply_runtime_patch(
+                    {
+                        "phase": "scheduled_waiting",
+                        "running": True,
+                        "paused": True,
+                        "stopping": False,
+                        "scheduled": {
+                            "active": True,
+                            "opens_at": "",
+                            "remaining_seconds": 0.0,
+                            "stage": "manual_completion",
+                            "status_text": status_text,
+                        },
+                    }
+                )
+                self._emit_event(
+                    event_payload(
+                        "scheduled_manual_completion_required",
+                        generation=generation,
+                        url=url,
+                        survey_title=survey_title,
+                        total_questions=report.total_questions,
+                        matched_questions=report.matched_questions,
+                        pending_count=len(pending_items),
+                        pending_question_nums=pending_nums,
+                    )
+                )
+
+            try:
+                self._dispatch_async(_notify_manual_completion)
+            except Exception:
+                _notify_manual_completion()
+            return
+
         if report.failed_items:
             details = "；".join(
                 f"第{item.question_num}题「{item.question_title or '未命名题目'}」（{item.error_detail}）"
@@ -502,6 +674,29 @@ class ScheduledSubmitService:
             self._fail(generation, f"自动匹配预填内容失败：{exc}")
             return
 
+        self._handoff_submit(
+            generation=generation,
+            url=url,
+            questions_info=questions_info,
+            entries=entries,
+            submit_cfg=submit_cfg,
+            status_text=(
+                f"问卷已开放，已匹配 {report.matched_questions}/{report.total_questions} 题，正在提交..."
+            ),
+            stop_event=stop_event,
+        )
+
+    def _handoff_submit(
+        self,
+        *,
+        generation: int,
+        url: str,
+        questions_info: list[Any],
+        entries: list[QuestionEntry],
+        submit_cfg: RuntimeConfig,
+        status_text: str,
+        stop_event: threading.Event,
+    ) -> None:
         with self._lock:
             if (
                 self._closed
@@ -522,6 +717,7 @@ class ScheduledSubmitService:
                     return
                 self._submitted_generation = generation
                 self._active = False
+                self._pending_completion = None
             self._state_store.apply_survey_patch(
                 {
                     "phase": "ready",
@@ -539,14 +735,13 @@ class ScheduledSubmitService:
             )
             self._state_store.apply_runtime_patch(
                 {
+                    "paused": False,
                     "scheduled": {
                         "active": False,
                         "opens_at": "",
                         "remaining_seconds": 0.0,
                         "stage": "submitting",
-                        "status_text": (
-                            f"问卷已开放，已匹配 {report.matched_questions}/{report.total_questions} 题，正在提交..."
-                        ),
+                        "status_text": status_text,
                     },
                 }
             )

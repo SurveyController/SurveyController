@@ -335,7 +335,10 @@ def test_scheduled_submit_aborts_when_prefill_rule_cannot_uniquely_match():
         opens_at=opens_at,
         server_offset_seconds=0.0,
         rules=[{"keyword": "隐私", "answer": "不同意提交"}],
-        base_config=RuntimeConfig(url="https://v.wjx.cn/vm/demo1.aspx"),
+        base_config=RuntimeConfig(
+            url="https://v.wjx.cn/vm/demo1.aspx",
+            scheduled_wait_manual_completion=False,
+        ),
     )
     assert failed_event.wait(timeout=3.0)
     assert started_configs == []
@@ -435,3 +438,154 @@ def test_scheduled_submit_logs_do_not_expose_prefill_answer_values(caplog):
     assert "第1题" in joined_logs
     assert "已命中预填规则" in joined_logs
     assert "测试敏感姓名999" not in joined_logs
+
+
+def test_scheduled_submit_pauses_for_manual_completion_and_submits_after_fill():
+    opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
+    definition = SurveyDefinition(
+        provider="wjx",
+        title="含未匹配题的定时问卷",
+        questions=(
+            SurveyQuestionMeta(num=1, title="姓名", type_code="1", is_text_like=True),
+            SurveyQuestionMeta(num=2, title="临时口令", type_code="1", is_text_like=True),
+            SurveyQuestionMeta(
+                num=3,
+                title="意向部门",
+                type_code="3",
+                options=2,
+                option_texts=["宣传部", "技术部"],
+            ),
+        ),
+        allow_weixin=True,
+    )
+    engine = _SequenceParseEngine([ProviderParseResult(provider="wjx", definition=definition)])
+    store = RunStateStore()
+    started_configs: list[RuntimeConfig] = []
+    manual_event = threading.Event()
+    submitted_event = threading.Event()
+    events: list[dict[str, Any]] = []
+
+    def _emit_event(ev: Any) -> None:
+        payload = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+        events.append(payload)
+        if payload.get("type") == "scheduled_manual_completion_required":
+            manual_event.set()
+
+    def _on_start(cfg: RuntimeConfig) -> None:
+        started_configs.append(cfg)
+        submitted_event.set()
+
+    service = ScheduledSubmitService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        start_run_callback=_on_start,
+        emit_event=_emit_event,
+        dispatch_async=lambda cb: cb(),
+        lead_probe_seconds=1.0,
+        probe_interval_seconds=0.05,
+        wait_tick_seconds=0.05,
+    )
+
+    assert service.start(
+        url="https://v.wjx.cn/vm/demo1.aspx",
+        opens_at=opens_at,
+        server_offset_seconds=0.0,
+        rules=[
+            {"keyword": "姓名", "answer": "张三"},
+            {"keyword": "意向部门", "answer": "部"},
+        ],
+        base_config=RuntimeConfig(
+            url="https://v.wjx.cn/vm/demo1.aspx",
+            answer_duration=(6, 12),
+            scheduled_wait_manual_completion=True,
+        ),
+    )
+    assert manual_event.wait(timeout=3.0)
+    assert started_configs == []
+    assert service.active is True
+
+    snap = cast(dict[str, Any], store.get_runtime_snapshot())
+    assert snap["scheduled"]["stage"] == "manual_completion"
+    assert snap["paused"] is True
+    assert any(
+        ev.get("type") == "scheduled_manual_completion_required"
+        and ev.get("pending_question_nums") == [2, 3]
+        for ev in events
+    )
+
+    pending = service.get_pending_manual_completion()
+    assert pending is not None
+    entries = pending["entries"]
+    entries[1].texts = ["SECRET-2026"]
+    entries[1].text_random_mode = "none"
+    entries[2].custom_weights = [0.0, 100.0]
+    entries[2].probabilities = [0.0, 100.0]
+    entries[2].distribution_mode = "custom"
+
+    assert service.submit_manual_completion(entries, skip_answer_duration=True) is True
+    assert submitted_event.wait(timeout=3.0)
+    assert len(started_configs) == 1
+    cfg = started_configs[0]
+    assert cfg.answer_duration == (0, 0)
+    assert cfg.question_entries[0].texts == ["张三"]
+    assert cfg.question_entries[1].texts == ["SECRET-2026"]
+    assert cfg.question_entries[2].custom_weights == [0.0, 100.0]
+    assert service.active is False
+    assert service.get_pending_manual_completion() is None
+
+
+def test_scheduled_submit_manual_completion_deducts_elapsed_answer_duration(monkeypatch):
+    opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
+    definition = SurveyDefinition(
+        provider="wjx",
+        title="扣减耗时测试",
+        questions=(
+            SurveyQuestionMeta(num=1, title="姓名", type_code="1", is_text_like=True),
+            SurveyQuestionMeta(num=2, title="临时口令", type_code="1", is_text_like=True),
+        ),
+        allow_weixin=True,
+    )
+    engine = _SequenceParseEngine([ProviderParseResult(provider="wjx", definition=definition)])
+    store = RunStateStore()
+    started_configs: list[RuntimeConfig] = []
+    manual_event = threading.Event()
+    clock = {"now": 500.0}
+    monkeypatch.setattr(scheduled_submit_module.time, "monotonic", lambda: clock["now"])
+
+    service = ScheduledSubmitService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        start_run_callback=started_configs.append,
+        emit_event=lambda ev: (
+            manual_event.set()
+            if (ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)).get("type")
+            == "scheduled_manual_completion_required"
+            else None
+        ),
+        dispatch_async=lambda cb: cb(),
+        lead_probe_seconds=1.0,
+        probe_interval_seconds=0.05,
+        wait_tick_seconds=0.05,
+    )
+
+    assert service.start(
+        url="https://v.wjx.cn/vm/demo1.aspx",
+        opens_at=opens_at,
+        server_offset_seconds=0.0,
+        rules=[{"keyword": "姓名", "answer": "张三"}],
+        base_config=RuntimeConfig(
+            url="https://v.wjx.cn/vm/demo1.aspx",
+            answer_duration=(10, 20),
+            scheduled_wait_manual_completion=True,
+        ),
+    )
+    assert manual_event.wait(timeout=3.0)
+    pending = service.get_pending_manual_completion()
+    assert pending is not None
+    entries = pending["entries"]
+    entries[1].texts = ["OK"]
+
+    clock["now"] = 506.0
+    assert service.submit_manual_completion(entries, skip_answer_duration=False) is True
+    assert len(started_configs) == 1
+    assert started_configs[0].answer_duration == (4, 14)

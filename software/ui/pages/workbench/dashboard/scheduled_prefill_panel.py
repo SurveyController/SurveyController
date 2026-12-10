@@ -120,7 +120,7 @@ class ScheduledPrefillPanel(QWidget):
 
         footer.addStretch(1)
 
-        self.start_btn = PrimaryPushButton(FluentIcon.PLAY, "开始定时等待并自动提交", self)
+        self.start_btn = PrimaryPushButton(FluentIcon.RIGHT_ARROW, "下一步：运行设置", self)
         self.start_btn.setFixedHeight(38)
         footer.addWidget(self.start_btn)
         root.addLayout(footer)

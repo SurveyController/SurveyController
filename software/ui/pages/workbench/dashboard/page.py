@@ -83,6 +83,7 @@ class DashboardPage(
         self._inline_wizard = None
         self._current_step = "import"
         self._fill_mode = "standard"
+        self._scheduled_mode = False
         self._has_executed_once = False
         self._build_ui()
         self.config_drawer = ConfigDrawer(self, self._load_config_from_path)
@@ -155,6 +156,7 @@ class DashboardPage(
         self.run_coordinator = coordinator
 
     def present_parse_succeeded(self, info: list, title: str) -> None:
+        self._scheduled_mode = False
         self._on_survey_parsed(info, title)
 
     def present_parse_failed(self, message: str, *, unavailable: bool = False) -> None:
@@ -176,6 +178,7 @@ class DashboardPage(
             self._progress_infobar = None
         self._open_wizard_after_parse = False
         self._apply_scheduled_prefill_on_parse = False
+        self._scheduled_mode = True
         cfg = self.workbench_state.snapshot()
         self.scheduled_prefill_panel.set_scheduled_context(
             url=url,
@@ -197,6 +200,7 @@ class DashboardPage(
             return
         rules = list(context.get("rules") or [])
         self.workbench_state.update_settings(scheduled_prefill_rules=rules)
+        self._scheduled_mode = False
         self._apply_scheduled_prefill_on_parse = True
         self._open_wizard_after_parse = True
         self.controller.parse_survey(url)
@@ -213,6 +217,28 @@ class DashboardPage(
             self._toast("请至少填写一条「题目关键词」和「预填答案」", "warning", duration=2600)
             return
         self.workbench_state.update_settings(scheduled_prefill_rules=rules)
+        self._scheduled_mode = True
+        title = str(context.get("title") or self._survey_title or "")
+        self.open_run_setup_step(
+            title,
+            len(filled_rules),
+            is_back=False,
+            scheduled_mode=True,
+        )
+
+    def _start_scheduled_submit_from_run_setup(self) -> None:
+        context = self.scheduled_prefill_panel.get_scheduled_context()
+        url = str(context.get("url") or self.url_edit.text() or "").strip()
+        if not url:
+            self._toast("请先输入问卷链接", "warning")
+            return
+        rules = list(context.get("rules") or [])
+        filled_rules = [r for r in rules if r.get("keyword") and r.get("answer")]
+        if not filled_rules:
+            self._toast("请至少填写一条「题目关键词」和「预填答案」", "warning", duration=2600)
+            self.open_scheduled_prefill_step(is_back=True)
+            return
+        self.workbench_state.update_settings(scheduled_prefill_rules=rules)
         base_config = self.workbench_state.snapshot()
         started = self.controller.start_scheduled_submit(
             url=url,
@@ -225,6 +251,7 @@ class DashboardPage(
             self._toast("定时预约任务已在运行中，请先停止当前任务", "warning")
             return
         self.scheduled_prefill_panel.stop_countdown()
+        self.execution_panel.reset_for_new_run(1)
         self.open_execution_step()
         self._toast("已开启定时等待", "success", 2000)
 

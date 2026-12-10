@@ -141,21 +141,24 @@ def _build_scale_group(panel: Any, container: QWidget, container_layout: QVBoxLa
     timing_layout.setContentsMargins(48, 12, 48, 14)
     timing_layout.setSpacing(12)
 
-    interval_row = QHBoxLayout()
+    panel.interval_row_widget = QWidget(timing_detail)
+    interval_row = QHBoxLayout(panel.interval_row_widget)
     interval_row.setContentsMargins(0, 0, 0, 0)
     interval_row.setSpacing(10)
-    interval_label = BodyLabel("提交间隔", timing_detail)
+    interval_label = BodyLabel("提交间隔", panel.interval_row_widget)
     interval_label.setFixedWidth(72)
     panel.interval_start_picker = DurationTimePicker(
-        timing_detail, max_seconds=300, column_width=88
+        panel.interval_row_widget, max_seconds=300, column_width=88
     )
-    panel.interval_end_picker = DurationTimePicker(timing_detail, max_seconds=300, column_width=88)
+    panel.interval_end_picker = DurationTimePicker(
+        panel.interval_row_widget, max_seconds=300, column_width=88
+    )
     interval_row.addWidget(interval_label)
     interval_row.addStretch(1)
     interval_row.addWidget(panel.interval_start_picker)
-    interval_row.addWidget(CaptionLabel("至", timing_detail))
+    interval_row.addWidget(CaptionLabel("至", panel.interval_row_widget))
     interval_row.addWidget(panel.interval_end_picker)
-    timing_layout.addLayout(interval_row)
+    timing_layout.addWidget(panel.interval_row_widget)
 
     duration_row = QHBoxLayout()
     duration_row.setContentsMargins(0, 0, 0, 0)
@@ -178,6 +181,25 @@ def _build_scale_group(panel: Any, container: QWidget, container_layout: QVBoxLa
     panel.timing_card.addGroupWidget(timing_detail)
     panel.timing_card.setExpand(False)
     scale_group.addSettingCard(panel.timing_card)
+
+    panel.scheduled_manual_card = SettingCard(
+        FluentIcon.EDIT,
+        "未匹配题目等待手动补全",
+        "问卷开放瞬间若有题目未命中预填规则或存在歧义，暂停提交并弹出快速补全窗口",
+        scale_group,
+    )
+    panel.scheduled_manual_switch = SwitchButton(
+        panel.scheduled_manual_card, IndicatorPosition.RIGHT
+    )
+    panel.scheduled_manual_switch.setOnText("开")
+    panel.scheduled_manual_switch.setOffText("关")
+    panel.scheduled_manual_switch.setChecked(True)
+    panel.scheduled_manual_card.hBoxLayout.addWidget(
+        panel.scheduled_manual_switch, 0, Qt.AlignmentFlag.AlignRight
+    )
+    panel.scheduled_manual_card.hBoxLayout.addSpacing(16)
+    panel.scheduled_manual_card.setVisible(False)
+    scale_group.addSettingCard(panel.scheduled_manual_card)
 
     panel.answer_datetime_card = AnswerDateTimeWindowSettingCard(
         FluentIcon.DATE_TIME,
@@ -221,6 +243,7 @@ def _build_proxy_group(panel: Any, container: QWidget, container_layout: QVBoxLa
 
 def _build_quality_group(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
     quality_group = SettingCardGroup("其他设置", container)
+    panel.quality_group = quality_group
     panel.ua_card = ExpandGroupSettingCard(
         FluentIcon.ROBOT,
         "随机 UA",

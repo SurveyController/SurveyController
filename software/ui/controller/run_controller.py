@@ -209,6 +209,20 @@ class RunController(QObject):
             base_config=base_config,
         )
 
+    def get_pending_scheduled_completion(self) -> dict[str, Any] | None:
+        return self._scheduled_submit_service.get_pending_manual_completion()
+
+    def submit_scheduled_manual_completion(
+        self,
+        updated_entries: list[Any],
+        *,
+        skip_answer_duration: bool = False,
+    ) -> bool:
+        return self._scheduled_submit_service.submit_manual_completion(
+            updated_entries,
+            skip_answer_duration=skip_answer_duration,
+        )
+
     def stop_run(self) -> None:
         if self._scheduled_submit_service.active:
             self._scheduled_submit_service.cancel(emit_stopped=True)

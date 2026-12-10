@@ -10,6 +10,7 @@ class ApplicationEventType(StrEnum):
     RUN_FINISHED = "run_finished"
     AI_UNSTABLE = "ai_unstable"
     SUBMISSION_VERIFICATION_REQUIRED = "submission_verification_required"
+    SCHEDULED_MANUAL_COMPLETION_REQUIRED = "scheduled_manual_completion_required"
 
 
 @dataclass(frozen=True)

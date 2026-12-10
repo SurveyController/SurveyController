@@ -18,6 +18,11 @@ class DashboardRunActionsMixin:
         def open_execution_step(self) -> None: ...
 
     def _on_start_clicked(self, enable_reverse_fill: bool | None = None) -> None:
+        if bool(getattr(self, "_scheduled_mode", False)) and enable_reverse_fill is None:
+            start_scheduled = getattr(self, "_start_scheduled_submit_from_run_setup", None)
+            if callable(start_scheduled):
+                start_scheduled()
+                return
         if self.run_coordinator is None:
             log_action(
                 "RUN",

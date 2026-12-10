@@ -151,6 +151,7 @@ class DashboardEntriesMixin:
     _survey_title: str = ""
     _current_step: str = "import"
     _fill_mode: str = "standard"
+    _scheduled_mode: bool = False
     if TYPE_CHECKING:
         workbench_state: Any
         _toast: Callable[..., Any]
@@ -199,6 +200,7 @@ class DashboardEntriesMixin:
             self._set_current_step("import")
 
     def return_to_home_view(self) -> None:
+        self._scheduled_mode = False
         self.close_inline_question_wizard(return_home=False)
         scheduled_panel = getattr(self, "scheduled_prefill_panel", None)
         if scheduled_panel is not None and hasattr(scheduled_panel, "stop_countdown"):
@@ -233,11 +235,19 @@ class DashboardEntriesMixin:
         *,
         is_back: bool = False,
         reverse_fill_target: int | None = None,
+        scheduled_mode: bool | None = None,
     ) -> None:
         if self.main_stack is None or self.run_setup_host is None or self.run_setup_panel is None:
             self.return_to_home_view()
             return
-        is_reverse = self._fill_mode == "reverse_fill"
+        is_scheduled = (
+            bool(scheduled_mode)
+            if scheduled_mode is not None
+            else bool(getattr(self, "_scheduled_mode", False))
+        )
+        if hasattr(self.run_setup_panel, "set_scheduled_mode"):
+            self.run_setup_panel.set_scheduled_mode(is_scheduled)
+        is_reverse = (not is_scheduled) and (self._fill_mode == "reverse_fill")
         effective_target = reverse_fill_target
         if is_reverse and effective_target is None and self.reverse_fill_page is not None:
             effective_target = self.reverse_fill_page.current_target_num()
@@ -262,6 +272,19 @@ class DashboardEntriesMixin:
             self.return_to_home_view()
             return
         cfg = self.workbench_state.snapshot()
+        if bool(getattr(self, "_scheduled_mode", False)):
+            filled_rules = [
+                r
+                for r in list(getattr(cfg, "scheduled_prefill_rules", []) or [])
+                if r.get("keyword") and r.get("answer")
+            ]
+            self.open_run_setup_step(
+                cfg.survey_title or self._survey_title,
+                len(filled_rules),
+                is_back=True,
+                scheduled_mode=True,
+            )
+            return
         if not list(cfg.question_entries or []) and getattr(self, "scheduled_prefill_host", None):
             self.open_scheduled_prefill_step(is_back=True)
             return
@@ -280,6 +303,9 @@ class DashboardEntriesMixin:
         )
 
     def _return_from_run_setup(self) -> None:
+        if bool(getattr(self, "_scheduled_mode", False)):
+            self.open_scheduled_prefill_step(is_back=True)
+            return
         if self._fill_mode == "reverse_fill":
             self.navigate_to_step("questions")
             return
@@ -321,6 +347,9 @@ class DashboardEntriesMixin:
             self.return_to_home_view()
             return
         if step_key == "questions":
+            if bool(getattr(self, "_scheduled_mode", False)):
+                self.open_scheduled_prefill_step(is_back=is_back)
+                return
             if self._fill_mode == "reverse_fill":
                 if self.main_stack is not None and self.question_step_host is not None:
                     self.set_fill_mode("reverse_fill", emit=False)
@@ -330,12 +359,25 @@ class DashboardEntriesMixin:
             self._ensure_inline_wizard_open(is_back=is_back)
             return
         if step_key == "strategy":
-            if self._fill_mode == "reverse_fill":
+            if bool(getattr(self, "_scheduled_mode", False)) or self._fill_mode == "reverse_fill":
                 return
             self.open_strategy_step(is_back=is_back)
             return
         if step_key == "run_setup":
             cfg = self.workbench_state.snapshot()
+            if bool(getattr(self, "_scheduled_mode", False)):
+                filled_rules = [
+                    r
+                    for r in list(getattr(cfg, "scheduled_prefill_rules", []) or [])
+                    if r.get("keyword") and r.get("answer")
+                ]
+                self.open_run_setup_step(
+                    cfg.survey_title or self._survey_title,
+                    len(filled_rules),
+                    is_back=is_back,
+                    scheduled_mode=True,
+                )
+                return
             self.open_run_setup_step(
                 cfg.survey_title or self._survey_title,
                 len(cfg.question_entries or []),

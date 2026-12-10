@@ -9,7 +9,7 @@ from typing import cast
 
 from PySide6.QtCore import QEvent, QTimer, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import QDialog, QStackedWidget, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QStackedWidget, QWidget
 from qfluentwidgets import (
     Theme,
     qconfig,
@@ -26,6 +26,9 @@ from software.logging.action_logger import log_action
 from software.logging.log_utils import register_popup_handler
 from software.ui.controller.run_controller import RunController
 from software.ui.dialogs.quota_redeem import QuotaRedeemDialog
+from software.ui.dialogs.scheduled_manual_completion_dialog import (
+    ScheduledManualCompletionDialog,
+)
 from software.ui.pages.workbench.presenter import WorkbenchPresenter
 from software.ui.shell.boot import create_boot_splash, finish_boot_splash
 from software.ui.shell.main_window_parts.dialogs import MainWindowDialogsMixin
@@ -88,6 +91,7 @@ class MainWindow(
         self._skip_save_on_close = False
         self._async_dialog_refs = []
         self._quota_redeem_dialog = None
+        self._scheduled_completion_dialog = None
         self._quota_redeem_waiters: list[Future[bool]] = []
         self._startup_update_check_timer = None
         self._startup_update_check_completed = False
@@ -363,6 +367,47 @@ class MainWindow(
         if event_type == "submission_verification_required":
             self._notify_submission_verification(str((event or {}).get("message") or ""))
             return
+        if event_type == "scheduled_manual_completion_required":
+            self._open_scheduled_manual_completion_dialog()
+            return
+
+    def _open_scheduled_manual_completion_dialog(self) -> None:
+        existing = getattr(self, "_scheduled_completion_dialog", None)
+        if existing is not None and isValid(existing):
+            existing.raise_()
+            existing.activateWindow()
+            return
+        pending = self.controller.get_pending_scheduled_completion()
+        if not pending:
+            return
+        QApplication.beep()
+        self.raise_()
+        self.activateWindow()
+        dialog = ScheduledManualCompletionDialog(
+            survey_title=str(pending.get("survey_title") or ""),
+            questions_info=pending.get("questions_info") or (),
+            entries=pending.get("entries") or (),
+            report=pending["report"],
+            parent=self,
+        )
+        self._scheduled_completion_dialog = dialog
+
+        def _on_finished(code: int) -> None:
+            if self._scheduled_completion_dialog is dialog:
+                self._scheduled_completion_dialog = None
+            if code == QDialog.DialogCode.Accepted:
+                self.controller.submit_scheduled_manual_completion(
+                    dialog.build_updated_entries(),
+                    skip_answer_duration=dialog.skip_answer_duration(),
+                )
+            else:
+                self.controller.stop_run()
+            dialog.deleteLater()
+
+        dialog.finished.connect(_on_finished)
+        dialog.open()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _open_quota_redeem_dialog_async(self) -> Future[bool]:
         result: Future[bool] = Future()

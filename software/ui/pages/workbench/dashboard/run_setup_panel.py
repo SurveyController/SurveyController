@@ -55,16 +55,20 @@ class DashboardRunSetupPanel(QWidget):
     target_spin: NoWheelSpinBox
     thread_card: SliderSettingCard
     timing_card: ExpandGroupSettingCard
+    interval_row_widget: QWidget
     interval_start_picker: DurationTimePicker
     interval_end_picker: DurationTimePicker
     duration_start_picker: DurationTimePicker
     duration_end_picker: DurationTimePicker
+    scheduled_manual_card: SettingCard
+    scheduled_manual_switch: SwitchButton
     answer_datetime_card: AnswerDateTimeWindowSettingCard
     random_ip_card: RandomIPSettingCard
     random_ip_switch: SwitchButton
     quota_ratio_label: CaptionLabel
     get_quota_btn: PushButton
     quota_progress_bar: ProgressBar
+    quality_group: QWidget
     ua_card: ExpandGroupSettingCard
     ua_switch: SwitchButton
     ua_container: QWidget
@@ -82,6 +86,7 @@ class DashboardRunSetupPanel(QWidget):
         super().__init__(parent)
         self.dashboard = dashboard
         self._reverse_fill_mode = False
+        self._scheduled_mode = False
         self.ai_section: RuntimeAISection
         apply_transparent_surface(self)
         self._build_ui()
@@ -122,6 +127,7 @@ class DashboardRunSetupPanel(QWidget):
         self.interval_end_picker.timeChanged.connect(self._on_interval_changed)
         self.duration_start_picker.timeChanged.connect(self._on_duration_changed)
         self.duration_end_picker.timeChanged.connect(self._on_duration_changed)
+        self.scheduled_manual_switch.checkedChanged.connect(self._on_scheduled_manual_toggled)
         self.answer_datetime_card.datetimeWindowChanged.connect(self._on_answer_datetime_changed)
 
         self.ua_switch.checkedChanged.connect(self._on_ua_switch_changed)
@@ -134,6 +140,11 @@ class DashboardRunSetupPanel(QWidget):
 
     def set_survey_summary(self, title: str, question_count: int) -> None:
         _ = title
+        if self._scheduled_mode:
+            self.summary_label.setText(
+                f"定时抢填模式 · 已配置 {max(0, int(question_count or 0))} 条预填规则"
+            )
+            return
         self.summary_label.setText(f"共 {max(0, int(question_count or 0))} 题")
 
     def _refresh_conditional_sections(self) -> None:
@@ -202,7 +213,41 @@ class DashboardRunSetupPanel(QWidget):
     def _on_target_changed(self, value: int) -> None:
         self.dashboard.workbench_state.update_settings(target=int(value))
 
+    def set_scheduled_mode(self, enabled: bool) -> None:
+        self._scheduled_mode = bool(enabled)
+        if self._scheduled_mode:
+            self._reverse_fill_mode = False
+            self.target_card.setVisible(False)
+            self.thread_card.setVisible(False)
+            self.interval_row_widget.setVisible(False)
+            self.timing_card.card.setContent("配置单份问卷的作答时长（可设为 0 秒立即提交）")
+            self.timing_card.setExpand(True)
+            self.scheduled_manual_card.setVisible(True)
+            self.answer_datetime_card.setVisible(False)
+            self.quality_group.setVisible(False)
+            self.ai_section_container.setVisible(False)
+            self.back_btn.setToolTip("返回修改定时预填规则")
+            self.start_btn.setText("开始定时等待并自动提交")
+        else:
+            self.target_card.setVisible(True)
+            self.thread_card.setVisible(True)
+            self.interval_row_widget.setVisible(True)
+            self.timing_card.card.setContent("配置提交间隔与单份问卷作答时长")
+            self.scheduled_manual_card.setVisible(False)
+            self.quality_group.setVisible(True)
+            self.back_btn.setToolTip("返回修改题目配置")
+            self.start_btn.setText("开始执行")
+            self._refresh_conditional_sections()
+
+    def _on_scheduled_manual_toggled(self, checked: bool) -> None:
+        self.dashboard.workbench_state.update_settings(
+            scheduled_wait_manual_completion=bool(checked)
+        )
+
     def set_reverse_fill_mode(self, enabled: bool, target_num: int = 0) -> None:
+        if self._scheduled_mode:
+            self._reverse_fill_mode = False
+            return
         self._reverse_fill_mode = bool(enabled)
         if self._reverse_fill_mode:
             effective = max(1, int(target_num or 1))

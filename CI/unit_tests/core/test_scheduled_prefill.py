@@ -161,6 +161,7 @@ def test_build_scheduled_submit_config_enforces_wechat_ua_100_and_single_submit(
         url="https://v.wjx.cn/vm/demo123.aspx",
         target=50,
         threads=8,
+        answer_duration=(1, 3),
         random_ua_enabled=False,
         random_ua_ratios={"wechat": 10, "mobile": 40, "pc": 50},
         reverse_fill_enabled=True,
@@ -178,6 +179,7 @@ def test_build_scheduled_submit_config_enforces_wechat_ua_100_and_single_submit(
     assert submit_cfg.target == 1
     assert submit_cfg.threads == 1
     assert submit_cfg.max_submit_attempts == 1
+    assert submit_cfg.answer_duration == (1, 3)
     assert submit_cfg.reverse_fill_enabled is False
     assert submit_cfg.allow_weixin is True
     assert submit_cfg.weixin_only is True
@@ -186,6 +188,17 @@ def test_build_scheduled_submit_config_enforces_wechat_ua_100_and_single_submit(
     assert submit_cfg.random_ua_enabled is True
     assert submit_cfg.random_ua_ratios == {"wechat": 100, "mobile": 0, "pc": 0}
     assert submit_cfg.scheduled_prefill_rules == [{"keyword": "姓名", "answer": "张三"}]
+
+    override_cfg = build_scheduled_submit_config(
+        base_cfg,
+        url="https://v.wjx.cn/vm/demo123.aspx",
+        definition=definition,
+        questions_info=questions_info,
+        question_entries=entries,
+        rules=[{"keyword": "姓名", "answer": "张三"}],
+        answer_duration_override=(0, 0),
+    )
+    assert override_cfg.answer_duration == (0, 0)
 
 
 def test_runtime_config_codec_preserves_scheduled_prefill_rules():
@@ -198,6 +211,7 @@ def test_runtime_config_codec_preserves_scheduled_prefill_rules():
                 {"keyword": "志愿", "answer": "技术部"},
             ]
         ),
+        scheduled_wait_manual_completion=False,
     )
 
     payload = serialize_runtime_config(cfg)
@@ -207,3 +221,4 @@ def test_runtime_config_codec_preserves_scheduled_prefill_rules():
         {"keyword": "姓名", "answer": "李四"},
         {"keyword": "志愿", "answer": "技术部"},
     ]
+    assert restored.scheduled_wait_manual_completion is False
