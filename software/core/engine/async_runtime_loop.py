@@ -14,8 +14,8 @@ from surveycore.providers.errors import (
 from surveycore.providers.http_progress import update_http_submit_step
 
 import software.network.http as http_client
-from software.application.run_phases import ProgressKind
 from software.core.ai.runtime import AIRuntimeError
+from software.core.engine.run_phases import ProgressKind
 from software.core.engine.async_http_submitter import AsyncHttpSubmitter
 from software.core.engine.async_proxy_session import AsyncProxySession
 from software.core.engine.async_round_resources import (

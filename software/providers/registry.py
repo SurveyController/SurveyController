@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Optional
-
 from surveycore.core.engine.provider_common import provider_run_context
+from surveycore.core.engine.stop_signal import StopSignalLike
+from surveycore.core.user_agent import UserAgentProfile
 from surveycore.providers.hooks import HookTarget, build_fill_http_hook, build_parse_hook
 
 from software.core.task import ExecutionConfig, ExecutionState
@@ -19,10 +19,11 @@ from software.providers.contracts import (
     ProviderAdapter,
     ProviderParseResult,
     ProviderSubmissionResult,
+    SubmitProxyLeaseFactory,
 )
 
 
-def _resolve_provider(*, provider: Optional[str] = None, ctx: Any = None) -> str:
+def _resolve_provider(*, provider: str | None = None, ctx: object | None = None) -> str:
     if provider is not None:
         return normalize_survey_provider(provider, default=SURVEY_PROVIDER_WJX)
     if ctx is not None:
@@ -69,9 +70,9 @@ _PROVIDER_REGISTRY: dict[str, ProviderAdapter] = {
 
 def _get_provider_adapter(
     *,
-    provider: Optional[str] = None,
-    ctx: Any = None,
-    url: Optional[str] = None,
+    provider: str | None = None,
+    ctx: object | None = None,
+    url: str | None = None,
 ) -> ProviderAdapter:
     resolved = _resolve_provider(provider=provider, ctx=ctx)
     if url:
@@ -91,14 +92,14 @@ async def fill_survey_http(
     config: ExecutionConfig,
     state: ExecutionState,
     *,
-    stop_signal: Any = None,
+    stop_signal: StopSignalLike | None = None,
     thread_name: str = "",
-    psycho_plan: Any = None,
-    provider: Optional[str] = None,
+    psycho_plan: object | None = None,
+    provider: str | None = None,
     proxy_address: str | None = None,
     user_agent: str | None = None,
-    user_agent_profile: Any = None,
-    submit_proxy_lease_factory: Any = None,
+    user_agent_profile: UserAgentProfile | None = None,
+    submit_proxy_lease_factory: SubmitProxyLeaseFactory | None = None,
 ) -> ProviderSubmissionResult:
     adapter = _get_provider_adapter(provider=provider, ctx=state)
     try:

@@ -293,6 +293,7 @@ def build_unit_test_pytest_args(*, verbose_in_ci: bool) -> list[str]:
             "--cov=tencent",
             "--cov=credamo",
             "--cov-branch",
+            "--cov-fail-under=74",
             "--cov-report=term-missing:skip-covered",
             "--cov-report=xml:coverage.xml",
             "--cov-report=json:coverage.json",
@@ -741,7 +742,7 @@ def print_issues(title: str, issues: Iterable[dict]) -> None:
             print(f"   {item['message']}")
             continue
 
-        if phase in {"comment", "policy", "unicode-escape"}:
+        if phase in {"comment", "policy", "unicode-escape", "dead-code"}:
             print(f"{index}. {item['path']}:{item['row']}:{item['column']}")
             print(f"   {item['message']}")
 

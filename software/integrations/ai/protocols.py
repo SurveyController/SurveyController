@@ -23,9 +23,7 @@ __all__ = [
     "_CHAT_COMPLETIONS_SUFFIX",
     "_RESPONSES_SUFFIX",
     "_extract_chat_completion_text",
-    "_extract_json_dict",
     "_extract_responses_text",
-    "_is_ai_timeout_exception",
     "_is_endpoint_mismatch_error",
     "_normalize_endpoint_url",
     "_resolve_custom_endpoint",
@@ -140,16 +138,6 @@ def _extract_responses_text(data: Dict[str, Any]) -> str:
     raise RuntimeError("Responses API 返回内容为空")
 
 
-def _extract_json_dict(response: Any) -> Dict[str, Any]:
-    try:
-        payload = response.json()
-    except Exception:
-        return {}
-    if isinstance(payload, dict):
-        return payload
-    return {}
-
-
 def _should_retry_ai_request(exc: Exception) -> bool:
     if isinstance(
         exc,
@@ -168,12 +156,6 @@ def _should_retry_ai_request(exc: Exception) -> bool:
         status_code = int(getattr(response, "status_code", 0) or 0)
         return status_code in _AI_RETRYABLE_STATUS_CODES
     return False
-
-
-def _is_ai_timeout_exception(exc: Exception) -> bool:
-    return isinstance(
-        exc, (http_client.Timeout, http_client.ConnectTimeout, http_client.ReadTimeout)
-    )
 
 
 async def _aexecute_ai_request_with_retry(

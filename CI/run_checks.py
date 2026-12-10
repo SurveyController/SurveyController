@@ -52,6 +52,7 @@ def main() -> int:
         "Ruff": "CI.python_checks.ruff_check",
         "Python comments": "CI.python_checks.comment_check",
         "Policy": "CI.python_checks.policy_check",
+        "Dead code": "CI.python_checks.dead_code_check",
         "Types": "CI.python_checks.ty_check",
     }
     desktop_modules = {

@@ -6,8 +6,8 @@ from typing import Callable, Optional
 
 from surveycore.core.engine.stop_signal import StopSignalLike
 
-from software.application.run_phases import PauseReason
 from software.application.run_state_store import RunLifecycleState
+from software.core.engine.run_phases import PauseReason
 from software.core.engine.runtime_control_port import RuntimeControlPort
 
 

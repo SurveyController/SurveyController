@@ -5,10 +5,10 @@ import threading
 from typing import TYPE_CHECKING
 
 from software.application.run_parts.preparation_job import PreparationJob
-from software.application.run_phases import PauseReason
 from software.application.runtime_port import RunRuntimePort
 from software.core.config.schema import RuntimeConfig
 from software.core.engine.failure_reason import FailureReason
+from software.core.engine.run_phases import PauseReason
 
 if TYPE_CHECKING:
     from software.application.run_service import RunApplicationService

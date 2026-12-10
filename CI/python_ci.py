@@ -10,6 +10,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from CI.python_checks.comment_check import run_comment_check
+from CI.python_checks.dead_code_check import run_dead_code_check
 from CI.python_checks.policy_check import run_policy_check
 from CI.python_checks.common import (
     configure_console_encoding,
@@ -76,6 +77,7 @@ def main() -> int:
     ruff_format_issues, ruff_format_error = run_ruff_format_check(ruff_targets)
     comment_issues, comment_error = run_comment_check()
     policy_issues, policy_error = run_policy_check()
+    dead_code_issues, dead_code_error = run_dead_code_check()
     unicode_escape_issues = run_unicode_escape_check([ROOT_DIR / "CI"])
     ty_issues, ty_error = run_ty_check(target_dirs)
     unit_test_issue, coverage_summary = run_unit_tests()
@@ -94,6 +96,9 @@ def main() -> int:
     if policy_error:
         print(f"[ERROR] {policy_error}")
         return 2
+    if dead_code_error:
+        print(f"[ERROR] {dead_code_error}")
+        return 2
     if ty_error:
         print(f"[ERROR] {ty_error}")
         return 2
@@ -104,6 +109,7 @@ def main() -> int:
         + len(ruff_format_issues)
         + len(comment_issues)
         + len(policy_issues)
+        + len(dead_code_issues)
         + len(unicode_escape_issues)
         + len(ty_issues)
         + (1 if unit_test_issue else 0)
@@ -117,6 +123,7 @@ def main() -> int:
     print(f"[INFO] Ruff format diagnostics: {len(ruff_format_issues)}")
     print(f"[INFO] Python comment diagnostics: {len(comment_issues)}")
     print(f"[INFO] Policy diagnostics: {len(policy_issues)}")
+    print(f"[INFO] Dead code diagnostics: {len(dead_code_issues)}")
     print(f"[INFO] Unicode escape diagnostics: {len(unicode_escape_issues)}")
     print(f"[INFO] ty diagnostics: {len(ty_issues)}")
     print(f"[INFO] Unit test failures: {1 if unit_test_issue else 0}")
@@ -145,6 +152,7 @@ def main() -> int:
     print_issues("[Ruff format diagnostics]", ruff_format_issues)
     print_issues("[Python comment diagnostics]", comment_issues)
     print_issues("[Policy diagnostics]", policy_issues)
+    print_issues("[Dead code diagnostics]", dead_code_issues)
     print_issues("[Unicode escape diagnostics]", unicode_escape_issues)
     print_issues("[ty diagnostics]", ty_issues)
     if unit_test_issue:

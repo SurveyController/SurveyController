@@ -188,11 +188,6 @@ def _resolve_option_match(option_texts: Sequence[str], target: str) -> tuple[int
     return None, "未找到匹配选项"
 
 
-def _match_option_index(option_texts: Sequence[str], target: str) -> int | None:
-    selected_idx, _ = _resolve_option_match(option_texts, target)
-    return selected_idx
-
-
 def _set_single_choice_weight(entry: QuestionEntry, option_count: int, selected_idx: int) -> None:
     count = max(1, int(option_count or 1))
     weights = [100.0 if idx == selected_idx else 0.0 for idx in range(count)]

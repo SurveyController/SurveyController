@@ -23,11 +23,19 @@ FORBIDDEN_UI_SUBSTRINGS = (
 
 IMPORT_BOUNDARY_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("software/application", UI_FRAMEWORK_IMPORTS, "应用层禁止依赖 Qt 或 UI 模块"),
-    ("software/core", UI_FRAMEWORK_IMPORTS, "核心层禁止依赖 Qt 或 UI 模块"),
+    (
+        "software/core",
+        (*UI_FRAMEWORK_IMPORTS, "software.application", "software.app", *PLATFORM_PACKAGES),
+        "核心层禁止依赖 Qt、UI、应用层、启动层或具体平台包",
+    ),
     ("software/network", UI_FRAMEWORK_IMPORTS, "网络层禁止依赖 Qt 或 UI 模块"),
     ("software/network", PLATFORM_PACKAGES, "通用网络层禁止反向依赖平台包"),
     ("software/io", UI_FRAMEWORK_IMPORTS, "IO 层禁止依赖 Qt 或 UI 模块"),
-    ("software/providers", UI_FRAMEWORK_IMPORTS, "Provider 公共层禁止依赖 Qt 或 UI 模块"),
+    (
+        "software/providers",
+        (*UI_FRAMEWORK_IMPORTS, "software.application", "software.app", *PLATFORM_PACKAGES),
+        "Provider 公共层禁止依赖 Qt、UI、应用层、启动层或具体平台包",
+    ),
     ("wjx", ("tencent", "credamo", *UI_FRAMEWORK_IMPORTS), "wjx 平台包禁止跨平台或依赖 UI"),
     ("tencent", ("wjx", "credamo", *UI_FRAMEWORK_IMPORTS), "tencent 平台包禁止跨平台或依赖 UI"),
     ("credamo", ("wjx", "tencent", *UI_FRAMEWORK_IMPORTS), "credamo 平台包禁止跨平台或依赖 UI"),

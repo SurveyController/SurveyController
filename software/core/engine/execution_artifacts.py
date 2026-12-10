@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
+from surveycore.core.questions.schema import QuestionEntry
 from surveycore.core.reverse_fill import ReverseFillSpec
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -13,7 +13,7 @@ from software.core.task import ExecutionConfig
 class PreparedExecutionArtifacts:
     execution_config_template: ExecutionConfig
     survey_provider: str
-    question_entries: list[Any]
+    question_entries: list[QuestionEntry]
     questions_info: list[SurveyQuestionMeta]
     reverse_fill_spec: ReverseFillSpec | None
 

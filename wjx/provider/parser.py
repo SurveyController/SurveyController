@@ -10,7 +10,10 @@ from urllib.parse import urljoin
 from surveycore.providers.common import SURVEY_PROVIDER_WJX
 from surveycore.providers.contracts import SurveyDefinition, build_survey_definition
 from surveycore.providers.errors import SurveyNotOpenError, SurveyProviderStatusError
-from surveycore.wjx.provider.html_parser import extract_survey_title_from_html
+from surveycore.wjx.provider.html_parser import (
+    _normalize_html_text,
+    extract_survey_title_from_html,
+)
 from surveycore.wjx.provider.multilevel import MULTILEVEL_DROPDOWN, parse_multilevel_options
 from surveycore.wjx.provider.parser import (
     _PARSE_RETRY_ATTEMPTS,
@@ -30,7 +33,6 @@ from surveycore.wjx.provider.parser import (
 
 import software.network.http as http_client
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
-from software.providers.surveycore_compat import _normalize_html_text
 
 
 async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, url: str) -> None:

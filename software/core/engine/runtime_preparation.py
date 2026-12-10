@@ -12,6 +12,10 @@ from surveycore.core.questions.config import configure_probabilities, validate_q
 from surveycore.core.reverse_fill import ReverseFillSpec
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.errors import SurveyProviderStatusError
+from surveycore.wjx.provider.parser import (
+    _extract_allow_weixin,
+    _raise_wjx_page_state_errors,
+)
 
 from software.core.config.answer_datetime_window import (
     answer_datetime_window_to_epoch_ms,
@@ -39,7 +43,6 @@ from software.providers.common import (
     normalize_survey_provider,
     supports_answer_datetime_window,
 )
-from wjx.provider.parser import _extract_allow_weixin, _raise_wjx_page_state_errors
 
 
 def _resolve_thread_limit(config: RuntimeConfig) -> int:

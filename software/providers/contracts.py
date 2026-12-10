@@ -53,6 +53,20 @@ class ProviderParseResult:
     definition: SurveyDefinition | None = None
     failure: ProviderFailure | None = None
 
+    def __post_init__(self) -> None:
+        if not str(self.provider or "").strip():
+            raise ValueError("ProviderParseResult.provider 不能为空")
+        if (self.definition is None) == (self.failure is None):
+            raise ValueError("ProviderParseResult 必须且只能包含 definition 或 failure 之一")
+
+    @classmethod
+    def ok(cls, provider: str, definition: SurveyDefinition) -> ProviderParseResult:
+        return cls(provider=provider, definition=definition)
+
+    @classmethod
+    def err(cls, provider: str, failure: ProviderFailure) -> ProviderParseResult:
+        return cls(provider=provider, failure=failure)
+
     @property
     def succeeded(self) -> bool:
         return self.definition is not None and self.failure is None
@@ -64,6 +78,20 @@ class ProviderSubmissionResult:
     submitted: bool
     failure: ProviderFailure | None = None
 
+    def __post_init__(self) -> None:
+        if not str(self.provider or "").strip():
+            raise ValueError("ProviderSubmissionResult.provider 不能为空")
+        if self.submitted and self.failure is not None:
+            raise ValueError("ProviderSubmissionResult 不能同时标记 submitted=True 与 failure")
+
+    @classmethod
+    def ok(cls, provider: str, *, submitted: bool = True) -> ProviderSubmissionResult:
+        return cls(provider=provider, submitted=submitted)
+
+    @classmethod
+    def err(cls, provider: str, failure: ProviderFailure) -> ProviderSubmissionResult:
+        return cls(provider=provider, submitted=False, failure=failure)
+
     @property
     def succeeded(self) -> bool:
         return self.submitted and self.failure is None
@@ -73,6 +101,10 @@ class ProviderSubmissionResult:
 class SubmitProxyLease:
     address: str | None
     expire_ts: float = 0.0
+
+    def __post_init__(self) -> None:
+        if self.expire_ts < 0:
+            raise ValueError("SubmitProxyLease.expire_ts 不能为负数")
 
 
 SubmitProxyLeaseFactory = Callable[[], Awaitable[SubmitProxyLease]]

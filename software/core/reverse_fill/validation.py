@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any, Callable, Dict, List, Optional
 
 from surveycore.core.questions.default_builder import build_default_question_entries
-from surveycore.core.questions.schema import QuestionEntry
+from surveycore.core.questions.schema import QuestionEntry, _infer_option_count
 from surveycore.core.questions.validation import validate_question_config
 from surveycore.core.reverse_fill.actions import build_reverse_fill_action
 from surveycore.core.reverse_fill.parser import (
@@ -37,7 +37,6 @@ from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_que
 
 from software.core.config.schema import RuntimeConfig
 from software.providers.common import SURVEY_PROVIDER_WJX, normalize_survey_provider
-from software.providers.surveycore_compat import _infer_option_count
 
 
 class ReverseFillValidationCancelled(RuntimeError):

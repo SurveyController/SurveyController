@@ -14,7 +14,7 @@ from surveycore.core.engine.async_status_bus import AsyncStatusBus
 
 from software.core.engine.async_http_submitter import AsyncHttpSubmitter
 from software.core.engine.async_runtime_loop import AsyncSlotRunner
-from software.core.engine.engine_state import EngineState
+from software.core.engine.engine_state import EngineState, validate_engine_state_transition
 from software.core.engine.runtime_control_port import RuntimeControlPort
 from software.core.engine.task_registry import TaskRegistry
 from software.core.task import ExecutionConfig, ExecutionState
@@ -76,6 +76,9 @@ class AsyncRuntimeEngine:
     def engine_state(self) -> EngineState:
         with self._lifecycle_lock:
             return self._engine_state
+
+    def _set_engine_state_locked(self, target: EngineState) -> None:
+        self._engine_state = validate_engine_state_transition(self._engine_state, target)
 
     def start(self) -> None:
         wait_for_existing_loop = False
@@ -146,19 +149,19 @@ class AsyncRuntimeEngine:
                     else:
                         with self._lifecycle_lock:
                             self._thread = None
-                            self._engine_state = EngineState.OPEN
+                            self._set_engine_state_locked(EngineState.OPEN)
 
             thread = threading.Thread(target=_runner, daemon=True, name="AsyncRuntimeEngine")
             with self._lifecycle_lock:
                 self._thread = thread
-                self._engine_state = EngineState.RUNNING
+                self._set_engine_state_locked(EngineState.RUNNING)
             try:
                 thread.start()
             except Exception:
                 with self._lifecycle_lock:
                     if self._thread is thread:
                         self._thread = None
-                        self._engine_state = EngineState.OPEN
+                        self._set_engine_state_locked(EngineState.OPEN)
                 raise
         self._loop_ready.wait()
         if self._loop_start_error is not None:
@@ -170,7 +173,7 @@ class AsyncRuntimeEngine:
             if loop is None or self._loop is loop or self._thread is threading.current_thread():
                 self._loop = None
                 self._thread = None
-                self._engine_state = EngineState.CLOSED
+                self._set_engine_state_locked(EngineState.CLOSED)
 
     def _submit(self, coro: Coroutine[Any, Any, _ResultT]) -> concurrent.futures.Future[_ResultT]:
         try:
@@ -368,7 +371,7 @@ class AsyncRuntimeEngine:
         with self._start_lock, self._lifecycle_lock:
             if self._engine_state is EngineState.CLOSED:
                 return
-            self._engine_state = EngineState.STOPPING
+            self._set_engine_state_locked(EngineState.STOPPING)
             thread = self._thread
             loop = self._loop
             future = self._run_future

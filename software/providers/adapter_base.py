@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import concurrent.futures
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable
 
 import httpx
+from surveycore.core.engine.stop_signal import StopSignalLike
+from surveycore.core.user_agent import UserAgentProfile
 from surveycore.providers.contracts import SurveyDefinition
 from surveycore.providers.errors import (
     SubmissionVerificationRequiredError,
@@ -19,6 +21,7 @@ from software.providers.contracts import (
     ProviderParseResult,
     ProviderSubmissionRejectedError,
     ProviderSubmissionResult,
+    SubmitProxyLeaseFactory,
 )
 
 ParseSurveyHook = Callable[[str], Awaitable[SurveyDefinition]]
@@ -40,24 +43,21 @@ class CallableProviderAdapter:
         try:
             definition = await self._hooks.parse_survey(url)
         except Exception as exc:
-            return ProviderParseResult(
-                provider=self.provider,
-                failure=_provider_failure(self.provider, exc),
-            )
-        return ProviderParseResult(provider=self.provider, definition=definition)
+            return ProviderParseResult.err(self.provider, _provider_failure(self.provider, exc))
+        return ProviderParseResult.ok(self.provider, definition)
 
     async def fill_survey_http_async(
         self,
         config: ExecutionConfig,
         state: ExecutionState,
         *,
-        stop_signal: Any = None,
+        stop_signal: StopSignalLike | None = None,
         thread_name: str = "",
-        psycho_plan: Any = None,
+        psycho_plan: object | None = None,
         proxy_address: str | None = None,
         user_agent: str | None = None,
-        user_agent_profile: Any = None,
-        submit_proxy_lease_factory: Any = None,
+        user_agent_profile: UserAgentProfile | None = None,
+        submit_proxy_lease_factory: SubmitProxyLeaseFactory | None = None,
     ) -> ProviderSubmissionResult:
         try:
             submitted = bool(
@@ -74,12 +74,11 @@ class CallableProviderAdapter:
                 )
             )
         except Exception as exc:
-            return ProviderSubmissionResult(
-                provider=self.provider,
-                submitted=False,
-                failure=_provider_failure(self.provider, exc),
+            return ProviderSubmissionResult.err(
+                self.provider,
+                _provider_failure(self.provider, exc),
             )
-        return ProviderSubmissionResult(provider=self.provider, submitted=submitted)
+        return ProviderSubmissionResult.ok(self.provider, submitted=submitted)
 
 
 __all__ = [
