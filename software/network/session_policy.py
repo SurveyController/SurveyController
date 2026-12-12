@@ -183,7 +183,6 @@ def _merge_fetched_proxy_leases_locked(
             logging.info("已跳过本地临时屏蔽中的新代理：%s", mask_proxy_for_log(lease.address))
             continue
         if lease.address in existing:
-            logging.info("已跳过重复或正在占用的新代理：%s", mask_proxy_for_log(lease.address))
             continue
         if selected is None:
             selected = lease

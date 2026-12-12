@@ -3,14 +3,12 @@ from concurrent.futures import Future
 from typing import Any, Optional, cast
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 from qfluentwidgets import (
     ComboBox,
     ExpandGroupSettingCard,
     FluentIcon,
-    HyperlinkButton,
     IndeterminateProgressRing,
-    InfoBarIcon,
     InfoBarPosition,
     LineEdit,
     PasswordLineEdit,
@@ -24,7 +22,6 @@ from software.application.ports import AiSettingsPort
 from software.core.config.schema import RuntimeConfig
 from software.logging.log_utils import log_suppressed_exception
 from software.ui.helpers.message_bar import InfoBar
-from software.ui.widgets.full_width_infobar import FullWidthInfoBar
 from software.ui.workers.ai_test_worker import ai_test_result
 
 
@@ -110,34 +107,6 @@ class RuntimeAISection(QObject):
         self._ai_loading = False
 
     def _build_ui(self, ai_config):
-        self.ai_privacy_bar = FullWidthInfoBar(
-            InfoBarIcon.INFORMATION,
-            "AI 配置保存在本地；调用时向所选服务发送题目、提示词和 API Key。",
-            "",
-            orient=Qt.Orientation.Horizontal,
-            isClosable=False,
-            duration=-1,
-            position=InfoBarPosition.NONE,
-            parent=self.group,
-        )
-        self.ai_privacy_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.ai_privacy_bar.setMinimumWidth(0)
-        self.ai_privacy_bar.setMaximumWidth(16777215)
-        self.ai_privacy_bar.contentLabel.setVisible(False)
-        self.ai_privacy_bar_spacer = QWidget(self.ai_privacy_bar)
-        self.ai_privacy_bar_spacer.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
-        )
-        self.ai_privacy_tutorial_link = HyperlinkButton(
-            FluentIcon.LINK,
-            "https://surveydoc.hungrym0.com/api-key-configuration.html#api-key-%E9%85%8D%E7%BD%AE",
-            "使用教程",
-            self.ai_privacy_bar,
-        )
-        self.ai_privacy_bar.addWidget(self.ai_privacy_bar_spacer, 1)
-        self.ai_privacy_bar.addWidget(self.ai_privacy_tutorial_link)
-        self.group.addSettingCard(self.ai_privacy_bar)
-
         self.ai_provider_card = SettingCard(
             FluentIcon.CLOUD,
             "AI 服务提供商",
