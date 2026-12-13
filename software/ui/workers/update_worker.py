@@ -33,13 +33,10 @@ class UpdateCheckWorker(QObject):
                 logging.debug("后台更新检查已取消")
                 return
             has_update = bool(update_info.get("has_update", False))
-            status = str(update_info.get("status", "unknown"))
-
             if has_update:
                 logging.info("发现新版本: %s", update_info.get("version", "unknown"))
             else:
-                logging.debug("更新检查状态: %s", status)
-
+                logging.debug("更新检查状态: %s", str(update_info.get("status", "unknown")))
             self.finished.emit(has_update, update_info)
         except Exception as exc:
             if self._is_interrupted():

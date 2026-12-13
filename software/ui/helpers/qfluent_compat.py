@@ -16,16 +16,16 @@ _SHARED_STYLE_WATCHER: QObject | None = None
 
 class _CombinedStyleSheetWatcher(QObject):
     def eventFilter(self, obj: QObject, e: QEvent) -> bool:
+        if not isinstance(obj, QWidget):
+            return False
         ev_type = e.type()
-        if ev_type == QEvent.Type.Paint:
-            if isinstance(obj, QWidget) and obj.property("dirty-qss"):
-                obj.setProperty("dirty-qss", False)
-                manager = _qfw_style_sheet.styleSheetManager
-                if obj in manager.widgets:
-                    obj.setStyleSheet(_qfw_style_sheet.getStyleSheet(manager.source(obj)))
-        elif ev_type == QEvent.Type.DynamicPropertyChange and isinstance(obj, QWidget):
-            prop_event = cast(QDynamicPropertyChangeEvent, e)
-            name = bytes(prop_event.propertyName().data()).decode()
+        if ev_type == QEvent.Type.Paint and obj.property("dirty-qss"):
+            obj.setProperty("dirty-qss", False)
+            manager = _qfw_style_sheet.styleSheetManager
+            if obj in manager.widgets:
+                obj.setStyleSheet(_qfw_style_sheet.getStyleSheet(manager.source(obj)))
+        elif ev_type == QEvent.Type.DynamicPropertyChange:
+            name = bytes(cast(QDynamicPropertyChangeEvent, e).propertyName().data()).decode()
             custom_cls = _qfw_style_sheet.CustomStyleSheet
             if name in (custom_cls.LIGHT_QSS_KEY, custom_cls.DARK_QSS_KEY):
                 _qfw_style_sheet.addStyleSheet(obj, custom_cls(obj))
@@ -36,8 +36,7 @@ def _current_qss_theme_key(theme: Theme) -> tuple[str, str, tuple[str, ...]]:
     resolved = qconfig.theme if theme == Theme.AUTO else theme
     color_val = qconfig.themeColor.value
     color_name = color_val.name() if hasattr(color_val, "name") else str(color_val)
-    fonts = tuple(qconfig.get(qconfig.fontFamilies) or ())
-    return str(resolved), color_name, fonts
+    return str(resolved), color_name, tuple(qconfig.get(qconfig.fontFamilies) or ())
 
 
 def install_qfluent_stylesheet_cache() -> None:
@@ -54,27 +53,21 @@ def install_qfluent_stylesheet_cache() -> None:
     sheet_file_cls = style_mod.StyleSheetFile
     compose_cls = style_mod.StyleSheetCompose
     custom_cls = style_mod.CustomStyleSheet
-    manager_cls = style_mod.StyleSheetManager
 
     def _cached_from_file(file: Any) -> str:
         if isinstance(file, str) and file.startswith(":/"):
-            cached = _RAW_QSS_CACHE.get(file)
-            if cached is not None:
-                return cached
-            content = orig_from_file(file)
-            _RAW_QSS_CACHE[file] = content
-            return content
+            if file not in _RAW_QSS_CACHE:
+                _RAW_QSS_CACHE[file] = orig_from_file(file)
+            return _RAW_QSS_CACHE[file]
         return orig_from_file(file)
 
     def _cached_render_qss(qss: str) -> str:
-        resolved, color_name, fonts = _current_qss_theme_key(Theme.AUTO)
-        cache_key = (qss, resolved, color_name, fonts)
-        cached = _RENDERED_QSS_CACHE.get(cache_key)
-        if cached is not None:
+        cache_key = (qss, *_current_qss_theme_key(Theme.AUTO))
+        if (cached := _RENDERED_QSS_CACHE.get(cache_key)) is not None:
             return cached
-        rendered = orig_render_qss(qss)
         if len(_RENDERED_QSS_CACHE) >= 512:
             _RENDERED_QSS_CACHE.clear()
+        rendered = orig_render_qss(qss)
         _RENDERED_QSS_CACHE[cache_key] = rendered
         return rendered
 
@@ -82,16 +75,14 @@ def install_qfluent_stylesheet_cache() -> None:
         if isinstance(source, str):
             source = sheet_file_cls(source)
         if isinstance(source, (fluent_sheet_cls, sheet_file_cls)):
-            resolved, color_name, fonts = _current_qss_theme_key(theme)
             path = source.path(theme)
             if isinstance(path, str) and path.startswith(":/"):
-                cache_key = (path, resolved, color_name, fonts)
-                cached = _SHEET_RENDER_CACHE.get(cache_key)
-                if cached is not None:
+                cache_key = (path, *_current_qss_theme_key(theme))
+                if (cached := _SHEET_RENDER_CACHE.get(cache_key)) is not None:
                     return cached
-                rendered = _cached_render_qss(_cached_from_file(path))
                 if len(_SHEET_RENDER_CACHE) >= 512:
                     _SHEET_RENDER_CACHE.clear()
+                rendered = _cached_render_qss(_cached_from_file(path))
                 _SHEET_RENDER_CACHE[cache_key] = rendered
                 return rendered
         return orig_get_sheet(source, theme)
@@ -105,8 +96,7 @@ def install_qfluent_stylesheet_cache() -> None:
                 _SHARED_STYLE_WATCHER = _CombinedStyleSheetWatcher()
             widget.installEventFilter(_SHARED_STYLE_WATCHER)
             self.widgets[widget] = compose_cls([source, custom_cls(widget)])
-            return
-        if not reset:
+        elif not reset:
             self.source(widget).add(source)
         else:
             self.widgets[widget] = compose_cls([source, custom_cls(widget)])
@@ -114,17 +104,7 @@ def install_qfluent_stylesheet_cache() -> None:
     style_mod.getStyleSheetFromFile = _cached_from_file
     style_mod.renderQss = _cached_render_qss
     style_mod.getStyleSheet = _cached_get_style_sheet
-    manager_cls.register = _fast_register
-
-
-class QFluentCompat:
-    @staticmethod
-    def set_indeterminate_progress_active(ring, active: bool) -> None:
-        set_indeterminate_progress_ring_active(ring, active)
-
-    @staticmethod
-    def mask_parent(parent: QWidget | None) -> QWidget:
-        return resolve_mask_dialog_parent(parent)
+    style_mod.StyleSheetManager.register = _fast_register
 
 
 def set_indeterminate_progress_ring_active(ring, active: bool) -> None:
@@ -140,7 +120,11 @@ def set_indeterminate_progress_ring_active(ring, active: bool) -> None:
 def resolve_mask_dialog_parent(parent: QWidget | None) -> QWidget:
     if parent is not None:
         return parent.window()
-    active = QApplication.activeWindow()
-    if active is None:
+    if (active := QApplication.activeWindow()) is None:
         raise ValueError("弹窗必须指定所属窗口")
     return active
+
+
+class QFluentCompat:
+    set_indeterminate_progress_active = staticmethod(set_indeterminate_progress_ring_active)
+    mask_parent = staticmethod(resolve_mask_dialog_parent)

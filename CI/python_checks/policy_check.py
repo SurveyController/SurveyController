@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import ast
-import os
-import subprocess
 from pathlib import Path
 
-from CI.python_checks.common import ROOT_DIR, configure_console_encoding, format_path, print_issues
+from CI.python_checks.common import ROOT_DIR, format_path, list_git_python_files, run_check_cli
 
 UI_FRAMEWORK_IMPORTS = ("PySide6", "qfluentwidgets", "software.ui")
 PLATFORM_PACKAGES = ("wjx", "tencent", "credamo")
@@ -55,123 +53,71 @@ def _iter_import_entries(tree: ast.AST) -> list[tuple[int, int, tuple[str, ...]]
                 (node.lineno, node.col_offset + 1, (alias.name,)) for alias in node.names
             )
         elif isinstance(node, ast.ImportFrom) and node.module:
-            candidates = [node.module]
-            candidates.extend(f"{node.module}.{alias.name}" for alias in node.names)
-            entries.append((node.lineno, node.col_offset + 1, tuple(candidates)))
+            entries.append(
+                (
+                    node.lineno,
+                    node.col_offset + 1,
+                    (node.module, *(f"{node.module}.{a.name}" for a in node.names)),
+                )
+            )
     return entries
 
 
 def _first_forbidden_name(names: tuple[str, ...], prefixes: tuple[str, ...]) -> str | None:
-    for name in names:
-        if _matches_prefix(name, prefixes):
-            return name
-    return None
+    return next((name for name in names if _matches_prefix(name, prefixes)), None)
 
 
 def find_policy_issues(path: Path, root: Path = ROOT_DIR) -> list[dict]:
     rel = path.relative_to(root).as_posix()
-    source = path.read_text(encoding="utf-8")
-    tree = ast.parse(source, filename=str(path))
-    issues: list[dict] = []
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     display_path = format_path(path) if root == ROOT_DIR else rel
-
     imports = _iter_import_entries(tree)
+    issues: list[dict] = []
+
+    def _add(row: int, col: int, message: str) -> None:
+        issues.append(
+            {"phase": "policy", "path": display_path, "row": row, "column": col, "message": message}
+        )
+
     for prefix, forbidden, reason in IMPORT_BOUNDARY_RULES:
         if rel == prefix or rel.startswith(f"{prefix}/"):
             for row, col, names in imports:
-                hit = _first_forbidden_name(names, forbidden)
-                if hit:
-                    issues.append(
-                        {
-                            "phase": "policy",
-                            "path": display_path,
-                            "row": row,
-                            "column": col,
-                            "message": f"{reason}：{hit}",
-                        }
-                    )
+                if hit := _first_forbidden_name(names, forbidden):
+                    _add(row, col, f"{reason}：{hit}")
 
-    if any(
-        rel == runtime_root or rel.startswith(f"{runtime_root}/") for runtime_root in RUNTIME_ROOTS
-    ):
+    if any(rel == r or rel.startswith(f"{r}/") for r in RUNTIME_ROOTS):
         for row, col, names in imports:
-            hit = _first_forbidden_name(names, BROWSER_AUTOMATION_IMPORTS)
-            if hit:
-                issues.append(
-                    {
-                        "phase": "policy",
-                        "path": display_path,
-                        "row": row,
-                        "column": col,
-                        "message": f"禁止引入浏览器自动化依赖：{hit}",
-                    }
-                )
+            if hit := _first_forbidden_name(names, BROWSER_AUTOMATION_IMPORTS):
+                _add(row, col, f"禁止引入浏览器自动化依赖：{hit}")
 
     if rel.startswith("software/ui/"):
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                lower_value = node.value.lower()
+                lower = node.value.lower()
                 for token, message in FORBIDDEN_UI_SUBSTRINGS:
-                    if token in lower_value:
-                        issues.append(
-                            {
-                                "phase": "policy",
-                                "path": display_path,
-                                "row": node.lineno,
-                                "column": node.col_offset + 1,
-                                "message": message,
-                            }
-                        )
+                    if token in lower:
+                        _add(node.lineno, node.col_offset + 1, message)
 
     return issues
 
 
 def run_policy_check(root: Path = ROOT_DIR) -> tuple[list[dict], str | None]:
-    try:
-        result = subprocess.run(
-            [
-                "git",
-                "ls-files",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "--",
-                "*.py",
-                "*.pyi",
-                "*.pyw",
-            ],
-            cwd=root,
-            capture_output=True,
-            check=True,
-        )
-    except subprocess.CalledProcessError as exc:
-        return [], f"Git 列出 Python 文件失败：{os.fsdecode(exc.stderr).strip()}"
-    except OSError as exc:
-        return [], f"无法运行 Git 列出 Python 文件：{exc}"
-
+    paths, error = list_git_python_files(root)
+    if error:
+        return [], error
     issues: list[dict] = []
-    paths = set(os.fsdecode(result.stdout).split("\0"))
-    for name in sorted(paths - {""}):
-        path = root / name
+    for path in paths:
         try:
             issues.extend(find_policy_issues(path, root=root))
         except FileNotFoundError:
             continue
         except (OSError, SyntaxError, ValueError) as exc:
-            return issues, f"无法扫描 {name} 的策略规则：{exc}"
+            return issues, f"无法扫描 {path.relative_to(root).as_posix()} 的策略规则：{exc}"
     return issues, None
 
 
 def main() -> int:
-    configure_console_encoding()
-    issues, error = run_policy_check()
-    print(f"[INFO] Policy diagnostics: {len(issues)}")
-    print_issues("[Policy diagnostics]", issues)
-    if error:
-        print(f"[ERROR] {error}")
-        return 2
-    return 1 if issues else 0
+    return run_check_cli("Policy diagnostics", run_policy_check)
 
 
 if __name__ == "__main__":

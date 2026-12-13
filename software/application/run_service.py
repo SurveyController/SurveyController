@@ -20,23 +20,29 @@ from software.application.ports import (
 )
 from software.application.run_parts.preparation_job import PreparationJob
 from software.application.run_parts.run_lifecycle import RunLifecycleCoordinator
-from software.application.run_parts.runtime_random_ip import (
-    RandomIpRuntimeService,
-)
+from software.application.run_parts.runtime_random_ip import RandomIpRuntimeService
 from software.application.run_parts.runtime_shutdown import (
     request_shutdown_for_close,
     shutdown_for_close,
     wait_for_shutdown,
 )
-from software.application.run_parts.runtime_status import (
-    RuntimeProjection,
-    monitor_runtime,
-)
+from software.application.run_parts.runtime_status import RuntimeProjection, monitor_runtime
 from software.application.run_state_store import RunStateStore
 from software.application.runtime_port import RunRuntimePort
 from software.core.config.schema import RuntimeConfig
 from software.core.engine.execution_artifacts import PreparedExecutionArtifacts
 from software.core.task import ExecutionConfig, ExecutionState, ProxyLease
+
+
+class _LifecycleFlag:
+    def __init__(self, attr: str) -> None:
+        self._attr = attr
+
+    def __get__(self, obj: Any, objtype: type | None = None) -> bool:
+        return bool(getattr(obj._state_store.lifecycle, self._attr))
+
+    def __set__(self, obj: Any, value: bool) -> None:
+        setattr(obj._state_store.lifecycle, self._attr, bool(value))
 
 
 class _ProxyStateAdapter:
@@ -64,6 +70,11 @@ class _ProxyStateAdapter:
 
 
 class RunApplicationService(RandomIpRuntimeService):
+    running = _LifecycleFlag("running")
+    _stopping = _LifecycleFlag("stopping")
+    _starting = _LifecycleFlag("starting")
+    _initializing = _LifecycleFlag("initializing")
+
     def __init__(
         self,
         *,
@@ -118,14 +129,6 @@ class RunApplicationService(RandomIpRuntimeService):
         self._dispatch_async(callback)
 
     @property
-    def running(self) -> bool:
-        return bool(self._state_store.lifecycle.running)
-
-    @running.setter
-    def running(self, value: bool) -> None:
-        self._state_store.lifecycle.running = bool(value)
-
-    @property
     def _paused_state(self) -> bool:
         return bool(self._state_store.lifecycle.paused)
 
@@ -135,30 +138,6 @@ class RunApplicationService(RandomIpRuntimeService):
         if not value:
             self._state_store.lifecycle.pause_reason = ""
             self._state_store.lifecycle.pause_reason_code = ""
-
-    @property
-    def _stopping(self) -> bool:
-        return bool(self._state_store.lifecycle.stopping)
-
-    @_stopping.setter
-    def _stopping(self, value: bool) -> None:
-        self._state_store.lifecycle.stopping = bool(value)
-
-    @property
-    def _starting(self) -> bool:
-        return bool(self._state_store.lifecycle.starting)
-
-    @_starting.setter
-    def _starting(self, value: bool) -> None:
-        self._state_store.lifecycle.starting = bool(value)
-
-    @property
-    def _initializing(self) -> bool:
-        return bool(self._state_store.lifecycle.initializing)
-
-    @_initializing.setter
-    def _initializing(self, value: bool) -> None:
-        self._state_store.lifecycle.initializing = bool(value)
 
     def _proxy_callbacks_active(self) -> bool:
         return not self._closing
@@ -182,8 +161,7 @@ class RunApplicationService(RandomIpRuntimeService):
         self._dispatch(
             lambda value=bool(enabled): (
                 self._state_store.update_runtime_settings(
-                    random_ip_enabled=value,
-                    lock_threads=self.threads_update_locked(),
+                    random_ip_enabled=value, lock_threads=self.threads_update_locked()
                 )
                 if not self._closing
                 else None
@@ -192,12 +170,7 @@ class RunApplicationService(RandomIpRuntimeService):
 
     def notify_random_ip_loading(self, loading: bool, message: str = "") -> None:
         self.apply_runtime_patch(
-            {
-                "random_ip": {
-                    "loading": bool(loading),
-                    "loading_stage": str(message or ""),
-                }
-            }
+            {"random_ip": {"loading": bool(loading), "loading_stage": str(message or "")}}
         )
 
     def load_saved_config(self, path: str | None = None, *, strict: bool = False) -> RuntimeConfig:
@@ -206,34 +179,18 @@ class RunApplicationService(RandomIpRuntimeService):
         return cfg
 
     def save_config(
-        self,
-        config: RuntimeConfig,
-        path: str | None = None,
-        *,
-        include_secrets: bool = False,
+        self, config: RuntimeConfig, path: str | None = None, *, include_secrets: bool = False
     ) -> str:
         self._last_loaded_config = config
-        return self._configuration_service.save(
-            config,
-            path,
-            include_secrets=include_secrets,
-        )
+        return self._configuration_service.save(config, path, include_secrets=include_secrets)
 
-    def save_current_config(
-        self,
-        path: str | None = None,
-        *,
-        include_secrets: bool = False,
-    ) -> str:
+    def save_current_config(self, path: str | None = None, *, include_secrets: bool = False) -> str:
         return self._configuration_service.save(
-            self._last_loaded_config,
-            path,
-            include_secrets=include_secrets,
+            self._last_loaded_config, path, include_secrets=include_secrets
         )
 
     def _prepare_engine_state(
-        self,
-        proxy_pool: list[ProxyLease],
+        self, proxy_pool: list[ProxyLease]
     ) -> tuple[ExecutionConfig, ExecutionState]:
         prepared = self._prepared_execution_artifacts
         if prepared is None:
@@ -242,15 +199,10 @@ class RunApplicationService(RandomIpRuntimeService):
         execution_config.proxy_ip_pool = (
             deque(proxy_pool) if execution_config.random_proxy_ip_enabled else deque()
         )
-        return (
-            execution_config,
-            ExecutionState(config=execution_config, stop_event=self.stop_event),
-        )
+        return execution_config, ExecutionState(config=execution_config, stop_event=self.stop_event)
 
     def _start_with_initialization_gate(
-        self,
-        config: RuntimeConfig,
-        proxy_pool: list[ProxyLease],
+        self, config: RuntimeConfig, proxy_pool: list[ProxyLease]
     ) -> None:
         if self.stop_event.is_set():
             self._starting = False
@@ -263,9 +215,7 @@ class RunApplicationService(RandomIpRuntimeService):
     def _fail_start(self, stop_signal: threading.Event, category: str, detail: str) -> None:
         if self._closing or stop_signal is not self.stop_event or stop_signal.is_set():
             return
-        self._starting = False
-        self._initializing = False
-        self.running = False
+        self._starting = self._initializing = self.running = False
         stop_signal.set()
         self._prepared_execution_artifacts = None
         self._state_store.apply_runtime_patch(
@@ -316,36 +266,27 @@ class RunApplicationService(RandomIpRuntimeService):
         self._last_loaded_config = config
 
         run_future = self._async_engine_client.start_run(
-            execution_config,
-            execution_state,
-            runtime_bridge=self.runtime_port,
+            execution_config, execution_state, runtime_bridge=self.runtime_port
         )
         self.running = True
-        self._starting = False
-        self._initializing = False
-        self._stopping = False
+        self._starting = self._initializing = self._stopping = False
+        target_num = int(execution_config.target_num or 0)
         self._state_store.apply_runtime_patch(
             {
                 "phase": "running",
                 "running": True,
                 "paused": False,
                 "stopping": False,
-                "initialization": {
-                    "active": False,
-                    "stage": "",
-                },
+                "initialization": {"active": False, "stage": ""},
                 "threads": {
                     "num_threads": worker_count,
-                    "per_thread_target": math.ceil(
-                        float(max(0, execution_config.target_num or 0)) / float(worker_count)
-                    )
-                    if int(execution_config.target_num or 0) > 0
+                    "per_thread_target": math.ceil(float(max(0, target_num)) / float(worker_count))
+                    if target_num > 0
                     else 0,
                 },
             }
         )
         self._start_status_snapshot_monitor(execution_state)
-
         self.worker_threads = []
         monitor = threading.Thread(
             target=self._wait_for_async_run,
@@ -361,7 +302,6 @@ class RunApplicationService(RandomIpRuntimeService):
         previous = self._status_snapshot_monitor_thread
         if isinstance(previous, threading.Thread) and previous.is_alive():
             previous.join(timeout=0.5)
-
         monitor = threading.Thread(
             target=self._status_snapshot_monitor_loop,
             args=(execution_state, self.stop_event),
@@ -423,9 +363,7 @@ class RunApplicationService(RandomIpRuntimeService):
 
     def _on_run_finished(self, *, emit_ui: bool = True) -> None:
         self.stop_event.set()
-        self._stopping = False
-        self.running = False
-        self._initializing = False
+        self._stopping = self.running = self._initializing = False
         self.runtime_port.resume_run()
         self._runtime_projection.publish(emit=emit_ui)
         if emit_ui and not self._closing:

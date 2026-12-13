@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRegularExpression, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QRegularExpressionValidator
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
+from PySide6.QtWidgets import QSizePolicy, QWidget
 from qfluentwidgets import BodyLabel, ComboBox, FluentIcon, LineEdit
 
 from software.ui.helpers.theme_style import apply_font
+from software.ui.pages.workbench.shared.layout_helpers import hbox
 
 from .utils import _apply_label_color
 
@@ -63,10 +64,7 @@ class FillModeSelector(QWidget):
         self._current_mode = FILL_MODE_NONE
         self._group_proxy = _ModeGroupProxy(self)
         self._ai_proxy = _AiFlagProxy(self)
-
-        self._row_layout = QHBoxLayout(self)
-        self._row_layout.setContentsMargins(0, 0, 0, 0)
-        self._row_layout.setSpacing(8)
+        self._row_layout = hbox(self, margins=0, spacing=8)
 
         if leading_label is not None:
             label = BodyLabel(leading_label, self)
@@ -77,34 +75,26 @@ class FillModeSelector(QWidget):
 
         self.combo = ComboBox(self)
         self.combo.setFixedWidth(134)
-        modes = (
+        for route_key, text, icon in (
             (FILL_MODE_NONE, list_label, FluentIcon.EDIT),
             (FILL_MODE_AI, "AI 生成", FluentIcon.ROBOT),
             (FILL_MODE_NAME, "随机姓名", FluentIcon.PEOPLE),
             (FILL_MODE_MOBILE, "随机手机号", FluentIcon.PHONE),
             (FILL_MODE_ID_CARD, "随机身份证", FluentIcon.CERTIFICATE),
             (FILL_MODE_INTEGER, "随机整数", FluentIcon.TAG),
-        )
-        for route_key, text, icon in modes:
+        ):
             self.combo.addItem(text, icon=icon, userData=route_key)
         self._row_layout.addWidget(self.combo)
 
         self.range_widget = QWidget(self)
         self.range_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
         self.range_widget.setAutoFillBackground(False)
-        range_layout = QHBoxLayout(self.range_widget)
-        range_layout.setContentsMargins(0, 0, 0, 0)
-        range_layout.setSpacing(6)
-
         self.min_edit = self._create_int_edit(min_value, "最小值")
         self.max_edit = self._create_int_edit(max_value, "最大值")
         sep = BodyLabel("—", self.range_widget)
         apply_font(sep, px=12)
         _apply_label_color(sep, "#666666", "#a6a6a6")
-
-        range_layout.addWidget(self.min_edit)
-        range_layout.addWidget(sep)
-        range_layout.addWidget(self.max_edit)
+        hbox(self.range_widget, margins=0, spacing=6, items=(self.min_edit, sep, self.max_edit))
         self._row_layout.addWidget(self.range_widget)
 
         self._trailing_spacer = QWidget(self)
@@ -119,8 +109,7 @@ class FillModeSelector(QWidget):
         self.set_mode(FILL_MODE_NONE, emit=False)
 
     def add_inline_widget(self, widget: QWidget, stretch: int = 0) -> None:
-        insert_pos = max(0, self._row_layout.count() - 1)
-        self._row_layout.insertWidget(insert_pos, widget, stretch)
+        self._row_layout.insertWidget(max(0, self._row_layout.count() - 1), widget, stretch)
 
     def set_trailing_stretch(self, enabled: bool) -> None:
         self._trailing_spacer.setVisible(enabled)

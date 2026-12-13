@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import threading
+from collections.abc import Callable
 from importlib import resources
 from typing import Any
 
@@ -32,13 +33,13 @@ _PROVINCE_SUFFIXES = (
     "省",
     "市",
 )
-_CITY_SUFFIXES = (
-    "特别行政区",
-    "自治州",
-    "地区",
-    "盟",
-    "市",
-)
+_CITY_SUFFIXES = ("特别行政区", "自治州", "地区", "盟", "市")
+
+_AREA_CODES_CACHE: dict[str, Any] | None = None
+_SUPPORTED_CODES_CACHE: tuple[set[str], bool] | None = None
+_BENEFIT_CACHE_LOCK = threading.RLock()
+_BENEFIT_SUPPORTED_AREAS_CACHE: list[dict[str, Any]] | None = None
+_BENEFIT_CITY_CODE_INDEX_CACHE: dict[str, str] | None = None
 
 
 def _read_asset_text(filename: str) -> str:
@@ -53,31 +54,21 @@ def _read_asset_text(filename: str) -> str:
         return ""
 
 
-_AREA_CODES_CACHE: dict[str, Any] | None = None
-_SUPPORTED_CODES_CACHE: tuple[set[str], bool] | None = None
-_BENEFIT_CACHE_LOCK = threading.RLock()
-_BENEFIT_SUPPORTED_AREAS_CACHE: list[dict[str, Any]] | None = None
-_BENEFIT_CITY_CODE_INDEX_CACHE: dict[str, str] | None = None
+def _strip_suffixes(name: Any, suffixes: tuple[str, ...]) -> str:
+    text = re.sub(r"\s+", "", str(name or "").strip())
+    for suffix in suffixes:
+        if text.endswith(suffix):
+            return text[: -len(suffix)]
+    return text
 
 
 def _normalize_province_name(name: Any) -> str:
-    text = re.sub(r"\s+", "", str(name or "").strip())
-    for suffix in _PROVINCE_SUFFIXES:
-        if text.endswith(suffix):
-            text = text[: -len(suffix)]
-            break
-    return text
+    return _strip_suffixes(name, _PROVINCE_SUFFIXES)
 
 
 def _normalize_city_name(name: Any) -> str:
     text = re.sub(r"\s+", "", str(name or "").strip())
-    if text == "市辖区":
-        return text
-    for suffix in _CITY_SUFFIXES:
-        if text.endswith(suffix):
-            text = text[: -len(suffix)]
-            break
-    return text
+    return text if text == "市辖区" else _strip_suffixes(text, _CITY_SUFFIXES)
 
 
 def _normalize_area_code(area_code: Any) -> str:
@@ -86,128 +77,98 @@ def _normalize_area_code(area_code: Any) -> str:
 
 
 def load_supported_area_codes() -> tuple[set[str], bool]:
-
     global _SUPPORTED_CODES_CACHE
-
     if _SUPPORTED_CODES_CACHE is not None:
         return _SUPPORTED_CODES_CACHE
-
     codes: set[str] = set()
     has_all = False
-    content = _read_asset_text("area.txt")
-    if not content:
-        _SUPPORTED_CODES_CACHE = (codes, has_all)
-        return codes, has_all
-
-    for raw_line in content.splitlines():
+    for raw_line in _read_asset_text("area.txt").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
         parts = line.split()
         if len(parts) < 2:
             continue
-        code = str(parts[-1]).strip()
-        if not code:
-            continue
+        code = parts[-1].strip()
         if code.lower() == "all":
             has_all = True
-            continue
-        if _AREA_CODE_PATTERN.fullmatch(code):
+        elif _AREA_CODE_PATTERN.fullmatch(code):
             codes.add(code)
-
     _SUPPORTED_CODES_CACHE = (codes, has_all)
-    return codes, has_all
+    return _SUPPORTED_CODES_CACHE
 
 
 def load_area_codes(supported_only: bool = False) -> list[dict[str, Any]]:
-
     global _AREA_CODES_CACHE
-
     if _AREA_CODES_CACHE is None:
         try:
             _AREA_CODES_CACHE = json.loads(_read_asset_text("area_codes_2022.json") or "{}")
         except Exception:
             _AREA_CODES_CACHE = {}
-
-    area_codes_cache: dict[str, Any] = (
-        _AREA_CODES_CACHE if isinstance(_AREA_CODES_CACHE, dict) else {}
-    )
-    provinces = area_codes_cache.get("provinces")
+    provinces = _AREA_CODES_CACHE.get("provinces") if isinstance(_AREA_CODES_CACHE, dict) else None
     if not isinstance(provinces, list):
         return []
     if not supported_only:
         return provinces
-
     supported_codes, _ = load_supported_area_codes()
     if not supported_codes:
         return []
-
     filtered: list[dict[str, Any]] = []
     for province in provinces:
         if not isinstance(province, dict):
             continue
-        province_code = str(province.get("code") or "")
-        cities = province.get("cities") or []
-        if not isinstance(cities, list):
-            cities = []
+        cities = province.get("cities")
         supported_cities = [
             city
-            for city in cities
+            for city in (cities if isinstance(cities, list) else [])
             if isinstance(city, dict) and str(city.get("code") or "") in supported_codes
         ]
-        if province_code not in supported_codes and not supported_cities:
-            continue
-        filtered.append({**province, "cities": supported_cities})
+        if str(province.get("code") or "") in supported_codes or supported_cities:
+            filtered.append({**province, "cities": supported_cities})
     return filtered
 
 
 def _build_local_area_lookup() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     provinces = load_area_codes(supported_only=False)
     province_lookup: dict[str, dict[str, Any]] = {}
-
     for province in provinces:
         if not isinstance(province, dict):
             continue
-        province_code = _normalize_area_code(province.get("code"))
-        province_name = str(province.get("name") or "").strip()
-        if not province_code or not province_name:
+        p_code = _normalize_area_code(province.get("code"))
+        p_name = str(province.get("name") or "").strip()
+        if not p_code or not p_name:
             continue
-        province_request_name = _MUNICIPALITY_REQUEST_NAMES.get(
-            province_code, _normalize_province_name(province_name)
-        )
-        cities = province.get("cities") or []
-        if not isinstance(cities, list):
-            cities = []
+        p_req = _MUNICIPALITY_REQUEST_NAMES.get(p_code, _normalize_province_name(p_name))
+        cities = province.get("cities")
         city_entries: list[dict[str, Any]] = []
-        for city in cities:
+        for city in cities if isinstance(cities, list) else []:
             if not isinstance(city, dict):
                 continue
-            city_code = _normalize_area_code(city.get("code"))
-            city_name = str(city.get("name") or "").strip()
-            if not city_code or not city_name:
+            c_code = _normalize_area_code(city.get("code"))
+            c_name = str(city.get("name") or "").strip()
+            if not c_code or not c_name:
                 continue
-            request_name = (
-                province_request_name
-                if city_name == "市辖区" and province_code in _MUNICIPALITY_REQUEST_NAMES
-                else _normalize_city_name(city_name)
+            req = (
+                p_req
+                if c_name == "市辖区" and p_code in _MUNICIPALITY_REQUEST_NAMES
+                else _normalize_city_name(c_name)
             )
             city_entries.append(
                 {
-                    "code": city_code,
-                    "name": city_name,
-                    "normalized_name": _normalize_city_name(request_name),
-                    "request_name": request_name,
+                    "code": c_code,
+                    "name": c_name,
+                    "normalized_name": _normalize_city_name(req),
+                    "request_name": req,
                     "raw": city,
                 }
             )
-        province_lookup[_normalize_province_name(province_name)] = {
-            "code": province_code,
-            "name": province_name,
-            "request_name": province_request_name,
+        province_lookup[_normalize_province_name(p_name)] = {
+            "code": p_code,
+            "name": p_name,
+            "request_name": p_req,
             "raw": province,
             "cities": city_entries,
         }
-
     return provinces, province_lookup
 
 
@@ -225,45 +186,50 @@ def _download_benefit_area_text() -> str:
 def _parse_benefit_area_text(content: str) -> dict[str, set[str]]:
     provinces: dict[str, set[str]] = {}
     current_province = ""
-
     for raw_line in str(content or "").splitlines():
         line = raw_line.strip()
         if not line:
             continue
-        province_match = _ONLINE_PROVINCE_PATTERN.match(line)
-        if province_match:
-            current_province = _normalize_province_name(province_match.group("province"))
+        if m := _ONLINE_PROVINCE_PATTERN.match(line):
+            current_province = _normalize_province_name(m.group("province"))
             provinces.setdefault(current_province, set())
-            continue
-        city_match = _ONLINE_CITY_PATTERN.match(line)
-        if city_match and current_province:
-            city_name = _normalize_city_name(city_match.group("city"))
-            if city_name:
-                provinces.setdefault(current_province, set()).add(city_name)
+        elif (
+            current_province
+            and (m := _ONLINE_CITY_PATTERN.match(line))
+            and (city_name := _normalize_city_name(m.group("city")))
+        ):
+            provinces.setdefault(current_province, set()).add(city_name)
+    return {k: v for k, v in provinces.items() if v}
 
-    return {key: value for key, value in provinces.items() if value}
+
+def _collect_benefit_areas(
+    provinces_iter: Any,
+    city_matches: Callable[[dict[str, Any], Any], bool],
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    filtered_provinces: list[dict[str, Any]] = []
+    city_code_index: dict[str, str] = {}
+    for local_province, ctx in provinces_iter:
+        matched_cities: list[dict[str, Any]] = []
+        for city_entry in local_province["cities"]:
+            if city_matches(city_entry, ctx):
+                matched_cities.append(dict(city_entry["raw"]))
+                city_code_index[str(city_entry["code"])] = str(city_entry["request_name"])
+        if matched_cities:
+            filtered_provinces.append({**local_province["raw"], "cities": matched_cities})
+    return filtered_provinces, city_code_index
 
 
 def _build_benefit_supported_data_from_online() -> tuple[list[dict[str, Any]], dict[str, str]]:
     _, province_lookup = _build_local_area_lookup()
     online_supported = _parse_benefit_area_text(_download_benefit_area_text())
-    filtered_provinces: list[dict[str, Any]] = []
-    city_code_index: dict[str, str] = {}
-
-    for normalized_province, online_cities in online_supported.items():
-        local_province = province_lookup.get(normalized_province)
-        if not local_province:
-            continue
-        matched_cities: list[dict[str, Any]] = []
-        for city_entry in local_province["cities"]:
-            city_normalized = str(city_entry.get("normalized_name") or "")
-            if city_normalized in online_cities:
-                matched_cities.append(dict(city_entry["raw"]))
-                city_code_index[str(city_entry["code"])] = str(city_entry["request_name"])
-        if matched_cities:
-            filtered_provinces.append({**local_province["raw"], "cities": matched_cities})
-
-    return filtered_provinces, city_code_index
+    pairs = (
+        (lp, cities)
+        for name, cities in online_supported.items()
+        if (lp := province_lookup.get(name))
+    )
+    return _collect_benefit_areas(
+        pairs, lambda entry, cities: str(entry.get("normalized_name") or "") in cities
+    )
 
 
 def _build_benefit_supported_data_from_local_fallback() -> tuple[
@@ -271,26 +237,14 @@ def _build_benefit_supported_data_from_local_fallback() -> tuple[
 ]:
     supported_codes, _ = load_supported_area_codes()
     _, province_lookup = _build_local_area_lookup()
-    filtered_provinces: list[dict[str, Any]] = []
-    city_code_index: dict[str, str] = {}
-
-    for province in province_lookup.values():
-        matched_cities: list[dict[str, Any]] = []
-        for city_entry in province["cities"]:
-            city_code = str(city_entry.get("code") or "")
-            if city_code not in supported_codes:
-                continue
-            matched_cities.append(dict(city_entry["raw"]))
-            city_code_index[city_code] = str(city_entry["request_name"])
-        if matched_cities:
-            filtered_provinces.append({**province["raw"], "cities": matched_cities})
-
-    return filtered_provinces, city_code_index
+    return _collect_benefit_areas(
+        ((p, supported_codes) for p in province_lookup.values()),
+        lambda entry, codes: str(entry.get("code") or "") in codes,
+    )
 
 
 def _ensure_benefit_cache(force_refresh: bool = False) -> None:
     global _BENEFIT_SUPPORTED_AREAS_CACHE, _BENEFIT_CITY_CODE_INDEX_CACHE
-
     with _BENEFIT_CACHE_LOCK:
         if (
             not force_refresh
@@ -299,41 +253,34 @@ def _ensure_benefit_cache(force_refresh: bool = False) -> None:
         ):
             return
         try:
-            supported_areas, city_code_index = _build_benefit_supported_data_from_online()
-            if not supported_areas or not city_code_index:
+            areas, index = _build_benefit_supported_data_from_online()
+            if not areas or not index:
                 raise RuntimeError("benefit 在线地区列表为空")
             logging.info(
-                "benefit 地区支持列表已从在线 TXT 刷新：省份=%s 城市=%s",
-                len(supported_areas),
-                len(city_code_index),
+                "benefit 地区支持列表已从在线 TXT 刷新：省份=%s 城市=%s", len(areas), len(index)
             )
         except Exception as exc:
             logging.warning("benefit 在线地区查询失败，回退本地地区交集：%s", exc)
-            supported_areas, city_code_index = _build_benefit_supported_data_from_local_fallback()
-        _BENEFIT_SUPPORTED_AREAS_CACHE = supported_areas
-        _BENEFIT_CITY_CODE_INDEX_CACHE = city_code_index
+            areas, index = _build_benefit_supported_data_from_local_fallback()
+        _BENEFIT_SUPPORTED_AREAS_CACHE, _BENEFIT_CITY_CODE_INDEX_CACHE = areas, index
 
 
 def load_benefit_supported_areas(force_refresh: bool = False) -> list[dict[str, Any]]:
-
     _ensure_benefit_cache(force_refresh=force_refresh)
     with _BENEFIT_CACHE_LOCK:
         return copy.deepcopy(_BENEFIT_SUPPORTED_AREAS_CACHE or [])
 
 
 def build_benefit_city_code_index(force_refresh: bool = False) -> dict[str, str]:
-
     _ensure_benefit_cache(force_refresh=force_refresh)
     with _BENEFIT_CACHE_LOCK:
         return dict(_BENEFIT_CITY_CODE_INDEX_CACHE or {})
 
 
 def resolve_proxy_area_for_source(source: str, area_code: str | None) -> str:
-
     normalized_code = _normalize_area_code(area_code)
     if not normalized_code:
         return ""
-    source_key = str(source or "").strip().lower()
-    if source_key == "benefit":
+    if str(source or "").strip().lower() == "benefit":
         return str(build_benefit_city_code_index().get(normalized_code) or "")
     return normalized_code

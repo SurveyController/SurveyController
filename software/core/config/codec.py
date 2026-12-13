@@ -30,9 +30,7 @@ from surveycore.providers.contracts import (
 
 from software.core.config.answer_datetime_window import normalize_answer_datetime_window
 from software.core.config.schema import CONFIG_SCHEMA_VERSION, RuntimeConfig
-from software.core.config.user_agents import (
-    select_user_agent_from_ratios,
-)
+from software.core.config.user_agents import select_user_agent_from_ratios
 from software.logging.log_utils import log_suppressed_exception
 from software.providers.common import (
     SURVEY_PROVIDER_WJX,
@@ -41,13 +39,15 @@ from software.providers.common import (
     normalize_survey_provider,
 )
 
-_TEXT_RANDOM_MODES = {"none", "name", "mobile", "id_card", "integer"}
-_REVERSE_FILL_FORMATS = {
-    REVERSE_FILL_FORMAT_AUTO,
-    REVERSE_FILL_FORMAT_WJX_SEQUENCE,
-    REVERSE_FILL_FORMAT_WJX_SCORE,
-    REVERSE_FILL_FORMAT_WJX_TEXT,
-}
+_TEXT_RANDOM_MODES = frozenset({"none", "name", "mobile", "id_card", "integer"})
+_REVERSE_FILL_FORMATS = frozenset(
+    {
+        REVERSE_FILL_FORMAT_AUTO,
+        REVERSE_FILL_FORMAT_WJX_SEQUENCE,
+        REVERSE_FILL_FORMAT_WJX_SCORE,
+        REVERSE_FILL_FORMAT_WJX_TEXT,
+    }
+)
 DEFAULT_ANSWER_DURATION_RANGE_SECONDS = (60, 120)
 MAX_ANSWER_DURATION_SECONDS = 30 * 60
 _DEFAULT_RANDOM_UA_RATIOS = {"wechat": 33, "mobile": 33, "pc": 34}
@@ -66,99 +66,122 @@ __all__ = [
     "set_question_id",
 ]
 
-
-_QUESTION_ENTRY_FIELDS = {
-    "question_type",
-    "probabilities",
-    "texts",
-    "rows",
-    "option_count",
-    "distribution_mode",
-    "custom_weights",
-    "question_num",
-    "question_title",
-    "survey_provider",
-    "provider_question_id",
-    "provider_page_id",
-    "question_id",
-    "ai_enabled",
-    "multi_text_blank_modes",
-    "multi_text_blank_ai_flags",
-    "multi_text_blank_int_ranges",
-    "text_random_mode",
-    "text_random_int_range",
-    "option_fill_texts",
-    "fillable_option_indices",
-    "attached_option_selects",
-    "is_location",
-    "location_parts",
-    "dimension",
-    "psycho_bias",
+_QUESTION_ENTRY_FIELDS = {f.name for f in fields(QuestionEntry)} | {"question_id"}
+_SURVEY_QUESTION_META_FIELDS = {f.name for f in fields(SurveyQuestionMeta)} | {"question_id"}
+_RUNTIME_CONTAINER_FIELDS = frozenset(
+    [
+        "question_entries",
+        "questions_info",
+        "answer_rules",
+        "scheduled_prefill_rules",
+        "dimension_groups",
+        "random_ua_ratios",
+        "weixin_random_ua_ratios",
+    ]
+)
+_RUNTIME_CONFIG_FIELDS = {f.name for f in fields(RuntimeConfig) if not f.name.startswith("_")} | {
+    "question_entries",
+    "questions_info",
 }
-
-_SURVEY_QUESTION_META_FIELDS = {
-    "num",
-    "title",
-    "display_num",
-    "description",
-    "type_code",
-    "options",
-    "rows",
-    "row_texts",
-    "page",
-    "option_texts",
-    "forced_option_index",
-    "forced_option_text",
-    "forced_texts",
-    "fillable_options",
-    "attached_option_selects",
-    "has_attached_option_select",
-    "is_location",
-    "is_rating",
-    "is_description",
-    "rating_max",
-    "text_inputs",
-    "text_input_labels",
-    "is_multi_text",
-    "is_text_like",
-    "is_slider_matrix",
-    "has_jump",
-    "jump_rules",
-    "has_display_condition",
-    "display_conditions",
-    "has_dependent_display_logic",
-    "controls_display_targets",
-    "logic_parse_status",
-    "question_media",
-    "slider_min",
-    "slider_max",
-    "slider_step",
-    "multi_min_limit",
-    "multi_max_limit",
-    "provider",
-    "provider_question_id",
-    "provider_page_id",
-    "provider_type",
-    "provider_page_raw",
-    "unsupported",
-    "unsupported_reason",
-    "required",
-    "question_id",
-}
-
-_RUNTIME_CONFIG_FIELDS = {
-    field.name for field in fields(RuntimeConfig) if not field.name.startswith("_")
-}
-_RUNTIME_CONFIG_FIELDS.update({"question_entries", "questions_info"})
-_LEGACY_CONFIG_ROOT_FIELDS = {
-    "answers",
-    "execution",
-    "network",
-    "psychometrics",
-    "reverseFill",
-    "schemaVersion",
-    "survey",
-}
+_RUNTIME_CONFIG_SCALAR_FIELDS = tuple(
+    f.name
+    for f in fields(RuntimeConfig)
+    if not f.name.startswith("_") and f.name not in _RUNTIME_CONTAINER_FIELDS
+)
+_LEGACY_CONFIG_ROOT_FIELDS = frozenset(
+    ["answers", "execution", "network", "psychometrics", "reverseFill", "schemaVersion", "survey"]
+)
+_AI_SETTING_KEYS = tuple(
+    [
+        "ai_mode",
+        "ai_provider",
+        "ai_api_key",
+        "ai_base_url",
+        "ai_api_protocol",
+        "ai_model",
+        "ai_system_prompt",
+    ]
+)
+_BOOL_CONFIG_SPECS: tuple[tuple[str, bool], ...] = (
+    ("random_ip_enabled", False),
+    ("random_ua_enabled", False),
+    ("weixin_random_ua_enabled", True),
+    ("fail_stop_enabled", True),
+    ("pause_on_aliyun_captcha", True),
+    ("reliability_mode_enabled", True),
+    ("reverse_fill_enabled", False),
+    ("scheduled_ai_review_enabled", False),
+)
+_META_INT_DEFAULTS = (
+    ("options", 0),
+    ("rows", 1),
+    ("page", 1),
+    ("rating_max", 0),
+    ("text_inputs", 0),
+)
+_META_BOOL_FIELDS = tuple(
+    [
+        "has_attached_option_select",
+        "is_location",
+        "is_rating",
+        "is_description",
+        "is_multi_text",
+        "is_text_like",
+        "is_slider_matrix",
+        "has_jump",
+        "has_display_condition",
+        "has_dependent_display_logic",
+        "unsupported",
+        "required",
+    ]
+)
+_META_STRIP_STR_FIELDS = tuple(
+    [
+        "title",
+        "description",
+        "forced_option_text",
+        "provider_question_id",
+        "provider_page_id",
+        "provider_type",
+        "unsupported_reason",
+    ]
+)
+_META_LIST_FIELDS = tuple(
+    ["row_texts", "option_texts", "forced_texts", "fillable_options", "text_input_labels"]
+)
+_META_CLONE_LIST_FIELDS = tuple(
+    [
+        "attached_option_selects",
+        "jump_rules",
+        "display_conditions",
+        "controls_display_targets",
+        "question_media",
+    ]
+)
+_META_DIRECT_FIELDS = tuple(
+    [
+        "display_num",
+        "forced_option_index",
+        "slider_min",
+        "slider_max",
+        "slider_step",
+        "multi_min_limit",
+        "multi_max_limit",
+        "provider_page_raw",
+    ]
+)
+_ENTRY_DIRECT_FIELDS = tuple(
+    [
+        "question_type",
+        "texts",
+        "rows",
+        "option_count",
+        "custom_weights",
+        "question_num",
+        "option_fill_texts",
+        "fillable_option_indices",
+    ]
+)
 
 
 def set_question_id(question: object, stable_id: str) -> None:
@@ -180,60 +203,37 @@ def _normalize_user_agent_ratios(
 ) -> dict[str, int]:
     if not isinstance(raw_ratios, dict):
         return dict(default)
-
-    ratios: dict[str, int] = {}
-    for device_type in _DEFAULT_RANDOM_UA_RATIOS:
-        value = _coerce_int(raw_ratios.get(device_type), 0)
-        if value < 0 or value > 100:
-            return dict(default)
-        ratios[device_type] = value
-
-    if sum(ratios.values()) != 100:
+    ratios = {k: _coerce_int(raw_ratios.get(k), 0) for k in _DEFAULT_RANDOM_UA_RATIOS}
+    if any(v < 0 or v > 100 for v in ratios.values()) or sum(ratios.values()) != 100:
         return dict(default)
     return ratios
 
 
 def _select_user_agent_from_ratios(
-    ratios: dict[str, int],
-    *,
-    rng: Any = None,
+    ratios: dict[str, int], *, rng: Any = None
 ) -> UserAgentProfile | None:
     return select_user_agent_from_ratios(ratios, rng=rng)
-
-
-def _normalize_psycho_bias(data: dict[str, Any]) -> str:
-    bias = str(data.get("psycho_bias") or "custom")
-    if bias in ("left", "center", "right"):
-        return bias
-    return "custom"
 
 
 def _normalize_multi_text_blank_modes(raw: object) -> list[str]:
     if not isinstance(raw, list):
         return []
-    normalized: list[str] = []
-    for item in raw:
-        mode = str(item or "none").strip().lower()
-        normalized.append(mode if mode in _TEXT_RANDOM_MODES else "none")
-    return normalized
+    return [
+        m if (m := str(item or "none").strip().lower()) in _TEXT_RANDOM_MODES else "none"
+        for item in raw
+    ]
 
 
 def _normalize_multi_text_blank_ai_flags(raw: object) -> list[bool]:
-    if not isinstance(raw, list):
-        return []
-    return [normalize_bool(item) for item in raw]
+    return [normalize_bool(item) for item in raw] if isinstance(raw, list) else []
 
 
 def _normalize_random_int_range(raw: object) -> list[int]:
-    if raw in (None, "", []):
-        return []
-    return serialize_random_int_range(raw)
+    return [] if raw in (None, "", []) else serialize_random_int_range(raw)
 
 
 def _normalize_multi_text_blank_int_ranges(raw: object) -> list[list[int]]:
-    if not isinstance(raw, list):
-        return []
-    return [_normalize_random_int_range(item) for item in raw]
+    return [_normalize_random_int_range(item) for item in raw] if isinstance(raw, list) else []
 
 
 def _legacy_answer_duration_to_range(value: int) -> tuple[int, int]:
@@ -241,8 +241,7 @@ def _legacy_answer_duration_to_range(value: int) -> tuple[int, int]:
     if normalized <= 0:
         return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
     low = max(0, round(normalized * 0.9))
-    high = min(MAX_ANSWER_DURATION_SECONDS, max(low, round(normalized * 1.1)))
-    return low, high
+    return low, min(MAX_ANSWER_DURATION_SECONDS, max(low, round(normalized * 1.1)))
 
 
 def normalize_answer_duration_range(value: Any) -> tuple[int, int]:
@@ -255,18 +254,16 @@ def normalize_answer_duration_range(value: Any) -> tuple[int, int]:
                 high = min(MAX_ANSWER_DURATION_SECONDS, max(low, int(value[1])))
                 if low == 0 and high == 0:
                     return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
-                if low == high:
-                    return _legacy_answer_duration_to_range(low)
-                return low, high
-            if len(value) == 1:
-                return _legacy_answer_duration_to_range(int(value[0]))
-            return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
+                return _legacy_answer_duration_to_range(low) if low == high else (low, high)
+            return (
+                _legacy_answer_duration_to_range(int(value[0]))
+                if len(value) == 1
+                else DEFAULT_ANSWER_DURATION_RANGE_SECONDS
+            )
         return _legacy_answer_duration_to_range(int(value))
     except (TypeError, ValueError, OverflowError) as exc:
         log_suppressed_exception(
-            "normalize_answer_duration_range failure",
-            exc,
-            level=logging.WARNING,
+            "normalize_answer_duration_range failure", exc, level=logging.WARNING
         )
         return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
 
@@ -276,95 +273,71 @@ def _normalize_dimension_value(raw: object) -> str | None:
         text = str(raw or "").strip()
     except Exception:
         text = ""
-    if not text or text == "未分组":
-        return None
-    return text
+    return None if (not text or text == "未分组") else text
 
 
 def _normalize_dimension_groups(raw: object) -> list[str]:
     if not isinstance(raw, list):
         return []
-    groups: list[str] = []
-    seen = set()
-    for item in raw:
-        normalized = _normalize_dimension_value(item)
-        if not normalized or normalized in seen:
-            continue
-        seen.add(normalized)
-        groups.append(normalized)
-    return groups
+    return list(dict.fromkeys(n for item in raw if (n := _normalize_dimension_value(item))))
 
 
-def serialize_question_entry(entry) -> dict[str, Any]:
+def _resolve_entry_probabilities(probabilities: Any, custom_weights: Any, mode: str | None) -> Any:
+    if mode == "custom" and isinstance(custom_weights, list) and custom_weights:
+        return custom_weights
+    return resolve_prob_config(probabilities, custom_weights, prefer_custom=mode == "custom")
+
+
+def serialize_question_entry(entry: Any) -> dict[str, Any]:
     mode = getattr(entry, "distribution_mode", None)
-    if mode == "custom" and isinstance(entry.custom_weights, list) and entry.custom_weights:
-        probabilities = entry.custom_weights
-    else:
-        probabilities = resolve_prob_config(
-            entry.probabilities,
-            entry.custom_weights,
-            prefer_custom=mode == "custom",
-        )
     raw_provider = getattr(entry, "survey_provider", None)
-    provider = (
-        raw_provider
-        if raw_provider in ("wjx", "qq", "credamo")
-        else normalize_survey_provider(raw_provider)
+    out: dict[str, Any] = {name: getattr(entry, name) for name in _ENTRY_DIRECT_FIELDS}
+    out.update(
+        {
+            "probabilities": _resolve_entry_probabilities(
+                entry.probabilities, entry.custom_weights, mode
+            ),
+            "distribution_mode": mode,
+            "question_title": getattr(entry, "question_title", None),
+            "survey_provider": raw_provider
+            if raw_provider in ("wjx", "qq", "credamo")
+            else normalize_survey_provider(raw_provider),
+            "provider_question_id": str(getattr(entry, "provider_question_id", None) or ""),
+            "provider_page_id": str(getattr(entry, "provider_page_id", None) or ""),
+            "question_id": str(getattr(entry, "question_id", None) or ""),
+            "ai_enabled": bool(getattr(entry, "ai_enabled", False)),
+            "multi_text_blank_modes": _normalize_multi_text_blank_modes(
+                getattr(entry, "multi_text_blank_modes", None)
+            ),
+            "multi_text_blank_ai_flags": _normalize_multi_text_blank_ai_flags(
+                getattr(entry, "multi_text_blank_ai_flags", None)
+            ),
+            "multi_text_blank_int_ranges": _normalize_multi_text_blank_int_ranges(
+                getattr(entry, "multi_text_blank_int_ranges", None)
+            ),
+            "text_random_mode": str(getattr(entry, "text_random_mode", "none") or "none"),
+            "text_random_int_range": _normalize_random_int_range(
+                getattr(entry, "text_random_int_range", None)
+            ),
+            "attached_option_selects": list(getattr(entry, "attached_option_selects", None) or ()),
+            "is_location": getattr(entry, "is_location", False),
+            "location_parts": list(getattr(entry, "location_parts", None) or ()),
+            "dimension": _normalize_dimension_value(getattr(entry, "dimension", None)),
+            "psycho_bias": str(getattr(entry, "psycho_bias", "custom") or "custom"),
+        }
     )
-    blank_modes = getattr(entry, "multi_text_blank_modes", None)
-    blank_ai = getattr(entry, "multi_text_blank_ai_flags", None)
-    blank_ranges = getattr(entry, "multi_text_blank_int_ranges", None)
-    int_range = getattr(entry, "text_random_int_range", None)
-    attached = getattr(entry, "attached_option_selects", None)
-    loc_parts = getattr(entry, "location_parts", None)
-    dim = getattr(entry, "dimension", None)
-    return {
-        "question_type": entry.question_type,
-        "probabilities": probabilities,
-        "texts": entry.texts,
-        "rows": entry.rows,
-        "option_count": entry.option_count,
-        "distribution_mode": mode,
-        "custom_weights": entry.custom_weights,
-        "question_num": entry.question_num,
-        "question_title": getattr(entry, "question_title", None),
-        "survey_provider": provider,
-        "provider_question_id": str(getattr(entry, "provider_question_id", None) or ""),
-        "provider_page_id": str(getattr(entry, "provider_page_id", None) or ""),
-        "question_id": str(getattr(entry, "question_id", None) or ""),
-        "ai_enabled": bool(getattr(entry, "ai_enabled", False)),
-        "multi_text_blank_modes": _normalize_multi_text_blank_modes(blank_modes)
-        if blank_modes
-        else [],
-        "multi_text_blank_ai_flags": _normalize_multi_text_blank_ai_flags(blank_ai)
-        if blank_ai
-        else [],
-        "multi_text_blank_int_ranges": _normalize_multi_text_blank_int_ranges(blank_ranges)
-        if blank_ranges
-        else [],
-        "text_random_mode": str(getattr(entry, "text_random_mode", "none") or "none"),
-        "text_random_int_range": _normalize_random_int_range(int_range) if int_range else [],
-        "option_fill_texts": entry.option_fill_texts,
-        "fillable_option_indices": entry.fillable_option_indices,
-        "attached_option_selects": list(attached) if attached else [],
-        "is_location": getattr(entry, "is_location", False),
-        "location_parts": list(loc_parts) if loc_parts else [],
-        "dimension": _normalize_dimension_value(dim) if dim else None,
-        "psycho_bias": str(getattr(entry, "psycho_bias", "custom") or "custom"),
-    }
+    return out
 
 
 def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
-    unknown_keys = set(data or {}) - _QUESTION_ENTRY_FIELDS
-    if unknown_keys:
+    if unknown_keys := set(data or {}) - _QUESTION_ENTRY_FIELDS:
         logging.warning("忽略题目配置中的未知字段：%s", ", ".join(sorted(unknown_keys)))
     mode_raw = data.get("distribution_mode") or "random"
-    probabilities = data.get("probabilities")
     custom_weights = data.get("custom_weights")
     option_fill_texts = data.get("option_fill_texts")
     validate_option_fill_texts(option_fill_texts)
     probabilities = resolve_prob_config(
-        probabilities, custom_weights, prefer_custom=mode_raw == "custom"
+        data.get("probabilities"), custom_weights, prefer_custom=mode_raw == "custom"
     )
     if (
         mode_raw == "custom"
@@ -372,6 +345,7 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
         and isinstance(probabilities, list)
     ):
         custom_weights = list(probabilities)
+    bias = str(data.get("psycho_bias") or "custom")
     entry = QuestionEntry(
         question_type=data.get("question_type") or "text",
         probabilities=probabilities,
@@ -383,8 +357,7 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
         question_num=data.get("question_num"),
         question_title=data.get("question_title"),
         survey_provider=normalize_survey_provider(
-            data.get("survey_provider"),
-            default=SURVEY_PROVIDER_WJX,
+            data.get("survey_provider"), default=SURVEY_PROVIDER_WJX
         ),
         provider_question_id=str(data.get("provider_question_id") or "").strip() or None,
         provider_page_id=str(data.get("provider_page_id") or "").strip() or None,
@@ -406,29 +379,11 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
         is_location=normalize_bool(data.get("is_location")),
         location_parts=list(data.get("location_parts") or []),
         dimension=_normalize_dimension_value(data.get("dimension")),
-        psycho_bias=_normalize_psycho_bias(data),
+        psycho_bias=bias if bias in ("left", "center", "right") else "custom",
     )
-    question_id = str(data.get("question_id") or "").strip()
-    if question_id:
+    if question_id := str(data.get("question_id") or "").strip():
         set_question_id(entry, question_id)
     return entry
-
-
-_RUNTIME_CONFIG_SCALAR_FIELDS = tuple(
-    field.name
-    for field in fields(RuntimeConfig)
-    if not field.name.startswith("_")
-    and field.name
-    not in {
-        "question_entries",
-        "questions_info",
-        "answer_rules",
-        "scheduled_prefill_rules",
-        "dimension_groups",
-        "random_ua_ratios",
-        "weixin_random_ua_ratios",
-    }
-)
 
 
 def _clone_plain(value: Any) -> Any:
@@ -449,32 +404,22 @@ def _clone_question_entry(entry: QuestionEntry) -> QuestionEntry:
     cloned = copy.deepcopy(entry)
     mode_raw = entry.distribution_mode or "random"
     cloned.distribution_mode = mode_raw
-    if mode_raw == "custom" and isinstance(entry.custom_weights, list) and entry.custom_weights:
-        cloned.probabilities = _clone_plain(entry.custom_weights)
-    else:
-        probs = resolve_prob_config(
-            entry.probabilities,
-            entry.custom_weights,
-            prefer_custom=mode_raw == "custom",
-        )
-        cloned.probabilities = _clone_plain(probs)
-        cw = cloned.custom_weights
-        if (
-            mode_raw == "custom"
-            and (cw is None or cw == [])
-            and isinstance(cloned.probabilities, list)
-        ):
-            cw = _clone_plain(cloned.probabilities)
-        cloned.custom_weights = cw
+    cloned.probabilities = _clone_plain(
+        _resolve_entry_probabilities(entry.probabilities, entry.custom_weights, mode_raw)
+    )
+    if (
+        mode_raw == "custom"
+        and (cloned.custom_weights is None or cloned.custom_weights == [])
+        and isinstance(cloned.probabilities, list)
+    ):
+        cloned.custom_weights = _clone_plain(cloned.probabilities)
     if not entry.survey_provider:
         cloned.survey_provider = SURVEY_PROVIDER_WJX
     return cloned
 
 
 def _clone_survey_question_meta(
-    item: SurveyQuestionMeta,
-    *,
-    default_provider: str = SURVEY_PROVIDER_WJX,
+    item: SurveyQuestionMeta, *, default_provider: str = SURVEY_PROVIDER_WJX
 ) -> SurveyQuestionMeta:
     cloned = copy.deepcopy(item)
     if not item.provider:
@@ -485,65 +430,27 @@ def _clone_survey_question_meta(
 
 
 def _fast_serialize_question_meta(question: SurveyQuestionMeta) -> dict[str, Any]:
-    return {
+    out: dict[str, Any] = {
         "num": int(question.num),
-        "title": question.title.strip()
-        if isinstance(question.title, str)
-        else str(question.title or "").strip(),
-        "display_num": question.display_num,
-        "description": question.description.strip()
-        if isinstance(question.description, str)
-        else str(question.description or "").strip(),
         "type_code": question.type_code or "0",
-        "options": int(question.options or 0),
-        "rows": int(question.rows or 1),
-        "row_texts": list(question.row_texts) if question.row_texts else [],
-        "page": int(question.page or 1),
-        "option_texts": list(question.option_texts) if question.option_texts else [],
-        "forced_option_index": question.forced_option_index,
-        "forced_option_text": str(question.forced_option_text or "").strip(),
-        "forced_texts": list(question.forced_texts) if question.forced_texts else [],
-        "fillable_options": list(question.fillable_options) if question.fillable_options else [],
-        "attached_option_selects": _clone_plain(question.attached_option_selects)
-        if question.attached_option_selects
-        else [],
-        "has_attached_option_select": bool(question.has_attached_option_select),
-        "is_location": bool(question.is_location),
-        "is_rating": bool(question.is_rating),
-        "is_description": bool(question.is_description),
-        "rating_max": int(question.rating_max or 0),
-        "text_inputs": int(question.text_inputs or 0),
-        "text_input_labels": list(question.text_input_labels) if question.text_input_labels else [],
-        "is_multi_text": bool(question.is_multi_text),
-        "is_text_like": bool(question.is_text_like),
-        "is_slider_matrix": bool(question.is_slider_matrix),
-        "has_jump": bool(question.has_jump),
-        "jump_rules": _clone_plain(question.jump_rules) if question.jump_rules else [],
-        "has_display_condition": bool(question.has_display_condition),
-        "display_conditions": _clone_plain(question.display_conditions)
-        if question.display_conditions
-        else [],
-        "has_dependent_display_logic": bool(question.has_dependent_display_logic),
-        "controls_display_targets": _clone_plain(question.controls_display_targets)
-        if question.controls_display_targets
-        else [],
         "logic_parse_status": question.logic_parse_status or "unknown",
-        "question_media": _clone_plain(question.question_media) if question.question_media else [],
-        "slider_min": question.slider_min,
-        "slider_max": question.slider_max,
-        "slider_step": question.slider_step,
-        "multi_min_limit": question.multi_min_limit,
-        "multi_max_limit": question.multi_max_limit,
         "provider": question.provider or SURVEY_PROVIDER_WJX,
-        "provider_question_id": str(question.provider_question_id or "").strip(),
-        "provider_page_id": str(question.provider_page_id or "").strip(),
-        "provider_type": str(question.provider_type or "").strip(),
-        "provider_page_raw": question.provider_page_raw,
-        "unsupported": bool(question.unsupported),
-        "unsupported_reason": str(question.unsupported_reason or "").strip(),
-        "required": bool(question.required),
         "question_id": str(getattr(question, "question_id", "") or ""),
     }
+    for name, default in _META_INT_DEFAULTS:
+        out[name] = int(getattr(question, name) or default)
+    for name in _META_BOOL_FIELDS:
+        out[name] = bool(getattr(question, name))
+    for name in _META_STRIP_STR_FIELDS:
+        val = getattr(question, name)
+        out[name] = val.strip() if isinstance(val, str) else str(val or "").strip()
+    for name in _META_LIST_FIELDS:
+        out[name] = list(val) if (val := getattr(question, name)) else []
+    for name in _META_CLONE_LIST_FIELDS:
+        out[name] = _clone_plain(val) if (val := getattr(question, name)) else []
+    for name in _META_DIRECT_FIELDS:
+        out[name] = getattr(question, name)
+    return out
 
 
 def clone_question_entries(entries: Iterable[QuestionEntry] | None) -> list[QuestionEntry]:
@@ -570,10 +477,21 @@ def clone_questions_info(
         ]
     cloned = clone_survey_question_metas(source, default_provider=default_provider)
     for source_item, cloned_item in zip(source, cloned, strict=False):
-        stable_id = str(getattr(source_item, "question_id", "") or "").strip()
-        if stable_id:
+        if stable_id := str(getattr(source_item, "question_id", "") or "").strip():
             set_question_id(cloned_item, stable_id)
     return cloned
+
+
+def _clone_runtime_containers(config: RuntimeConfig) -> dict[str, Any]:
+    return {
+        "answer_rules": _clone_plain(config.answer_rules) if config.answer_rules else [],
+        "scheduled_prefill_rules": _clone_plain(config.scheduled_prefill_rules)
+        if config.scheduled_prefill_rules
+        else [],
+        "dimension_groups": list(config.dimension_groups) if config.dimension_groups else [],
+        "random_ua_ratios": dict(config.random_ua_ratios) if config.random_ua_ratios else {},
+        "weixin_random_ua_ratios": dict(config.weixin_random_ua_ratios),
+    }
 
 
 def build_runtime_config_snapshot(
@@ -588,23 +506,17 @@ def build_runtime_config_snapshot(
         default=detect_survey_provider(getattr(snapshot, "url", "")),
     )
     snapshot.survey_provider = default_provider
-    entry_source = (
+    snapshot.question_entries = clone_question_entries(
         question_entries
         if question_entries is not None
         else getattr(config, "question_entries", [])
     )
-    info_source = (
-        questions_info if questions_info is not None else getattr(config, "questions_info", [])
+    snapshot.questions_info = clone_questions_info(
+        questions_info if questions_info is not None else getattr(config, "questions_info", []),
+        default_provider=default_provider,
     )
-    snapshot.question_entries = clone_question_entries(entry_source)
-    snapshot.questions_info = clone_questions_info(info_source, default_provider=default_provider)
-    snapshot.answer_rules = _clone_plain(config.answer_rules) if config.answer_rules else []
-    snapshot.scheduled_prefill_rules = (
-        _clone_plain(config.scheduled_prefill_rules) if config.scheduled_prefill_rules else []
-    )
-    snapshot.dimension_groups = list(config.dimension_groups) if config.dimension_groups else []
-    snapshot.random_ua_ratios = dict(config.random_ua_ratios) if config.random_ua_ratios else {}
-    snapshot.weixin_random_ua_ratios = dict(config.weixin_random_ua_ratios)
+    for name, value in _clone_runtime_containers(config).items():
+        setattr(snapshot, name, value)
     return snapshot
 
 
@@ -636,74 +548,54 @@ def normalize_submit_interval(value: object) -> tuple[int, int]:
 
 
 def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
-
-    def _reverse_fill_format(value: object) -> str:
-        normalized = str(value or REVERSE_FILL_FORMAT_AUTO).strip().lower()
-        return normalized if normalized in _REVERSE_FILL_FORMATS else REVERSE_FILL_FORMAT_AUTO
-
     source_version = _coerce_int(raw.get("schema_version"), 1)
     if source_version > CONFIG_SCHEMA_VERSION:
         raise ValueError(f"不支持的配置版本：{source_version}")
     config = RuntimeConfig()
     config.schema_version = CONFIG_SCHEMA_VERSION
-    unknown_keys = set(raw or {}) - _RUNTIME_CONFIG_FIELDS
-    if unknown_keys and not set(raw or {}).issubset(_LEGACY_CONFIG_ROOT_FIELDS):
+    if (unknown_keys := set(raw or {}) - _RUNTIME_CONFIG_FIELDS) and not set(raw or {}).issubset(
+        _LEGACY_CONFIG_ROOT_FIELDS
+    ):
         logging.warning("忽略配置中的未知字段：%s", ", ".join(sorted(unknown_keys)))
-    config.url = str(raw.get("url") or "")
-    config.survey_title = str(raw.get("survey_title") or "")
+    for name in ("url", "survey_title", "reverse_fill_source_path"):
+        setattr(config, name, str(raw.get(name) or ""))
     config.survey_provider = normalize_survey_provider(
-        raw.get("survey_provider"),
-        default=detect_survey_provider(config.url),
+        raw.get("survey_provider"), default=detect_survey_provider(config.url)
     )
     allow_weixin = raw.get("allow_weixin")
     if allow_weixin is not None and not isinstance(allow_weixin, bool):
         raise ValueError("allow_weixin 必须为布尔值或空值")
     config.allow_weixin = allow_weixin
-    config.target = max(1, _coerce_int(raw.get("target"), 1))
-    config.threads = max(1, _coerce_int(raw.get("threads"), 1))
+    for name in ("target", "threads", "reverse_fill_start_row"):
+        setattr(config, name, max(1, _coerce_int(raw.get(name), 1)))
+    config.reverse_fill_threads = max(
+        1, _coerce_int(raw.get("reverse_fill_threads"), config.threads or 1)
+    )
     config.submit_interval = normalize_submit_interval(raw.get("submit_interval"))
     config.answer_duration = normalize_answer_duration_range(raw.get("answer_duration"))
     config.answer_datetime_window = normalize_answer_datetime_window(
         raw.get("answer_datetime_window")
     )
-    custom_proxy_api = str(raw.get("custom_proxy_api") or "").strip()
     proxy_source = str(raw.get("proxy_source") or "default").strip().lower()
-    if proxy_source not in ("default", "benefit", "custom"):
-        proxy_source = "default"
-    config.proxy_source = proxy_source
-    config.custom_proxy_api = custom_proxy_api
-    config.random_ip_enabled = normalize_bool(raw.get("random_ip_enabled"), False)
+    config.proxy_source = (
+        proxy_source if proxy_source in ("default", "benefit", "custom") else "default"
+    )
+    config.custom_proxy_api = str(raw.get("custom_proxy_api") or "").strip()
     raw_area_code = raw.get("proxy_area_code")
     config.proxy_area_code = None if raw_area_code is None else str(raw_area_code)
-    config.random_ua_enabled = normalize_bool(raw.get("random_ua_enabled"), False)
-    config.weixin_random_ua_enabled = normalize_bool(raw.get("weixin_random_ua_enabled"), True)
     config.random_ua_ratios = _normalize_user_agent_ratios(raw.get("random_ua_ratios"))
     config.weixin_random_ua_ratios = _normalize_user_agent_ratios(
         raw.get("weixin_random_ua_ratios"), default=config.weixin_random_ua_ratios
     )
-
-    config.fail_stop_enabled = normalize_bool(raw.get("fail_stop_enabled", True), True)
-    config.pause_on_aliyun_captcha = normalize_bool(raw.get("pause_on_aliyun_captcha", True), True)
-    config.reliability_mode_enabled = normalize_bool(
-        raw.get("reliability_mode_enabled", True), True
-    )
+    for field_name, default in _BOOL_CONFIG_SPECS:
+        setattr(config, field_name, normalize_bool(raw.get(field_name, default), default))
     try:
         config.max_submit_attempts = max(0, int(raw.get("max_submit_attempts", 0)))
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("max_submit_attempts 必须为整数") from exc
     config.psycho_target_alpha = normalize_target_alpha(raw.get("psycho_target_alpha"))
-    config.reverse_fill_enabled = normalize_bool(raw.get("reverse_fill_enabled", False), False)
-    config.reverse_fill_source_path = str(raw.get("reverse_fill_source_path") or "")
-    config.reverse_fill_format = _reverse_fill_format(raw.get("reverse_fill_format"))
-    config.reverse_fill_start_row = max(1, _coerce_int(raw.get("reverse_fill_start_row"), 1))
-    config.reverse_fill_threads = max(
-        1, _coerce_int(raw.get("reverse_fill_threads"), config.threads or 1)
-    )
-    config.answer_rules = []
-    config.scheduled_prefill_rules = []
-    config.scheduled_ai_review_enabled = normalize_bool(
-        raw.get("scheduled_ai_review_enabled", False), False
-    )
+    fmt = str(raw.get("reverse_fill_format") or REVERSE_FILL_FORMAT_AUTO).strip().lower()
+    config.reverse_fill_format = fmt if fmt in _REVERSE_FILL_FORMATS else REVERSE_FILL_FORMAT_AUTO
     config.scheduled_wait_manual_completion = (
         False
         if config.scheduled_ai_review_enabled
@@ -713,57 +605,47 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
         raw.get("scheduled_ai_review_system_prompt") or ""
     ).strip()
     raw_prefill = raw.get("scheduled_prefill_rules")
-    if isinstance(raw_prefill, list):
-        for item in raw_prefill:
-            if not isinstance(item, dict):
-                continue
-            keyword = str(item.get("keyword") or "").strip()
-            answer = str(item.get("answer") or "").strip()
-            if keyword or answer:
-                config.scheduled_prefill_rules.append({"keyword": keyword, "answer": answer})
+    config.scheduled_prefill_rules = [
+        {"keyword": kw, "answer": ans}
+        for item in (raw_prefill if isinstance(raw_prefill, list) else [])
+        if isinstance(item, dict)
+        for kw, ans in [
+            (str(item.get("keyword") or "").strip(), str(item.get("answer") or "").strip())
+        ]
+        if kw or ans
+    ]
     config.dimension_groups = _normalize_dimension_groups(raw.get("dimension_groups"))
     raw_rules = raw.get("answer_rules")
-    if isinstance(raw_rules, list):
-        for item in raw_rules:
-            normalized_rule = normalize_rule_dict(item)
-            if normalized_rule:
-                config.answer_rules.append(normalized_rule)
-
+    config.answer_rules = [
+        normalized
+        for item in (raw_rules if isinstance(raw_rules, list) else [])
+        if (normalized := normalize_rule_dict(item))
+    ]
     _load_ai_settings(config, raw)
     _load_questions(config, raw)
     return config
 
 
 def _load_ai_settings(config: RuntimeConfig, raw: dict[str, Any]) -> None:
-    ai_keys = {
-        "ai_mode",
-        "ai_provider",
-        "ai_api_key",
-        "ai_base_url",
-        "ai_api_protocol",
-        "ai_model",
-        "ai_system_prompt",
-    }
-    has_ai_keys = any(key in raw for key in ai_keys)
-    config.ai_config_mode = str(
-        raw.get("ai_config_mode") or ("override" if has_ai_keys else "inherit")
-    )
-    if config.ai_config_mode not in {"inherit", "override"}:
-        config.ai_config_mode = "inherit"
+    has_ai_keys = any(key in raw for key in _AI_SETTING_KEYS)
+    mode = str(raw.get("ai_config_mode") or ("override" if has_ai_keys else "inherit"))
+    config.ai_config_mode = mode if mode in {"inherit", "override"} else "inherit"
     if has_ai_keys:
         config.ai_mode = "provider"
         config.ai_provider = "custom"
-        config.ai_api_key = str(raw.get("ai_api_key") or "")
-        config.ai_base_url = str(raw.get("ai_base_url") or "")
-        config.ai_api_protocol = str(raw.get("ai_api_protocol") or "auto")
-        config.ai_model = str(raw.get("ai_model") or "")
-        config.ai_system_prompt = str(raw.get("ai_system_prompt") or "")
+        for field_name, default in (
+            ("ai_api_key", ""),
+            ("ai_base_url", ""),
+            ("ai_api_protocol", "auto"),
+            ("ai_model", ""),
+            ("ai_system_prompt", ""),
+        ):
+            setattr(config, field_name, str(raw.get(field_name) or default))
 
 
 def _load_questions(config: RuntimeConfig, raw: dict[str, Any]) -> None:
-    entries_data = raw.get("question_entries") or []
     config.question_entries = []
-    for item in entries_data:
+    for item in raw.get("question_entries") or []:
         entry = deserialize_question_entry(item)
         if (
             config.survey_provider != SURVEY_PROVIDER_WJX
@@ -777,46 +659,31 @@ def _load_questions(config: RuntimeConfig, raw: dict[str, Any]) -> None:
     questions_info_data = raw.get("questions_info") or []
     if isinstance(questions_info_data, list):
         for item in questions_info_data:
-            if isinstance(item, dict):
-                unknown_question_keys = set(item) - _SURVEY_QUESTION_META_FIELDS
-                if unknown_question_keys:
-                    logging.warning(
-                        "忽略题目元数据中的未知字段：%s",
-                        ", ".join(sorted(unknown_question_keys)),
-                    )
+            if isinstance(item, dict) and (unknown := set(item) - _SURVEY_QUESTION_META_FIELDS):
+                logging.warning("忽略题目元数据中的未知字段：%s", ", ".join(sorted(unknown)))
         normalized_questions = ensure_questions_provider_fields(
-            questions_info_data,
-            default_provider=config.survey_provider,
+            questions_info_data, default_provider=config.survey_provider
         )
         config.questions_info = ensure_survey_question_metas(
-            normalized_questions,
-            default_provider=config.survey_provider,
+            normalized_questions, default_provider=config.survey_provider
         )
         for raw_item, question in zip(questions_info_data, config.questions_info, strict=False):
-            if isinstance(raw_item, dict):
-                stable_id = str(raw_item.get("question_id") or "").strip()
-                if stable_id:
-                    set_question_id(question, stable_id)
+            if isinstance(raw_item, dict) and (
+                stable_id := str(raw_item.get("question_id") or "").strip()
+            ):
+                set_question_id(question, stable_id)
     else:
         config.questions_info = []
     config.answer_rules, _ = sanitize_answer_rules(config.answer_rules, config.questions_info or [])
 
 
 def serialize_runtime_config(
-    config: RuntimeConfig,
-    *,
-    include_secrets: bool = False,
+    config: RuntimeConfig, *, include_secrets: bool = False
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         name: getattr(config, name) for name in _RUNTIME_CONFIG_SCALAR_FIELDS
     }
-    payload["answer_rules"] = _clone_plain(config.answer_rules) if config.answer_rules else []
-    payload["scheduled_prefill_rules"] = (
-        _clone_plain(config.scheduled_prefill_rules) if config.scheduled_prefill_rules else []
-    )
-    payload["dimension_groups"] = list(config.dimension_groups) if config.dimension_groups else []
-    payload["random_ua_ratios"] = dict(config.random_ua_ratios) if config.random_ua_ratios else {}
-    payload["weixin_random_ua_ratios"] = dict(config.weixin_random_ua_ratios)
+    payload.update(_clone_runtime_containers(config))
     payload["ai_mode"] = "provider"
     payload["schema_version"] = CONFIG_SCHEMA_VERSION
     payload["question_entries"] = [

@@ -13,67 +13,33 @@ from surveycore.core.persona.context import record_answer
 from surveycore.core.questions.distribution import record_pending_distribution_choice
 from surveycore.credamo.provider.answering_builders import build_answer_action
 from surveycore.credamo.provider.http_runtime import (
-    _RESOLUTION as _RESOLUTION,
-)
-from surveycore.credamo.provider.http_runtime import (
-    CredamoSubmitResult as CredamoSubmitResult,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _answer_page_url as _answer_page_url,
-)
-from surveycore.credamo.provider.http_runtime import (
+    _RESOLUTION,
+    CredamoSubmitResult,
+    _answer_page_url,
     _as_mapping_list,
+    _build_signature_headers,
+    _build_submit_body,
+    _config_entry_for_question,
+    _CredamoAnswerInit,
+    _ensure_api_ok,
     _forced_index_from_config,
+    _iter_raw_questions,
+    _new_time_code,
+    _noauth_short_url,
+    _origin_from_url,
+    _question_items,
     _raw_questions_for_submission,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _build_signature_headers as _build_signature_headers,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _build_submit_body as _build_submit_body,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _config_entry_for_question as _config_entry_for_question,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _CredamoAnswerInit as _CredamoAnswerInit,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _ensure_api_ok as _ensure_api_ok,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _iter_raw_questions as _iter_raw_questions,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _new_time_code as _new_time_code,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _noauth_short_url as _noauth_short_url,
+    _resolve_httpx_proxy,
+    _sample_answer_start_time_ms,
+    _sample_duration_seconds,
+    _short_url_from_url,
+    classify_credamo_api_payload,
 )
 from surveycore.credamo.provider.http_runtime import (
     _numbered_raw_questions as _numbered_raw_questions,
 )
 from surveycore.credamo.provider.http_runtime import (
-    _origin_from_url as _origin_from_url,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _question_items as _question_items,
-)
-from surveycore.credamo.provider.http_runtime import _raw_question_type as _raw_question_type
-from surveycore.credamo.provider.http_runtime import (
-    _resolve_httpx_proxy as _resolve_httpx_proxy,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _sample_answer_start_time_ms as _sample_answer_start_time_ms,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _sample_duration_seconds as _sample_duration_seconds,
-)
-from surveycore.credamo.provider.http_runtime import (
-    _short_url_from_url as _short_url_from_url,
-)
-from surveycore.credamo.provider.http_runtime import (
-    classify_credamo_api_payload as classify_credamo_api_payload,
+    _raw_question_type as _raw_question_type,
 )
 from surveycore.credamo.provider.parser import _CREDAMO_SURVEY_STATUS_PAUSED
 from surveycore.providers.answering import AnswerAction
@@ -89,8 +55,13 @@ from software.core.task import ExecutionConfig, ExecutionState
 from software.network.http import async_client as async_http_client
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.http.submission import post_submission
-from software.network.session_policy import SubmitProxyUnavailableError, mark_submit_proxy_success
+from software.network.session_policy import mark_submit_proxy_success
 from software.providers.contracts import ProviderSubmissionRejectedError
+from software.providers.http_runtime_base import (
+    is_stopped,
+    resolve_submit_proxy,
+    validate_supported_questions,
+)
 
 _CREDAMO_REQUEST_TIMEOUT_SECONDS = 30
 
@@ -104,9 +75,8 @@ class _CredamoHttpSession:
 
     async def __aenter__(self) -> _CredamoHttpSession:
         manager = async_http_client._current_client_manager()
-        loop = asyncio.get_running_loop()
         storage_key, entry, clients_to_close = manager.acquire(
-            loop=loop,
+            loop=asyncio.get_running_loop(),
             proxy=_resolve_httpx_proxy(self.proxy_address),
             verify=True,
             follow_redirects=True,
@@ -114,17 +84,12 @@ class _CredamoHttpSession:
         )
         if clients_to_close:
             await manager._close_clients(clients_to_close)
-        self._manager = manager
-        self._storage_key = storage_key
-        self._client = entry.client
+        self._manager, self._storage_key, self._client = manager, storage_key, entry.client
         return self
 
     async def __aexit__(self, *_exc: Any) -> None:
-        manager = self._manager
-        storage_key = self._storage_key
-        self._client = None
-        self._manager = None
-        self._storage_key = None
+        manager, storage_key = self._manager, self._storage_key
+        self._client = self._manager = self._storage_key = None
         if manager is not None and storage_key is not None:
             await manager.release(storage_key)
 
@@ -156,8 +121,7 @@ def _request_headers(
         **_build_signature_headers(answer_token=answer_token),
     }
     if json_body:
-        headers["Origin"] = origin.rstrip("/")
-        headers["Content-Type"] = "application/json"
+        headers.update(Origin=origin.rstrip("/"), **{"Content-Type": "application/json"})
     return headers
 
 
@@ -187,11 +151,7 @@ def _json_payload(response: Any, label: str) -> Mapping[str, Any]:
 
 
 async def _fetch_detail(
-    session: _CredamoHttpSession,
-    *,
-    origin: str,
-    short_url: str,
-    headers: dict[str, str],
+    session: _CredamoHttpSession, *, origin: str, short_url: str, headers: dict[str, str]
 ) -> Mapping[str, Any]:
     response = await session.get(
         f"{origin.rstrip('/')}/v1/survey/noauth/detail/get/{short_url}",
@@ -215,11 +175,7 @@ async def _init_answer(
 ) -> _CredamoAnswerInit:
     response = await session.get(
         f"{origin.rstrip('/')}/v1/survey/answer/noauth/init/{short_url}",
-        params={
-            "timeCode": time_code,
-            "accountCode": "CDM",
-            "resolution": _RESOLUTION,
-        },
+        params={"timeCode": time_code, "accountCode": "CDM", "resolution": _RESOLUTION},
         headers=headers,
         timeout=_CREDAMO_REQUEST_TIMEOUT_SECONDS,
     )
@@ -232,9 +188,7 @@ async def _init_answer(
     except Exception:
         timestamp_ms = int(time.time() * 1000)
     return _CredamoAnswerInit(
-        answer_token=answer_token,
-        timestamp_ms=timestamp_ms,
-        time_code=time_code,
+        answer_token=answer_token, timestamp_ms=timestamp_ms, time_code=time_code
     )
 
 
@@ -248,16 +202,11 @@ async def _build_actions(
     thread_name: str = "",
 ) -> list[AnswerAction]:
     questions = _question_items(config, raw_by_num)
-    for question in questions:
-        if stop_signal is not None and stop_signal.is_set():
-            return []
-        if bool(getattr(question, "unsupported", False)):
-            raise RuntimeError(
-                f"见数第{question.num}题暂不支持：{question.unsupported_reason or question.type_code}"
-            )
+    if not validate_supported_questions(questions, "见数", stop_signal):
+        return []
 
     async def _build_action(question: SurveyQuestionMeta) -> AnswerAction | None:
-        if stop_signal is not None and stop_signal.is_set():
+        if is_stopped(stop_signal):
             return None
         entry = _config_entry_for_question(config, question)
         if entry is None:
@@ -265,11 +214,14 @@ async def _build_actions(
         entry_type, config_index = entry
         if entry_type in {"single", "dropdown", "scale", "score"}:
             choices = _as_mapping_list(raw_by_num[question.num].get("choices"))
-            forced_index = _forced_index_from_config(config, question.num, choices)
-            question = replace(question, forced_option_index=forced_index)
+            question = replace(
+                question,
+                forced_option_index=_forced_index_from_config(config, question.num, choices),
+            )
+        q_num = int(getattr(question, "num", 0) or 0)
         action = build_answer_action(
-            root_index=int(getattr(question, "num", 0) or 0) - 1,
-            question_num=int(getattr(question, "num", 0) or 0),
+            root_index=q_num - 1,
+            question_num=q_num,
             entry_type=str(entry_type or ""),
             config_index=int(config_index or 0),
             config=config,
@@ -280,11 +232,7 @@ async def _build_actions(
             _record_action(ctx, action, thread_name)
         return action
 
-    plan = await build_http_logic_plan(
-        questions,
-        build_action=_build_action,
-    )
-    return list(plan.actions)
+    return list((await build_http_logic_plan(questions, build_action=_build_action)).actions)
 
 
 def _record_action(ctx: ExecutionState, action: AnswerAction, thread_name: str = "") -> None:
@@ -310,14 +258,10 @@ async def _save_answers(
     proxy_expire_ts: float | None = None,
 ) -> Mapping[str, Any]:
     answer_token = init_data.answer_token
-    content = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     response = await post_submission(
         session.post,
-        (
-            f"{origin.rstrip('/')}/v1/survey/answer/noauth/save"
-            f"?timeCode={init_data.time_code}&answerToken={answer_token}"
-        ),
-        content=content,
+        f"{origin.rstrip('/')}/v1/survey/answer/noauth/save?timeCode={init_data.time_code}&answerToken={answer_token}",
+        content=json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
         stop_signal=stop_signal,
         proxy_expire_ts=proxy_expire_ts,
         headers=_request_headers(
@@ -350,24 +294,16 @@ async def brush_credamo_http(
     submit_proxy_lease_factory: Any = None,
 ) -> bool:
     _ = user_agent_profile
-    if stop_signal is not None and stop_signal.is_set():
+    if is_stopped(stop_signal):
         return False
-
     origin = _origin_from_url(config.url)
     short_url = _noauth_short_url(_short_url_from_url(config.url))
     user_agent_value = str(user_agent or "").strip() or DEFAULT_USER_AGENT
-    base_headers = _request_headers(
-        origin=origin,
-        short_url=short_url,
-        user_agent=user_agent_value,
-    )
+    base_headers = _request_headers(origin=origin, short_url=short_url, user_agent=user_agent_value)
     async with _CredamoHttpSession() as read_session:
         try:
             detail_data = await _fetch_detail(
-                read_session,
-                origin=origin,
-                short_url=short_url,
-                headers=base_headers,
+                read_session, origin=origin, short_url=short_url, headers=base_headers
             )
         except SurveyPausedError as exc:
             raise SurveyProviderUnavailableAtRuntimeError(str(exc)) from exc
@@ -375,7 +311,6 @@ async def brush_credamo_http(
         if not raw_questions:
             raise RuntimeError("见数详情接口未返回可提交题目")
         raw_by_num = _raw_questions_for_submission(config, raw_questions)
-
         await update_http_submit_step(ctx, thread_name, "生成答案")
         actions = await _build_actions(
             config,
@@ -392,10 +327,9 @@ async def brush_credamo_http(
             logging.info("见数 HTTP 单测已生成答案，未提交。")
             return True
 
-    if stop_signal is not None and stop_signal.is_set():
+    if is_stopped(stop_signal):
         return False
     await update_http_submit_step(ctx, thread_name, "提交问卷")
-    time_code = _new_time_code()
     submit_headers = _request_headers(
         origin=origin, short_url=short_url, user_agent=user_agent_value
     )
@@ -404,10 +338,10 @@ async def brush_credamo_http(
             init_session,
             origin=origin,
             short_url=short_url,
-            time_code=time_code,
+            time_code=_new_time_code(),
             headers=submit_headers,
         )
-    if stop_signal is not None and stop_signal.is_set():
+    if is_stopped(stop_signal):
         return False
     body = _build_submit_body(
         short_url=short_url,
@@ -415,21 +349,15 @@ async def brush_credamo_http(
         actions=actions,
         config=config,
         answer_started_at_ms=_sample_answer_start_time_ms(
-            config,
-            init_started_at_ms=init_data.timestamp_ms,
-            duration_seconds=duration_seconds,
+            config, init_started_at_ms=init_data.timestamp_ms, duration_seconds=duration_seconds
         ),
         duration_seconds=duration_seconds,
     )
-    submit_proxy_address = str(proxy_address or "").strip() or None
-    submit_proxy_lease = None
-    if submit_proxy_lease_factory is not None:
-        submit_proxy_lease = await submit_proxy_lease_factory()
-        submit_proxy_address = str(getattr(submit_proxy_lease, "address", "") or "").strip() or None
-    if stop_signal is not None and stop_signal.is_set():
+    proceed, submit_proxy_address, proxy_expire_ts = await resolve_submit_proxy(
+        config, proxy_address, submit_proxy_lease_factory, stop_signal
+    )
+    if not proceed:
         return False
-    if bool(getattr(config, "random_proxy_ip_enabled", False)) and not submit_proxy_address:
-        raise SubmitProxyUnavailableError("提交前未获取到随机 IP")
     async with _CredamoHttpSession(submit_proxy_address) as submit_session:
         await _save_answers(
             submit_session,
@@ -439,11 +367,7 @@ async def brush_credamo_http(
             body=body,
             user_agent=user_agent_value,
             stop_signal=stop_signal,
-            proxy_expire_ts=(
-                submit_proxy_lease.expire_ts
-                if submit_proxy_address and submit_proxy_lease is not None
-                else None
-            ),
+            proxy_expire_ts=proxy_expire_ts,
         )
     mark_submit_proxy_success(ctx, submit_proxy_address)
     await update_http_submit_step(ctx, thread_name, "校验结果")

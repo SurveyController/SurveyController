@@ -3,11 +3,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, ComboBox
 from surveycore.core.questions.config import QuestionEntry
 
 from software.ui.helpers.theme_style import apply_font
+from software.ui.pages.workbench.shared.layout_helpers import hbox, vbox
 
 from .location_options import (
     AUTO_LOCATION_TEXT,
@@ -18,41 +19,39 @@ from .location_options import (
 from .utils import _apply_label_color
 
 
+def _select_combo_by_text(combo: ComboBox, target: str) -> None:
+    idx = 0
+    if target:
+        for i in range(combo.count()):
+            if combo.itemText(i) == target:
+                idx = i
+                break
+    combo.setCurrentIndex(idx)
+
+
 class WizardSectionsLocationMixin:
     if TYPE_CHECKING:
         location_combo_map: dict[int, list[Any]]
 
     def _build_location_section(
-        self,
-        idx: int,
-        entry: QuestionEntry,
-        card: CardWidget,
-        card_layout: QVBoxLayout,
+        self, idx: int, entry: QuestionEntry, card: CardWidget, card_layout: QVBoxLayout
     ) -> None:
         saved_parts = [
             str(item or "").strip() for item in list(getattr(entry, "location_parts", []) or [])[:3]
         ]
-
         container = QWidget(card)
         container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        layout = QVBoxLayout(container)
-        layout.setContentsMargins(0, 2, 0, 0)
-        layout.setSpacing(8)
-
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(10)
-
-        province_combo = ComboBox(container)
-        city_combo = ComboBox(container)
-        area_combo = ComboBox(container)
+        province_combo, city_combo, area_combo = (
+            ComboBox(container),
+            ComboBox(container),
+            ComboBox(container),
+        )
         for combo in (province_combo, city_combo, area_combo):
             combo.setMinimumWidth(150)
             combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            combo.addItem(AUTO_LOCATION_TEXT, userData="")
 
-        provinces = load_location_provinces()
-        province_combo.addItem(AUTO_LOCATION_TEXT, userData="")
-        for province in provinces:
+        for province in load_location_provinces():
             province_combo.addItem(
                 str(
                     province.get("display_name")
@@ -62,48 +61,38 @@ class WizardSectionsLocationMixin:
                 ).strip(),
                 userData=province,
             )
-
-        city_combo.addItem(AUTO_LOCATION_TEXT, userData="")
-        area_combo.addItem(AUTO_LOCATION_TEXT, userData="")
         area_combo.setText(AUTO_LOCATION_TEXT)
 
-        def add_labeled_combo(label_text: str, combo: QWidget) -> None:
+        groups = []
+        for label_text, combo in (
+            ("省份", province_combo),
+            ("城市", city_combo),
+            ("区县", area_combo),
+        ):
             group = QWidget(container)
-            group_layout = QVBoxLayout(group)
-            group_layout.setContentsMargins(0, 0, 0, 0)
-            group_layout.setSpacing(3)
             label = BodyLabel(label_text, group)
             apply_font(label, px=12)
             _apply_label_color(label, "#666666", "#bfbfbf")
-            group_layout.addWidget(label)
-            group_layout.addWidget(combo)
-            row.addWidget(group, 1, Qt.AlignmentFlag.AlignTop)
-
-        add_labeled_combo("省份", province_combo)
-        add_labeled_combo("城市", city_combo)
-        add_labeled_combo("区县", area_combo)
-        layout.addLayout(row)
+            vbox(group, margins=0, spacing=3, items=(label, combo))
+            groups.append((group, 1, Qt.AlignmentFlag.AlignTop))
+        vbox(
+            container,
+            margins=(0, 2, 0, 0),
+            spacing=8,
+            items=(hbox(margins=0, spacing=10, items=groups),),
+        )
         card_layout.addWidget(container)
 
         def populate_areas(city_data: Any, preferred: str = "") -> None:
             area_combo.clear()
             area_combo.addItem(AUTO_LOCATION_TEXT, userData="")
             if isinstance(city_data, dict):
-                area_nodes = list(city_data.get("areas") or [])
-                for area in area_nodes:
-                    if not isinstance(area, dict):
-                        continue
-                    name = _normalize_area_display_name(area.get("name"))
-                    if name:
+                for area in list(city_data.get("areas") or []):
+                    if isinstance(area, dict) and (
+                        name := _normalize_area_display_name(area.get("name"))
+                    ):
                         area_combo.addItem(name, userData=area)
-            preferred = _normalize_area_display_name(preferred)
-            target_index = 0
-            if preferred:
-                for area_index in range(area_combo.count()):
-                    if area_combo.itemText(area_index) == preferred:
-                        target_index = area_index
-                        break
-            area_combo.setCurrentIndex(target_index)
+            _select_combo_by_text(area_combo, _normalize_area_display_name(preferred))
 
         def populate_cities(
             province_data: Any, preferred_city: str = "", preferred_area: str = ""
@@ -112,41 +101,23 @@ class WizardSectionsLocationMixin:
             city_combo.addItem(AUTO_LOCATION_TEXT, userData="")
             if isinstance(province_data, dict):
                 for city in list(province_data.get("cities") or []):
-                    if not isinstance(city, dict):
-                        continue
-                    name = str(city.get("display_name") or city.get("name") or "").strip()
-                    if name:
+                    if isinstance(city, dict) and (
+                        name := str(city.get("display_name") or city.get("name") or "").strip()
+                    ):
                         city_combo.addItem(name, userData=city)
-            preferred_city = str(preferred_city or "").strip()
-            target_index = 0
-            if preferred_city:
-                for city_index in range(city_combo.count()):
-                    if city_combo.itemText(city_index) == preferred_city:
-                        target_index = city_index
-                        break
-            city_combo.setCurrentIndex(target_index)
-            city_data = city_combo.currentData()
-            populate_areas(city_data, preferred_area)
+            _select_combo_by_text(city_combo, str(preferred_city or "").strip())
+            populate_areas(city_combo.currentData(), preferred_area)
 
-        def on_city_changed(_index: int) -> None:
-            populate_areas(city_combo.currentData())
+        province_combo.currentIndexChanged.connect(
+            lambda _i: populate_cities(province_combo.currentData())
+        )
+        city_combo.currentIndexChanged.connect(lambda _i: populate_areas(city_combo.currentData()))
 
-        def on_province_changed(_index: int) -> None:
-            populate_cities(province_combo.currentData())
-
-        province_combo.currentIndexChanged.connect(on_province_changed)
-        city_combo.currentIndexChanged.connect(on_city_changed)
-
-        preferred_province = str(saved_parts[0] if saved_parts else "").strip()
-        if preferred_province:
-            for province_index in range(province_combo.count()):
-                if province_combo.itemText(province_index) == preferred_province:
-                    province_combo.setCurrentIndex(province_index)
-                    break
+        if saved_parts and saved_parts[0]:
+            _select_combo_by_text(province_combo, saved_parts[0])
         populate_cities(
             province_combo.currentData(),
             saved_parts[1] if len(saved_parts) > 1 else "",
             saved_parts[2] if len(saved_parts) > 2 else "",
         )
-
         self.location_combo_map[idx] = [province_combo, city_combo, area_combo]

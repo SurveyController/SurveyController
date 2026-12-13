@@ -8,12 +8,10 @@ from PySide6.QtGui import QImage, QIntValidator
 from PySide6.QtWidgets import QTreeWidgetItem
 from qfluentwidgets import BodyLabel, InfoBadge, LineEdit
 from surveycore.core.questions.config import QuestionEntry
-from surveycore.providers.contracts import (
-    LOGIC_PARSE_STATUS_COMPLETE,
-    SurveyQuestionMeta,
-)
+from surveycore.providers.contracts import LOGIC_PARSE_STATUS_COMPLETE, SurveyQuestionMeta
 
 from software.app.config import DEFAULT_FILL_TEXT
+from software.ui.pages.workbench.question_editor.fill_mode_selector import FillModeSelector
 from software.ui.pages.workbench.question_editor.question_media_preview import (
     QuestionMediaThumbnail,
 )
@@ -23,130 +21,77 @@ from software.ui.pages.workbench.question_editor.wizard_dialog import (
 )
 
 
-def _build_entries() -> list[QuestionEntry]:
+def _entries() -> list[QuestionEntry]:
     return [
         QuestionEntry(
-            question_type="single",
-            probabilities=[1, 1],
-            texts=None,
-            rows=1,
+            "single",
+            [1, 1],
             option_count=2,
             distribution_mode="custom",
             custom_weights=[50, 50],
             question_num=1,
         ),
-        QuestionEntry(
-            question_type="text",
-            probabilities=[1],
-            texts=["默认值"],
-            rows=1,
-            option_count=1,
-            distribution_mode="random",
-            custom_weights=None,
-            question_num=2,
-        ),
+        QuestionEntry("text", [1], texts=["默认值"], option_count=1, question_num=2),
     ]
 
 
-def test_question_wizard_dialog_shows_logic_view_and_switches_question(qtbot) -> None:
-    info = [
-        SurveyQuestionMeta(
-            num=1,
-            title="第一题",
-            page=1,
-            option_texts=["显示下一题", "结束"],
-            has_dependent_display_logic=True,
-            controls_display_targets=[{"condition_option_indices": [0], "target_question_num": 2}],
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        ),
-        SurveyQuestionMeta(
-            num=2,
-            title="第二题",
-            page=1,
-            has_display_condition=True,
-            display_conditions=[{"condition_question_num": 1, "condition_option_indices": [0]}],
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        ),
-    ]
-    dlg = QuestionWizardDialog(_build_entries(), info, "demo")
+def _meta(num: int, title: str, **kwargs) -> SurveyQuestionMeta:
+    return SurveyQuestionMeta(
+        num=num, title=title, page=1, logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE, **kwargs
+    )
+
+
+def _open_dialog(qtbot, entries, info, wait_pred=None) -> QuestionWizardDialog:
+    dlg = QuestionWizardDialog(entries, info, "demo")
     qtbot.addWidget(dlg)
     dlg.show()
+    if wait_pred is not None:
+        qtbot.waitUntil(lambda: bool(wait_pred(dlg)))
+    return dlg
 
-    qtbot.waitUntil(lambda: dlg._tree_widget.topLevelItemCount() > 0)
+
+def _set_mode(selector: FillModeSelector, mode: str) -> None:
+    selector.combo.setCurrentIndex(selector.combo.findData(mode))
+
+
+def test_question_wizard_dialog_logic_view_numbering_and_search(qtbot) -> None:
+    info = [
+        _meta(
+            1,
+            "第一题",
+            display_num=1,
+            option_texts=["显示下一题", "苹果"],
+            has_dependent_display_logic=True,
+            controls_display_targets=[{"condition_option_indices": [0], "target_question_num": 2}],
+        ),
+        _meta(
+            2,
+            "第二题",
+            display_num=1,
+            option_texts=["西瓜"],
+            has_display_condition=True,
+            display_conditions=[{"condition_question_num": 1, "condition_option_indices": [0]}],
+        ),
+    ]
+    dlg = _open_dialog(qtbot, _entries(), info, lambda d: d._tree_widget.topLevelItemCount())
     assert dlg._current_view_mode == "logic"
 
     page_item = dlg._tree_widget.topLevelItem(0)
-    question_item = page_item.child(1)
-    dlg._on_tree_item_clicked(question_item, 0)
+    rows = [dlg._tree_widget.itemWidget(page_item.child(i), 0) for i in (0, 1)]
+    assert all(r is not None for r in rows)
+    assert [next(lb.text() for lb in r.findChildren(BodyLabel)) for r in rows] == ["1.", "2."]
+
+    dlg._on_tree_item_clicked(page_item.child(1), 0)
     assert dlg._current_question_idx == 1
-
-    relation_item = page_item.child(0).child(0)
-    assert isinstance(relation_item, QTreeWidgetItem)
-    assert page_item.child(0).isExpanded()
-    dlg._on_tree_item_clicked(relation_item, 0)
+    rel = page_item.child(0).child(0)
+    assert isinstance(rel, QTreeWidgetItem) and page_item.child(0).isExpanded()
+    dlg._on_tree_item_clicked(rel, 0)
     assert dlg._current_question_idx == 1
-
-
-def test_question_wizard_dialog_tree_uses_real_question_num_when_display_num_repeats(qtbot) -> None:
-    info = [
-        SurveyQuestionMeta(
-            num=1,
-            display_num=1,
-            title="入口题",
-            page=1,
-            option_texts=["显示下一题"],
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        ),
-        SurveyQuestionMeta(
-            num=2,
-            display_num=1,
-            title="条件题",
-            page=1,
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        ),
-    ]
-    dlg = QuestionWizardDialog(_build_entries(), info, "demo")
-    qtbot.addWidget(dlg)
-    dlg.show()
-
-    qtbot.waitUntil(lambda: dlg._tree_widget.topLevelItemCount() > 0)
-    page_item = dlg._tree_widget.topLevelItem(0)
-    first_row = dlg._tree_widget.itemWidget(page_item.child(0), 0)
-    second_row = dlg._tree_widget.itemWidget(page_item.child(1), 0)
-
-    assert first_row is not None
-    assert second_row is not None
-    assert next(label.text() for label in first_row.findChildren(BodyLabel)) == "1."
-    assert next(label.text() for label in second_row.findChildren(BodyLabel)) == "2."
-
-
-def test_question_wizard_dialog_search_shows_realtime_suggestions(qtbot) -> None:
-    info = [
-        SurveyQuestionMeta(
-            num=1,
-            title="第一题",
-            page=1,
-            option_texts=["苹果", "香蕉"],
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        ),
-        SurveyQuestionMeta(
-            num=2,
-            title="第二题",
-            page=1,
-            option_texts=["西瓜"],
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        ),
-    ]
-    dlg = QuestionWizardDialog(_build_entries(), info, "demo")
-    qtbot.addWidget(dlg)
-    dlg.show()
 
     qtbot.waitUntil(lambda: dlg._search_edit is not None and dlg._search_edit.isVisible())
     dlg._search_edit.setText("苹果")
-
     qtbot.waitUntil(lambda: dlg._search_popup is not None and dlg._search_popup.isVisible())
-    assert dlg._search_popup.count() == 1
-    assert "第一题" in dlg._search_popup.item(0).text()
+    assert dlg._search_popup.count() == 1 and "第一题" in dlg._search_popup.item(0).text()
 
 
 @pytest.mark.parametrize(
@@ -156,19 +101,19 @@ def test_question_wizard_dialog_search_shows_realtime_suggestions(qtbot) -> None
 def test_question_wizard_panel_syncs_weight_after_edit(
     qtbot, text: str, press_return: bool, expected: int, expected_ratio: str
 ) -> None:
-    entry = _build_entries()[0]
-    entry.option_count = 3
-    entry.custom_weights = [7, 6, 25]
-    info = SurveyQuestionMeta(num=1, title="第一题", option_texts=["A", "B", "C"])
-    panel = QuestionWizardPanel([entry], [info])
+    entry = _entries()[0]
+    entry.option_count, entry.custom_weights = 3, [7, 6, 25]
+    panel = QuestionWizardPanel(
+        [entry], [SurveyQuestionMeta(num=1, title="第一题", option_texts=["A", "B", "C"])]
+    )
     qtbot.addWidget(panel)
     panel.show()
     panel.activateWindow()
     qtbot.waitUntil(lambda: 0 in panel.slider_map)
     first, second, _ = [
-        edit for edit in panel.findChildren(LineEdit) if isinstance(edit.validator(), QIntValidator)
+        e for e in panel.findChildren(LineEdit) if isinstance(e.validator(), QIntValidator)
     ]
-    preview = next(label for label in panel.findChildren(BodyLabel) if "预计占比" in label.text())
+    preview = next(lb for lb in panel.findChildren(BodyLabel) if "预计占比" in lb.text())
 
     qtbot.mouseClick(first, Qt.MouseButton.LeftButton)
     qtbot.waitUntil(first.hasFocus)
@@ -177,234 +122,107 @@ def test_question_wizard_panel_syncs_weight_after_edit(
     if text:
         qtbot.keyClicks(first, text)
     assert first.text() == text
-
     if press_return:
         qtbot.keyClick(first, Qt.Key.Key_Return)
     else:
         qtbot.mouseClick(second, Qt.MouseButton.LeftButton)
         qtbot.waitUntil(second.hasFocus)
-
-    assert first.text() == str(expected)
-    assert panel.slider_map[0][0].value() == expected
+    assert first.text() == str(expected) and panel.slider_map[0][0].value() == expected
     assert expected_ratio in preview.text()
 
 
-def test_question_wizard_dialog_accept_shows_validation_error_without_navigation_crash(
-    qtbot,
-) -> None:
-    entries = [
-        QuestionEntry(
-            question_type="text",
-            probabilities=[1],
-            texts=["默认答案"],
-            rows=1,
-            option_count=1,
-            distribution_mode="random",
-            custom_weights=None,
-            question_num=1,
-        )
-    ]
-    info = [
-        SurveyQuestionMeta(
-            num=1,
-            title="随机整数测试",
-            page=1,
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        )
-    ]
-    dlg = QuestionWizardDialog(entries, info, "demo")
+def test_question_wizard_dialog_validation_error_and_media_thumbnail(qtbot) -> None:
+    dlg = QuestionWizardDialog(
+        [QuestionEntry("text", [1], texts=["默认答案"], option_count=1, question_num=1)],
+        [_meta(1, "随机整数测试")],
+        "demo",
+    )
     qtbot.addWidget(dlg)
     dlg.text_random_mode_map[0] = "integer"
     dlg.show()
-
     dlg.accept()
-
     qtbot.waitUntil(lambda: dlg._validation_error_dialog is not None)
-    assert dlg._validation_error_dialog is not None
-    assert dlg._current_question_idx == 0
+    assert dlg._validation_error_dialog is not None and dlg._current_question_idx == 0
 
-
-def test_question_media_thumbnail_can_be_deleted_before_fetch_finishes(qtbot) -> None:
+    item = {"source_url": "https://example.com/a.png", "label": "题干图"}
     pending: Future[bytes] = Future()
-    widget = QuestionMediaThumbnail(
-        {"source_url": "https://example.com/a.png", "label": "题干图"},
-        media_fetcher=lambda _url: pending,
-    )
-    qtbot.addWidget(widget)
-    widget.show()
-
-    widget.deleteLater()
+    w1 = QuestionMediaThumbnail(item, media_fetcher=lambda _u: pending)
+    qtbot.addWidget(w1)
+    w1.show()
+    w1.deleteLater()
     qtbot.wait(10)
     assert pending.cancelled()
 
-
-def test_question_media_thumbnail_displays_application_result(qtbot) -> None:
-    future: Future[bytes] = Future()
-    calls: list[str] = []
-
-    def fetch_media(url: str) -> Future[bytes]:
-        calls.append(url)
-        return future
-
-    widget = QuestionMediaThumbnail(
-        {"source_url": "https://example.com/a.png", "label": "题干图"},
-        media_fetcher=fetch_media,
-    )
-    qtbot.addWidget(widget)
-    assert widget.image_label.text() == "图片"
-
+    future, calls = Future(), []
+    w2 = QuestionMediaThumbnail(item, media_fetcher=lambda url: calls.append(url) or future)
+    qtbot.addWidget(w2)
+    assert w2.image_label.text() == "图片"
     image = QImage(2, 2, QImage.Format.Format_RGBA8888)
     image.fill(Qt.GlobalColor.red)
-    buffer = QBuffer()
-    assert buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    assert image.save(buffer, "PNG")
-    future.set_result(bytes(buffer.data()))
-
-    qtbot.waitUntil(lambda: widget.image_label.text() == "")
-    assert calls == ["https://example.com/a.png"]
-    assert widget.image_label.text() == ""
+    buf = QBuffer()
+    assert buf.open(QIODevice.OpenModeFlag.WriteOnly) and image.save(buf, "PNG")
+    future.set_result(bytes(buf.data()))
+    qtbot.waitUntil(lambda: w2.image_label.text() == "")
+    assert calls == ["https://example.com/a.png"] and w2.image_label.text() == ""
 
 
-def test_question_wizard_dialog_multi_text_ignores_empty_answer_group(qtbot) -> None:
-    entries = [
-        QuestionEntry(
-            question_type="multi_text",
-            probabilities=[1],
-            texts=["甲||乙"],
-            rows=1,
-            option_count=1,
-            distribution_mode="random",
-            custom_weights=None,
-            question_num=1,
-        )
-    ]
-    info = [
-        SurveyQuestionMeta(
-            num=1,
-            title="多项填空测试",
-            page=1,
-            text_inputs=2,
-            is_multi_text=True,
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        )
-    ]
-    dlg = QuestionWizardDialog(entries, info, "demo")
-    qtbot.addWidget(dlg)
-    dlg.show()
-
-    qtbot.waitUntil(lambda: bool(dlg.text_edit_map))
-    row_edits = dlg.text_edit_map[0][0]
-    for edit in row_edits:
-        edit.setText("")
-
-    assert dlg.get_text_results()[0] == [DEFAULT_FILL_TEXT]
-
-
-def test_question_wizard_dialog_text_fill_mode_selector_switches_contextual_controls(qtbot) -> None:
-    from software.ui.pages.workbench.question_editor.fill_mode_selector import FillModeSelector
-
-    entry = QuestionEntry(
-        question_type="text",
-        probabilities=[1],
-        texts=["默认答案"],
-        rows=1,
-        option_count=1,
-        distribution_mode="random",
-        custom_weights=None,
-        question_num=1,
+def test_question_wizard_dialog_text_and_multi_text_fill_modes(qtbot) -> None:
+    dlg = _open_dialog(
+        qtbot,
+        [QuestionEntry("text", [1], texts=["默认答案"], option_count=1, question_num=1)],
+        [_meta(1, "填空题")],
+        lambda d: d._entry_card_widgets,
     )
-    info = [
-        SurveyQuestionMeta(
-            num=1, title="填空题", page=1, logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE
-        )
-    ]
-    dlg = QuestionWizardDialog([entry], info, "demo")
-    qtbot.addWidget(dlg)
-    dlg.show()
-
-    qtbot.waitUntil(lambda: bool(dlg._entry_card_widgets))
     card = dlg._entry_card_widgets[0]
-    selector = card.findChild(FillModeSelector)
-    assert selector is not None
-    assert selector.current_mode() == "none"
-    assert dlg.text_container_map[0].isVisibleTo(card)
-    assert not selector.range_widget.isVisibleTo(card)
+    sel = card.findChild(FillModeSelector)
+    assert sel is not None and sel.current_mode() == "none"
+    assert dlg.text_container_map[0].isVisibleTo(card) and not sel.range_widget.isVisibleTo(card)
 
-    selector.combo.setCurrentIndex(selector.combo.findData("ai"))
-    assert selector.current_mode() == "ai"
-    assert not dlg.text_container_map[0].isVisibleTo(card)
-    assert not selector.range_widget.isVisibleTo(card)
-    assert dlg.get_ai_flags()[0] is True
+    _set_mode(sel, "ai")
+    assert sel.current_mode() == "ai" and not dlg.text_container_map[0].isVisibleTo(card)
+    assert not sel.range_widget.isVisibleTo(card) and dlg.get_ai_flags()[0] is True
     assert dlg.get_text_random_modes()[0] == "none"
 
-    selector.combo.setCurrentIndex(selector.combo.findData("integer"))
-    assert selector.current_mode() == "integer"
-    assert not dlg.text_container_map[0].isVisibleTo(card)
-    assert selector.range_widget.isVisibleTo(card)
-    selector.min_edit.setText("5")
-    selector.max_edit.setText("15")
-    assert dlg.get_ai_flags()[0] is False
-    assert dlg.get_text_random_modes()[0] == "integer"
+    _set_mode(sel, "integer")
+    assert sel.current_mode() == "integer" and not dlg.text_container_map[0].isVisibleTo(card)
+    assert sel.range_widget.isVisibleTo(card)
+    sel.min_edit.setText("5")
+    sel.max_edit.setText("15")
+    assert dlg.get_ai_flags()[0] is False and dlg.get_text_random_modes()[0] == "integer"
     assert dlg.get_text_random_int_ranges()[0] == [5, 15]
 
-
-def test_question_wizard_dialog_multi_text_fill_mode_selector_updates_matrix(qtbot) -> None:
-    from software.ui.pages.workbench.question_editor.fill_mode_selector import FillModeSelector
-
-    entry = QuestionEntry(
-        question_type="multi_text",
-        probabilities=[1],
-        texts=["甲||乙"],
-        rows=1,
-        option_count=1,
-        distribution_mode="random",
-        custom_weights=None,
-        question_num=1,
+    mdlg = _open_dialog(
+        qtbot,
+        [QuestionEntry("multi_text", [1], texts=["甲||乙"], option_count=1, question_num=1)],
+        [_meta(1, "多项填空", text_inputs=2, is_multi_text=True)],
+        lambda d: d._entry_card_widgets,
     )
-    info = [
-        SurveyQuestionMeta(
-            num=1,
-            title="多项填空",
-            page=1,
-            text_inputs=2,
-            is_multi_text=True,
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        )
-    ]
-    dlg = QuestionWizardDialog([entry], info, "demo")
-    qtbot.addWidget(dlg)
-    dlg.show()
+    for edit in mdlg.text_edit_map[0][0]:
+        edit.setText("")
+    assert mdlg.get_text_results()[0] == [DEFAULT_FILL_TEXT]
 
-    qtbot.waitUntil(lambda: bool(dlg._entry_card_widgets))
-    card = dlg._entry_card_widgets[0]
-    selectors = card.findChildren(FillModeSelector)
-    assert len(selectors) == 2
+    mcard = mdlg._entry_card_widgets[0]
+    sels = mcard.findChildren(FillModeSelector)
+    assert len(sels) == 2
+    _set_mode(sels[1], "integer")
+    sels[1].min_edit.setText("1")
+    sels[1].max_edit.setText("9")
+    assert mdlg.text_container_map[0].isVisibleTo(mcard) and sels[1].range_widget.isVisibleTo(mcard)
+    assert mdlg.text_edit_map[0][0][0].isEnabled() and not mdlg.text_edit_map[0][0][1].isEnabled()
+    assert mdlg.get_multi_text_blank_modes()[0] == ["none", "integer"]
+    assert mdlg.get_multi_text_blank_int_ranges()[0] == [[], [1, 9]]
 
-    selectors[1].combo.setCurrentIndex(selectors[1].combo.findData("integer"))
-    selectors[1].min_edit.setText("1")
-    selectors[1].max_edit.setText("9")
-    assert dlg.text_container_map[0].isVisibleTo(card)
-    assert dlg.text_edit_map[0][0][0].isEnabled()
-    assert not dlg.text_edit_map[0][0][1].isEnabled()
-    assert selectors[1].range_widget.isVisibleTo(card)
-    assert dlg.get_multi_text_blank_modes()[0] == ["none", "integer"]
-    assert dlg.get_multi_text_blank_int_ranges()[0] == [[], [1, 9]]
-
-    selectors[0].combo.setCurrentIndex(selectors[0].combo.findData("ai"))
-    selectors[1].combo.setCurrentIndex(selectors[1].combo.findData("name"))
-    assert not dlg.text_container_map[0].isVisibleTo(card)
-    assert dlg.get_multi_text_blank_ai_flags()[0] == [True, False]
-    assert dlg.get_multi_text_blank_modes()[0] == ["none", "name"]
+    _set_mode(sels[0], "ai")
+    _set_mode(sels[1], "name")
+    assert not mdlg.text_container_map[0].isVisibleTo(mcard)
+    assert mdlg.get_multi_text_blank_ai_flags()[0] == [True, False]
+    assert mdlg.get_multi_text_blank_modes()[0] == ["none", "name"]
 
 
 def test_question_wizard_dialog_option_fill_mode_selector_updates_fill_result(qtbot) -> None:
-    from software.ui.pages.workbench.question_editor.fill_mode_selector import FillModeSelector
-
     entry = QuestionEntry(
-        question_type="single",
-        probabilities=[1, 1],
-        texts=None,
-        rows=1,
+        "single",
+        [1, 1],
         option_count=2,
         distribution_mode="custom",
         custom_weights=[50, 50],
@@ -412,66 +230,42 @@ def test_question_wizard_dialog_option_fill_mode_selector_updates_fill_result(qt
         fillable_option_indices=[0],
         option_fill_texts=[["无", "不便说明\n谢谢"], None],
     )
-    info = [
-        SurveyQuestionMeta(
-            num=1,
-            title="带填空单选",
-            page=1,
-            options=2,
-            option_texts=["其他", "B"],
-            fillable_options=[0],
-            logic_parse_status=LOGIC_PARSE_STATUS_COMPLETE,
-        )
-    ]
-    dlg = QuestionWizardDialog([entry], info, "demo")
-    qtbot.addWidget(dlg)
-    dlg.show()
-
-    qtbot.waitUntil(lambda: bool(dlg._entry_card_widgets))
+    info = [_meta(1, "带填空单选", options=2, option_texts=["其他", "B"], fillable_options=[0])]
+    dlg = _open_dialog(qtbot, [entry], info, lambda d: d._entry_card_widgets)
     card = dlg._entry_card_widgets[0]
-    badges = [widget.text() for widget in card.findChildren(InfoBadge)]
-    assert "附带填空" in badges
-    selector = card.findChild(FillModeSelector)
-    assert selector is not None
-    fill_edits = dlg.option_fill_edit_map[0][0]
-    state = dlg.option_fill_state_map[0][0]
-    add_btn = state["add_btn"]
-    rows_container = state["rows_container"]
-    symbolic_edit = state["symbolic_edit"]
+    assert "附带填空" in [w.text() for w in card.findChildren(InfoBadge)]
+    sel = card.findChild(FillModeSelector)
+    assert sel is not None
+    edits, st = dlg.option_fill_edit_map[0][0], dlg.option_fill_state_map[0][0]
+    add_btn, rows_box, sym_edit = st["add_btn"], st["rows_container"], st["symbolic_edit"]
 
-    assert add_btn.isVisibleTo(card)
-    assert rows_container.isVisibleTo(card)
-    assert not symbolic_edit.isVisibleTo(card)
-    assert not selector.range_widget.isVisibleTo(card)
-    assert len(fill_edits) == 2
-    assert fill_edits[0].text() == "无"
+    assert add_btn.isVisibleTo(card) and rows_box.isVisibleTo(card)
+    assert not sym_edit.isVisibleTo(card) and not sel.range_widget.isVisibleTo(card)
+    assert len(edits) == 2 and edits[0].text() == "无"
     assert dlg.get_option_fill_results()[0] == [["无", "不便说明\n谢谢"], None]
 
     add_btn.click()
-    assert len(fill_edits) == 3
-    fill_edits[0].setText("意见一")
-    fill_edits[1].setText(" ")
-    fill_edits[2].setText(" 意见二 ")
+    assert len(edits) == 3
+    for e, v in zip(edits, ("意见一", " ", " 意见二 "), strict=True):
+        e.setText(v)
     assert dlg.get_option_fill_results()[0] == [["意见一", "意见二"], None]
 
-    selector.combo.setCurrentIndex(selector.combo.findData("ai"))
-    assert not add_btn.isVisibleTo(card)
-    assert not rows_container.isVisibleTo(card)
-    assert symbolic_edit.isVisibleTo(card)
-    assert not symbolic_edit.isEnabled()
-    assert symbolic_edit.placeholderText() == "AI 生成"
-    assert dlg.get_option_fill_results()[0] == ["__AI_FILL__", None]
+    for mode, placeholder, token in (
+        ("ai", "AI 生成", "__AI_FILL__"),
+        ("name", "随机姓名", "__RANDOM_NAME__"),
+    ):
+        _set_mode(sel, mode)
+        assert not add_btn.isVisibleTo(card) and not rows_box.isVisibleTo(card)
+        assert sym_edit.isVisibleTo(card) and not sym_edit.isEnabled()
+        assert sym_edit.placeholderText() == placeholder
+        assert dlg.get_option_fill_results()[0] == [token, None]
 
-    selector.combo.setCurrentIndex(selector.combo.findData("integer"))
-    assert not symbolic_edit.isVisibleTo(card)
-    assert not rows_container.isVisibleTo(card)
-    assert selector.range_widget.isVisibleTo(card)
-    selector.min_edit.setText("10")
-    selector.max_edit.setText("20")
+    _set_mode(sel, "integer")
+    assert (
+        not sym_edit.isVisibleTo(card)
+        and not rows_box.isVisibleTo(card)
+        and sel.range_widget.isVisibleTo(card)
+    )
+    sel.min_edit.setText("10")
+    sel.max_edit.setText("20")
     assert dlg.get_option_fill_results()[0] == ["__RANDOM_INT__:10:20", None]
-
-    selector.combo.setCurrentIndex(selector.combo.findData("name"))
-    assert symbolic_edit.isVisibleTo(card)
-    assert not symbolic_edit.isEnabled()
-    assert symbolic_edit.placeholderText() == "随机姓名"
-    assert dlg.get_option_fill_results()[0] == ["__RANDOM_NAME__", None]

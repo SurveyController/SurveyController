@@ -13,8 +13,7 @@ _MEDIA_TIMEOUT_SECONDS = 8
 
 
 def _is_public_http_url(url: str) -> bool:
-    text = str(url or "").strip()
-    if not text:
+    if not (text := str(url or "").strip()):
         return False
     try:
         parsed = urlsplit(text)
@@ -22,8 +21,7 @@ def _is_public_http_url(url: str) -> bool:
         return False
     if str(parsed.scheme or "").strip().lower() not in {"http", "https"}:
         return False
-    hostname = str(parsed.hostname or "").strip()
-    if not hostname:
+    if not (hostname := str(parsed.hostname or "").strip()):
         return False
     try:
         return ipaddress.ip_address(hostname).is_global
@@ -33,7 +31,7 @@ def _is_public_http_url(url: str) -> bool:
         addresses = socket.getaddrinfo(hostname, None)
     except Exception:
         return False
-    for family, _type, _proto, _canonname, sockaddr in addresses:
+    for family, _t, _p, _c, sockaddr in addresses:
         if family not in (socket.AF_INET, socket.AF_INET6):
             continue
         try:
@@ -51,7 +49,6 @@ async def fetch_question_media(url: str) -> bytes:
             return b""
     except Exception:
         return b""
-
     response = None
     try:
         response = await http_client.aget(
@@ -62,14 +59,10 @@ async def fetch_question_media(url: str) -> bytes:
             stream=True,
         )
         response.raise_for_status()
-        content_length = response.headers.get("content-length")
-        if content_length:
-            try:
+        if content_length := response.headers.get("content-length"):
+            with contextlib.suppress(ValueError):
                 if int(content_length) > _MAX_MEDIA_BYTES:
                     return b""
-            except ValueError:
-                pass
-
         chunks: list[bytes] = []
         total = 0
         async for chunk in response.aiter_content(65536):

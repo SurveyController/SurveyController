@@ -37,98 +37,98 @@ def validate_before_accept(host: WizardValidationHost) -> bool:
     return validate_random_integer_inputs(host) and validate_non_zero_weights(host)
 
 
+def _check_int_range(
+    host: WizardValidationHost,
+    idx: int,
+    min_edit: LineEdit | QWidget | None,
+    max_edit: LineEdit | QWidget | None,
+    prefix: str,
+) -> bool:
+    raw = [
+        min_edit.text().strip() if isinstance(min_edit, LineEdit) else "",
+        max_edit.text().strip() if isinstance(max_edit, LineEdit) else "",
+    ]
+    if try_parse_random_int_range(raw) is None:
+        host._show_validation_error(
+            f"{prefix}随机整数范围未填写完整，请输入最小值和最大值。", idx, min_edit or max_edit
+        )
+        return False
+    return True
+
+
 def validate_random_integer_inputs(host: WizardValidationHost) -> bool:
     for idx, mode in host.text_random_mode_map.items():
-        if str(mode or "").strip().lower() != "integer":
-            continue
-        min_edit = host.text_random_int_min_edit_map.get(idx)
-        max_edit = host.text_random_int_max_edit_map.get(idx)
-        raw_range = _build_raw_range(min_edit, max_edit)
-        if try_parse_random_int_range(raw_range) is None:
-            question_label = host._format_question_label(idx)
-            host._show_validation_error(
-                f"{question_label}的随机整数范围未填写完整，请输入最小值和最大值。",
-                idx,
-                min_edit or max_edit,
-            )
+        if str(mode or "").strip().lower() == "integer" and not _check_int_range(
+            host,
+            idx,
+            host.text_random_int_min_edit_map.get(idx),
+            host.text_random_int_max_edit_map.get(idx),
+            f"{host._format_question_label(idx)}的",
+        ):
             return False
 
     for idx, modes in host.get_multi_text_blank_modes().items():
-        range_edits = host.multi_text_blank_integer_range_edits.get(idx, [])
+        edits = host.multi_text_blank_integer_range_edits.get(idx, [])
         for blank_idx, mode in enumerate(modes):
             if str(mode or "").strip().lower() != "integer":
                 continue
-            min_edit = range_edits[blank_idx][0] if blank_idx < len(range_edits) else None
-            max_edit = range_edits[blank_idx][1] if blank_idx < len(range_edits) else None
-            raw_range = _build_raw_range(min_edit, max_edit)
-            if try_parse_random_int_range(raw_range) is None:
-                question_label = host._format_question_label(idx)
-                host._show_validation_error(
-                    f"{question_label}的填空{blank_idx + 1}随机整数范围未填写完整，请输入最小值和最大值。",
-                    idx,
-                    min_edit or max_edit,
-                )
+            lo, hi = edits[blank_idx] if blank_idx < len(edits) else (None, None)
+            if not _check_int_range(
+                host, idx, lo, hi, f"{host._format_question_label(idx)}的填空{blank_idx + 1}"
+            ):
                 return False
 
     for idx, option_states in host.option_fill_state_map.items():
-        for option_idx, state in option_states.items():
-            ai_cb = state.get("ai_cb")
-            if ai_cb is not None and ai_cb.isChecked():
+        for opt_idx, state in option_states.items():
+            ai_cb, group = state.get("ai_cb"), state.get("group")
+            if (ai_cb is not None and ai_cb.isChecked()) or group is None or group.checkedId() != 4:
                 continue
-            group = state.get("group")
-            if group is None or group.checkedId() != 4:
-                continue
-            min_edit = state.get("min_edit")
-            max_edit = state.get("max_edit")
-            raw_range = _build_raw_range(min_edit, max_edit)
-            if try_parse_random_int_range(raw_range) is None:
-                question_label = host._format_question_label(idx)
-                host._show_validation_error(
-                    f"{question_label}的第{option_idx + 1}个附加填空随机整数范围未填写完整，请输入最小值和最大值。",
-                    idx,
-                    min_edit or max_edit,
-                )
+            if not _check_int_range(
+                host,
+                idx,
+                state.get("min_edit"),
+                state.get("max_edit"),
+                f"{host._format_question_label(idx)}的第{opt_idx + 1}个附加填空",
+            ):
                 return False
-
     return True
 
 
 def validate_non_zero_weights(host: WizardValidationHost) -> bool:
     for idx, editor in host.multilevel_map.items():
-        message = editor.validation_message()
-        if message:
+        if message := editor.validation_message():
             host._show_validation_error(
                 f"{host._format_question_label(idx)}：{message}。", idx, editor
             )
             return False
+
     for idx, sliders in host.slider_map.items():
-        weights = [max(0, slider.value()) for slider in sliders]
-        if weights and not any(weight > 0 for weight in weights):
+        if sliders and not any(max(0, s.value()) > 0 for s in sliders):
             entry = host.entries[idx] if 0 <= idx < len(getattr(host, "entries", [])) else None
-            question_type = str(getattr(entry, "question_type", "") or "").strip()
-            if question_type == "multiple":
-                message = f"{host._format_question_label(idx)}的多选概率不能全为0，请至少保留一个大于0的值。"
-            else:
-                message = f"{host._format_question_label(idx)}的选项配比不能全为0，请至少保留一个大于0的值。"
+            label = (
+                "多选概率"
+                if str(getattr(entry, "question_type", "") or "").strip() == "multiple"
+                else "选项配比"
+            )
             host._show_validation_error(
-                message,
+                f"{host._format_question_label(idx)}的{label}不能全为0，请至少保留一个大于0的值。",
                 idx,
                 sliders[0],
             )
             return False
 
     for idx, row_sliders in host.matrix_row_slider_map.items():
-        info = host._get_entry_info(idx)
-        row_texts = info.get("row_texts")
+        row_texts = host._get_entry_info(idx).get("row_texts")
         for row_idx, row in enumerate(row_sliders):
-            weights = [max(0, slider.value()) for slider in row]
-            if not weights or any(weight > 0 for weight in weights):
+            if not row or any(max(0, s.value()) > 0 for s in row):
                 continue
             row_name = f"第{row_idx + 1}行"
-            if isinstance(row_texts, list) and row_idx < len(row_texts):
-                row_text = str(row_texts[row_idx] or "").strip()
-                if row_text:
-                    row_name = f"{row_name}（{_shorten_text(row_text, 24)}）"
+            if (
+                isinstance(row_texts, list)
+                and row_idx < len(row_texts)
+                and (row_text := str(row_texts[row_idx] or "").strip())
+            ):
+                row_name = f"{row_name}（{_shorten_text(row_text, 24)}）"
             host._show_validation_error(
                 f"{host._format_question_label(idx)}的{row_name}配比不能全为0，请至少保留一个大于0的值。",
                 idx,
@@ -139,37 +139,16 @@ def validate_non_zero_weights(host: WizardValidationHost) -> bool:
     for idx, config_items in host.attached_select_slider_map.items():
         for item in config_items:
             sliders = item.get("sliders") or []
-            if not sliders:
+            if not sliders or any(max(0, s.value()) > 0 for s in sliders):
                 continue
-            weights = [max(0, slider.value()) for slider in sliders]
-            if any(weight > 0 for weight in weights):
-                continue
-            option_text = str(item.get("option_text") or "").strip()
-            if not option_text:
-                option_text = f"第{int(item.get('option_index', 0)) + 1}项"
-            question_label = host._format_question_label(idx)
-            option_label = _shorten_text(option_text, 28)
+            opt_text = (
+                str(item.get("option_text") or "").strip()
+                or f"第{int(item.get('option_index', 0)) + 1}项"
+            )
             host._show_validation_error(
-                f"{question_label}里“{option_label}”对应的嵌入式下拉配比不能全为0，请至少保留一个大于0的值。",
+                f"{host._format_question_label(idx)}里“{_shorten_text(opt_text, 28)}”对应的嵌入式下拉配比不能全为0，请至少保留一个大于0的值。",
                 idx,
                 sliders[0],
             )
             return False
-
     return True
-
-
-def _build_raw_range(
-    min_edit: LineEdit | QWidget | None,
-    max_edit: LineEdit | QWidget | None,
-) -> list[str]:
-    return [
-        _read_line_edit_text(min_edit),
-        _read_line_edit_text(max_edit),
-    ]
-
-
-def _read_line_edit_text(widget: LineEdit | QWidget | None) -> str:
-    if isinstance(widget, LineEdit):
-        return widget.text().strip()
-    return ""

@@ -12,10 +12,7 @@ from surveycore.core.questions.config import configure_probabilities, validate_q
 from surveycore.core.reverse_fill import ReverseFillSpec
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.errors import SurveyProviderStatusError
-from surveycore.wjx.provider.parser import (
-    _extract_allow_weixin,
-    _raise_wjx_page_state_errors,
-)
+from surveycore.wjx.provider.parser import _extract_allow_weixin, _raise_wjx_page_state_errors
 
 from software.core.config.answer_datetime_window import (
     answer_datetime_window_to_epoch_ms,
@@ -30,9 +27,7 @@ from software.core.engine.execution_artifacts import (
     RuntimePreparationError,
 )
 from software.core.reverse_fill.intent import resolve_reverse_fill_intent
-from software.core.reverse_fill.validation import (
-    build_enabled_reverse_fill_spec,
-)
+from software.core.reverse_fill.validation import build_enabled_reverse_fill_spec
 from software.core.task import ExecutionConfig
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.proxy import set_proxy_occupy_minute_by_answer_duration
@@ -45,63 +40,36 @@ from software.providers.common import (
 )
 
 
-def _resolve_thread_limit(config: RuntimeConfig) -> int:
-    del config
-    return HTTP_MAX_THREADS
-
-
-def _resolve_survey_provider(config: RuntimeConfig) -> str:
-    return normalize_survey_provider(
-        config.survey_provider,
-        default=detect_survey_provider(config.url) or SURVEY_PROVIDER_WJX,
-    )
-
-
-def _resolve_survey_title(config: RuntimeConfig, fallback_title: str) -> str:
-    config_title = str(config.survey_title or "")
-    return config_title or str(fallback_title or "")
-
-
-def _resolve_proxy_answer_duration(config: RuntimeConfig) -> tuple[int, int]:
-    raw = config.answer_duration or (0, 0)
-    return (int(raw[0]), int(raw[1]))
-
-
-def _resolve_answer_datetime_window(config: RuntimeConfig) -> tuple[str, str]:
-    return normalize_answer_datetime_window(config.answer_datetime_window)
+def _check_cancelled(stop_signal: threading.Event | None) -> None:
+    if stop_signal is not None and stop_signal.is_set():
+        raise RuntimePreparationError("运行准备已取消")
 
 
 def _validate_answer_datetime_window(config: RuntimeConfig, survey_provider: str) -> None:
     if not supports_answer_datetime_window(survey_provider):
         return
-    start_text, end_text = _resolve_answer_datetime_window(config)
+    start_text, end_text = normalize_answer_datetime_window(config.answer_datetime_window)
     if not start_text and not end_text:
         return
     if not start_text or not end_text:
         raise RuntimePreparationError("见数作答时间窗未配完整，请先设置开始和结束日期时间")
-    start_dt = parse_answer_datetime_string(start_text)
-    end_dt = parse_answer_datetime_string(end_text)
+    start_dt, end_dt = (
+        parse_answer_datetime_string(start_text),
+        parse_answer_datetime_string(end_text),
+    )
     if start_dt is None or end_dt is None:
         raise RuntimePreparationError("见数作答时间窗格式无效，请重新选择日期时间")
     if end_dt <= start_dt:
         raise RuntimePreparationError("见数结束日期时间必须晚于开始日期时间")
-    max_duration_seconds = max(0, int(config.answer_duration[1]))
-    window_seconds = int((end_dt - start_dt).total_seconds())
-    if window_seconds < max_duration_seconds:
+    if int((end_dt - start_dt).total_seconds()) < max(0, int(config.answer_duration[1])):
         raise RuntimePreparationError("见数作答时间窗太窄，容不下当前最长作答时长")
 
 
 def _check_wjx_survey_page(
-    config: RuntimeConfig,
-    survey_provider: str,
-    stop_signal: threading.Event | None = None,
+    config: RuntimeConfig, survey_provider: str, stop_signal: threading.Event | None = None
 ) -> bool | None:
-    if survey_provider != SURVEY_PROVIDER_WJX:
-        return None
     url = str(config.url or "").strip()
-    if not url:
-        return None
-    if stop_signal is not None and stop_signal.is_set():
+    if survey_provider != SURVEY_PROVIDER_WJX or not url or (stop_signal and stop_signal.is_set()):
         return None
     try:
         import software.network.http as http_client
@@ -123,11 +91,11 @@ def _build_questions_metadata(
     metadata: dict[int, SurveyQuestionMeta] = {}
     for item in questions_info:
         try:
-            question_num = int(item.num or 0)
+            q_num = int(item.num or 0)
         except TypeError, ValueError, OverflowError:
-            question_num = 0
-        if question_num > 0:
-            metadata[question_num] = item
+            q_num = 0
+        if q_num > 0:
+            metadata[q_num] = item
     return metadata
 
 
@@ -136,13 +104,11 @@ def _build_provider_question_metadata(
 ) -> dict[str, SurveyQuestionMeta]:
     metadata: dict[str, SurveyQuestionMeta] = {}
     for item in questions_info:
-        provider_key = make_provider_question_key(
-            item.provider,
-            item.provider_page_id,
-            item.provider_question_id,
+        key = make_provider_question_key(
+            item.provider, item.provider_page_id, item.provider_question_id
         )
-        if provider_key and provider_key not in metadata:
-            metadata[provider_key] = item
+        if key and key not in metadata:
+            metadata[key] = item
     return metadata
 
 
@@ -155,24 +121,19 @@ def _build_execution_config_template(
     reverse_fill_spec: ReverseFillSpec | None,
     questions_info: list[SurveyQuestionMeta],
 ) -> ExecutionConfig:
-    psycho_target_alpha = normalize_target_alpha(config.psycho_target_alpha)
-    thread_limit = _resolve_thread_limit(config)
     requested_target_num = max(1, int(config.target or 1))
     requested_num_threads = max(1, int(config.threads or 1))
     if reverse_fill_spec is not None:
         requested_target_num = max(1, int(reverse_fill_spec.target_num or 1))
-        requested_num_threads = max(1, config.reverse_fill_threads)
-        requested_num_threads = min(requested_num_threads, requested_target_num)
-
+        requested_num_threads = min(max(1, config.reverse_fill_threads), requested_target_num)
     max_submit_attempts = max(0, int(config.max_submit_attempts or 0))
-    fail_threshold = min(5, max_submit_attempts) if max_submit_attempts > 0 else 5
     execution_config = ExecutionConfig(
         url=str(config.url or ""),
         survey_title=survey_title,
         survey_provider=survey_provider,
         target_num=requested_target_num,
-        num_threads=max(1, min(thread_limit, requested_num_threads)),
-        fail_threshold=fail_threshold,
+        num_threads=max(1, min(HTTP_MAX_THREADS, requested_num_threads)),
+        fail_threshold=min(5, max_submit_attempts) if max_submit_attempts > 0 else 5,
         max_submit_attempts=max_submit_attempts,
         submit_interval_range_seconds=(
             int(config.submit_interval[0]),
@@ -196,7 +157,7 @@ def _build_execution_config_template(
         stop_on_fail_enabled=bool(config.fail_stop_enabled),
         answer_rules=copy.deepcopy(list(config.answer_rules or [])),
         reverse_fill_spec=copy.deepcopy(reverse_fill_spec),
-        psycho_target_alpha=psycho_target_alpha,
+        psycho_target_alpha=normalize_target_alpha(config.psycho_target_alpha),
         ai_mode="provider",
         ai_system_prompt=str(config.ai_system_prompt or "").strip(),
     )
@@ -218,48 +179,43 @@ def prepare_execution_artifacts(
     fallback_survey_title: str = "",
     stop_signal: threading.Event | None = None,
 ) -> PreparedExecutionArtifacts:
-    if stop_signal is not None and stop_signal.is_set():
-        raise RuntimePreparationError("运行准备已取消")
+    _check_cancelled(stop_signal)
     question_entries = list(config.question_entries or [])
     if not question_entries:
         raise RuntimePreparationError(
-            "未配置任何题目，请先解析问卷或载入配置",
-            log_message="未配置任何题目，无法启动",
+            "未配置任何题目，请先解析问卷或载入配置", log_message="未配置任何题目，无法启动"
         )
-
-    survey_provider = _resolve_survey_provider(config)
+    survey_provider = normalize_survey_provider(
+        config.survey_provider, default=detect_survey_provider(config.url) or SURVEY_PROVIDER_WJX
+    )
     _validate_answer_datetime_window(config, survey_provider)
     try:
         allow_weixin = _check_wjx_survey_page(config, survey_provider, stop_signal)
     except (SurveyProviderStatusError, ValueError, OverflowError) as exc:
         raise RuntimePreparationError(
-            str(exc),
-            log_message=f"启动前问卷状态检查失败：{exc}",
+            str(exc), log_message=f"启动前问卷状态检查失败：{exc}"
         ) from exc
-    if stop_signal is not None and stop_signal.is_set():
-        raise RuntimePreparationError("运行准备已取消")
+    _check_cancelled(stop_signal)
     if allow_weixin is None:
         allow_weixin = config.allow_weixin
 
     questions_info = clone_questions_info(
-        config.questions_info or [],
-        default_provider=survey_provider,
+        config.questions_info or [], default_provider=survey_provider
     )
     questions_info_inputs = cast(list[SurveyQuestionMeta | dict[str, Any]], list(questions_info))
-
     runtime_question_entries = [
         replace(entry, question_type="dropdown")
         if entry.question_type == "multilevel_dropdown"
         else entry
         for entry in question_entries
     ]
-    validation_error = validate_question_config(runtime_question_entries, questions_info_inputs)
-    if validation_error:
+    if validation_error := validate_question_config(
+        runtime_question_entries, questions_info_inputs
+    ):
         raise RuntimePreparationError(
             f"题目配置存在冲突，无法启动：\n\n{validation_error}",
             log_message=f"题目配置验证失败：{validation_error}",
         )
-
     try:
         reverse_fill_spec = build_enabled_reverse_fill_spec(
             config,
@@ -271,27 +227,24 @@ def prepare_execution_artifacts(
         raise RuntimePreparationError(
             str(exc), log_message=f"反填配置验证失败：{exc}", detailed=True
         ) from exc
-
-    if stop_signal is not None and stop_signal.is_set():
-        raise RuntimePreparationError("运行准备已取消")
+    _check_cancelled(stop_signal)
 
     try:
+        raw_dur = config.answer_duration or (0, 0)
         set_proxy_occupy_minute_by_answer_duration(
-            _resolve_proxy_answer_duration(config),
-            survey_provider=survey_provider,
+            (int(raw_dur[0]), int(raw_dur[1])), survey_provider=survey_provider
         )
     except Exception:
         logging.debug("同步随机IP占用时长失败", exc_info=True)
 
     execution_config = _build_execution_config_template(
         config,
-        survey_title=_resolve_survey_title(config, fallback_survey_title),
+        survey_title=str(config.survey_title or "") or str(fallback_survey_title or ""),
         survey_provider=survey_provider,
         weixin_only=survey_provider == SURVEY_PROVIDER_WJX and allow_weixin is True,
         reverse_fill_spec=reverse_fill_spec,
         questions_info=questions_info,
     )
-
     try:
         configure_probabilities(
             runtime_question_entries,

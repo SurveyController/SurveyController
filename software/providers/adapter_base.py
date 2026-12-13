@@ -27,6 +27,17 @@ from software.providers.contracts import (
 ParseSurveyHook = Callable[[str], Awaitable[SurveyDefinition]]
 FillSurveyHttpHook = Callable[..., Awaitable[bool]]
 
+_EXCEPTION_CATEGORIES: tuple[
+    tuple[type[BaseException] | tuple[type[BaseException], ...], ProviderErrorCategory], ...
+] = (
+    (concurrent.futures.CancelledError, ProviderErrorCategory.CANCELLED),
+    (ProviderSubmissionRejectedError, ProviderErrorCategory.SUBMISSION_REJECTED),
+    ((SurveyProviderStatusError, SubmitProxyUnavailableError), ProviderErrorCategory.UNAVAILABLE),
+    (SubmissionVerificationRequiredError, ProviderErrorCategory.VERIFICATION_REQUIRED),
+    (httpx.HTTPError, ProviderErrorCategory.NETWORK),
+    ((ValueError, TypeError), ProviderErrorCategory.CONFIGURATION),
+)
+
 
 @dataclass(frozen=True)
 class ProviderAdapterHooks:
@@ -41,10 +52,9 @@ class CallableProviderAdapter:
 
     async def parse_survey_async(self, url: str) -> ProviderParseResult:
         try:
-            definition = await self._hooks.parse_survey(url)
+            return ProviderParseResult.ok(self.provider, await self._hooks.parse_survey(url))
         except Exception as exc:
             return ProviderParseResult.err(self.provider, _provider_failure(self.provider, exc))
-        return ProviderParseResult.ok(self.provider, definition)
 
     async def fill_survey_http_async(
         self,
@@ -75,36 +85,17 @@ class CallableProviderAdapter:
             )
         except Exception as exc:
             return ProviderSubmissionResult.err(
-                self.provider,
-                _provider_failure(self.provider, exc),
+                self.provider, _provider_failure(self.provider, exc)
             )
         return ProviderSubmissionResult.ok(self.provider, submitted=submitted)
 
 
-__all__ = [
-    "CallableProviderAdapter",
-    "ProviderAdapterHooks",
-]
-
-
 def _provider_failure(provider: str, exc: Exception) -> ProviderFailure:
-    if isinstance(exc, concurrent.futures.CancelledError):
-        category = ProviderErrorCategory.CANCELLED
-    elif isinstance(exc, ProviderSubmissionRejectedError):
-        category = ProviderErrorCategory.SUBMISSION_REJECTED
-    elif isinstance(exc, (SurveyProviderStatusError, SubmitProxyUnavailableError)):
-        category = ProviderErrorCategory.UNAVAILABLE
-    elif isinstance(exc, SubmissionVerificationRequiredError):
-        category = ProviderErrorCategory.VERIFICATION_REQUIRED
-    elif isinstance(exc, httpx.HTTPError):
-        category = ProviderErrorCategory.NETWORK
-    elif isinstance(exc, (ValueError, TypeError)):
-        category = ProviderErrorCategory.CONFIGURATION
-    else:
-        category = ProviderErrorCategory.UNKNOWN
-    return ProviderFailure(
-        provider=provider,
-        category=category,
-        message=str(exc),
-        exception=exc,
+    category = next(
+        (cat for exc_types, cat in _EXCEPTION_CATEGORIES if isinstance(exc, exc_types)),
+        ProviderErrorCategory.UNKNOWN,
     )
+    return ProviderFailure(provider=provider, category=category, message=str(exc), exception=exc)
+
+
+__all__ = ["CallableProviderAdapter", "ProviderAdapterHooks"]

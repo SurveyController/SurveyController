@@ -11,10 +11,7 @@ from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_que
 
 from software.application.run_plan import question_id
 from software.core.config.codec import set_question_id
-from software.providers.common import (
-    SURVEY_PROVIDER_WJX,
-    normalize_survey_provider,
-)
+from software.providers.common import SURVEY_PROVIDER_WJX, normalize_survey_provider
 from software.ui.helpers.theme_style import apply_text_color
 from software.ui.widgets.no_wheel import NoWheelSlider
 
@@ -23,9 +20,7 @@ def _shorten_text(text: str, limit: int = 80) -> str:
     if not text:
         return ""
     text = str(text).strip()
-    if len(text) <= limit:
-        return text
-    return text[: limit - 1].rstrip() + "…"
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def _apply_label_color(label: QLabel, light: str, dark: str) -> None:
@@ -39,9 +34,9 @@ class _SliderInputValidator(QIntValidator):
 
     def fixup(self, text: str) -> str:
         value, valid = self.locale().toInt(text)
-        if not valid:
-            return str(self._slider.value())
-        return str(max(self.bottom(), min(self.top(), value)))
+        return (
+            str(max(self.bottom(), min(self.top(), value))) if valid else str(self._slider.value())
+        )
 
 
 def _bind_slider_input(slider: NoWheelSlider, edit: LineEdit) -> None:
@@ -57,109 +52,104 @@ def _bind_slider_input(slider: NoWheelSlider, edit: LineEdit) -> None:
         if valid and validator.bottom() <= value <= validator.top():
             slider.setValue(value)
 
-    def sync_slider_final() -> None:
-        sync_slider_live(edit.text())
-        sync_edit(slider.value())
-
     slider.valueChanged.connect(sync_edit)
     edit.textChanged.connect(sync_slider_live)
-    edit.editingFinished.connect(sync_slider_final)
+    edit.editingFinished.connect(lambda: (sync_slider_live(edit.text()), sync_edit(slider.value())))
 
 
 def _normalize_question_num(raw: Any) -> int | None:
     try:
-        if raw is None:
-            return None
-        return int(raw)
+        return None if raw is None else int(raw)
     except Exception:
         return None
 
 
 def resolve_config_question_num(info: Any, fallback: Any = None) -> int | None:
-    raw_num = None
     try:
         raw_num = info.get("num") if hasattr(info, "get") else getattr(info, "num", None)
     except Exception:
         raw_num = None
     normalized = _normalize_question_num(raw_num)
-    if normalized is not None:
-        return normalized
-    return _normalize_question_num(fallback)
+    return normalized if normalized is not None else _normalize_question_num(fallback)
 
 
 def _normalize_question_title(raw: Any) -> str:
     try:
-        text = str(raw or "").strip()
+        return "".join(str(raw or "").split())
     except Exception:
         return ""
-    if not text:
-        return ""
-    return "".join(text.split())
 
 
 def _normalize_provider_key(raw_provider: Any, raw_question_id: Any) -> tuple[str, str] | None:
-    provider = normalize_survey_provider(raw_provider, default=SURVEY_PROVIDER_WJX)
-    question_id = str(raw_question_id or "").strip()
-    if not question_id:
-        return None
-    return provider, question_id
+    qid = str(raw_question_id or "").strip()
+    return (
+        (normalize_survey_provider(raw_provider, default=SURVEY_PROVIDER_WJX), qid) if qid else None
+    )
 
 
 def _build_entry_info_fallback(entry: QuestionEntry) -> SurveyQuestionMeta:
-    question_type = str(entry.question_type or "").strip()
-    is_location = bool(entry.is_location)
+    qtype = str(entry.question_type or "").strip()
+    is_loc = bool(entry.is_location)
+    opt_count = int(max(0, entry.option_count or 0))
     info: dict[str, Any] = {
-        "provider": normalize_survey_provider(
-            entry.survey_provider,
-            default=SURVEY_PROVIDER_WJX,
-        ),
+        "provider": normalize_survey_provider(entry.survey_provider, default=SURVEY_PROVIDER_WJX),
         "title": str(entry.question_title or "").strip(),
-        "question_type": question_type,
-        "options": int(max(0, entry.option_count or 0)),
+        "question_type": qtype,
+        "options": opt_count,
         "rows": int(max(1, entry.rows or 1)),
-        "is_location": is_location,
-        "is_multi_text": question_type == "multi_text",
-        "is_text_like": question_type in {"text", "multi_text"} and not is_location,
+        "is_location": is_loc,
+        "is_multi_text": qtype == "multi_text",
+        "is_text_like": qtype in {"text", "multi_text"} and not is_loc,
     }
-    if question_type == "multi_text":
+    if qtype == "multi_text":
         info["text_inputs"] = max(
             2,
             len(entry.multi_text_blank_modes or []),
             len(entry.multi_text_blank_ai_flags or []),
             len(entry.multi_text_blank_int_ranges or []),
         )
-    elif question_type == "text" and not is_location:
+    elif qtype == "text" and not is_loc:
         info["text_inputs"] = 1
-    elif is_location:
+    elif is_loc:
         info["text_inputs"] = 0
-    raw_fillable_options = entry.fillable_option_indices
-    if isinstance(raw_fillable_options, list):
-        fillable_options: list[int] = []
-        seen = set()
-        option_count = int(info.get("options") or 0)
-        for raw in raw_fillable_options:
+
+    if isinstance(entry.fillable_option_indices, list):
+        seen: set[int] = set()
+        fillable: list[int] = []
+        for raw in entry.fillable_option_indices:
             try:
                 index = int(raw)
             except Exception:
                 continue
-            if index < 0 or (option_count > 0 and index >= option_count) or index in seen:
-                continue
-            seen.add(index)
-            fillable_options.append(index)
-        if fillable_options:
-            info["fillable_options"] = fillable_options
-    question_num = _normalize_question_num(entry.question_num)
-    if question_num is not None:
-        info["num"] = question_num
-    display_num = _normalize_question_num(getattr(entry, "display_question_num", None))
-    if display_num is not None:
-        info["display_num"] = display_num
-    provider_question_id = str(entry.provider_question_id or "").strip()
-    if provider_question_id:
-        info["provider_question_id"] = provider_question_id
-    provider_page_id = str(entry.provider_page_id or "").strip()
-    if provider_page_id:
-        info["provider_page_id"] = provider_page_id
+            if index >= 0 and (opt_count <= 0 or index < opt_count) and index not in seen:
+                seen.add(index)
+                fillable.append(index)
+        if fillable:
+            info["fillable_options"] = fillable
+
+    info.update(
+        {
+            key: val
+            for key, val in (
+                ("num", _normalize_question_num(entry.question_num)),
+                (
+                    "display_num",
+                    _normalize_question_num(getattr(entry, "display_question_num", None)),
+                ),
+            )
+            if val is not None
+        }
+    )
+    info.update(
+        {
+            key: s
+            for key, raw_s in (
+                ("provider_question_id", entry.provider_question_id),
+                ("provider_page_id", entry.provider_page_id),
+            )
+            if (s := str(raw_s or "").strip())
+        }
+    )
     return ensure_survey_question_meta(info)
 
 
@@ -167,88 +157,73 @@ def _align_legacy_entry_info(
     entries: Sequence[QuestionEntry],
     questions_info: Sequence[SurveyQuestionMeta | Mapping[str, Any]] | None,
 ) -> list[SurveyQuestionMeta]:
-
-    selectable_info: list[SurveyQuestionMeta] = []
+    selectable: list[SurveyQuestionMeta] = []
     provider_map: dict[tuple[str, str], list[int]] = {}
     stable_id_map: dict[str, list[int]] = {}
-    question_num_map: dict[int, list[int]] = {}
+    qnum_map: dict[int, list[int]] = {}
     title_map: dict[str, list[int]] = {}
 
-    for info_index, raw_item in enumerate(questions_info or [], start=1):
+    for i, raw_item in enumerate(questions_info or [], start=1):
         if not isinstance(raw_item, (Mapping, SurveyQuestionMeta)):
             continue
         item = (
             raw_item
             if isinstance(raw_item, SurveyQuestionMeta)
-            else ensure_survey_question_meta(raw_item, index=info_index)
+            else ensure_survey_question_meta(raw_item, index=i)
         )
         if bool(item.is_description) or bool(item.unsupported):
             continue
-        info_index = len(selectable_info)
-        selectable_info.append(item)
+        pos = len(selectable)
+        selectable.append(item)
+        stable_id_map.setdefault(question_id(item), []).append(pos)
+        if pk := _normalize_provider_key(item.provider, item.provider_question_id):
+            provider_map.setdefault(pk, []).append(pos)
+        if (qn := _normalize_question_num(item.num)) is not None:
+            qnum_map.setdefault(qn, []).append(pos)
+        if tk := _normalize_question_title(item.title):
+            title_map.setdefault(tk, []).append(pos)
 
-        stable_id_map.setdefault(question_id(item), []).append(info_index)
+    unused = set(range(len(selectable)))
 
-        provider_key = _normalize_provider_key(item.provider, item.provider_question_id)
-        if provider_key:
-            provider_map.setdefault(provider_key, []).append(info_index)
-
-        question_num = _normalize_question_num(item.num)
-        if question_num is not None:
-            question_num_map.setdefault(question_num, []).append(info_index)
-
-        title_key = _normalize_question_title(item.title)
-        if title_key:
-            title_map.setdefault(title_key, []).append(info_index)
-
-    unused_indices = set(range(len(selectable_info)))
-    aligned_info: list[SurveyQuestionMeta] = []
-
-    def _take_first(
-        indices: list[int] | None,
-    ) -> SurveyQuestionMeta | None:
-        if not indices:
-            return None
-        for candidate in indices:
-            if candidate in unused_indices:
-                unused_indices.remove(candidate)
-                return selectable_info[candidate]
+    def _take(indices: list[int] | None) -> SurveyQuestionMeta | None:
+        for c in indices or ():
+            if c in unused:
+                unused.remove(c)
+                return selectable[c]
         return None
 
+    aligned: list[SurveyQuestionMeta] = []
     for idx, entry in enumerate(entries or []):
-        matched_info: SurveyQuestionMeta | None = None
-
-        stable_id = str(getattr(entry, "question_id", "") or "").strip()
-        if stable_id:
-            matched_info = _take_first(stable_id_map.get(stable_id))
-
-        provider_key = _normalize_provider_key(
-            entry.survey_provider,
-            entry.provider_question_id,
+        matched = (
+            (
+                _take(stable_id_map.get(sid))
+                if (sid := str(getattr(entry, "question_id", "") or "").strip())
+                else None
+            )
+            or (
+                _take(provider_map.get(pk))
+                if (
+                    pk := _normalize_provider_key(entry.survey_provider, entry.provider_question_id)
+                )
+                else None
+            )
+            or _take(stable_id_map.get(question_id(entry)))
+            or (
+                _take(qnum_map.get(qn))
+                if (qn := _normalize_question_num(entry.question_num)) is not None
+                else None
+            )
+            or (
+                _take(title_map.get(tk))
+                if (tk := _normalize_question_title(entry.question_title))
+                else None
+            )
         )
-        if matched_info is None and provider_key:
-            matched_info = _take_first(provider_map.get(provider_key))
-
-        if matched_info is None:
-            matched_info = _take_first(stable_id_map.get(question_id(entry)))
-
-        if matched_info is None:
-            question_num = _normalize_question_num(entry.question_num)
-            if question_num is not None:
-                matched_info = _take_first(question_num_map.get(question_num))
-
-        if matched_info is None:
-            title_key = _normalize_question_title(entry.question_title)
-            if title_key:
-                matched_info = _take_first(title_map.get(title_key))
-
-        if matched_info is None and idx in unused_indices:
-            unused_indices.remove(idx)
-            matched_info = selectable_info[idx]
-
-        aligned_info.append(matched_info or _build_entry_info_fallback(entry))
-
-    return aligned_info
+        if matched is None and idx in unused:
+            unused.remove(idx)
+            matched = selectable[idx]
+        aligned.append(matched or _build_entry_info_fallback(entry))
+    return aligned
 
 
 def migrate_question_ids(
@@ -261,30 +236,30 @@ def migrate_question_ids(
     for item in normalized_info:
         if not getattr(item, "question_id", None):
             set_question_id(item, uuid4().hex)
-        num_key = _normalize_question_num(getattr(item, "num", None))
-        title_key = _normalize_question_title(getattr(item, "title", None))
-        provider_key = _normalize_provider_key(
-            getattr(item, "provider", None),
-            getattr(item, "provider_question_id", None),
+        key = (
+            _normalize_question_num(getattr(item, "num", None)),
+            _normalize_question_title(getattr(item, "title", None)),
         )
-        source_by_num_title.setdefault((num_key, title_key), []).append((item, provider_key))
+        pk = _normalize_provider_key(
+            getattr(item, "provider", None), getattr(item, "provider_question_id", None)
+        )
+        source_by_num_title.setdefault(key, []).append((item, pk))
     for entry, info in zip(entries or [], aligned_info, strict=False):
         entry_id = str(getattr(entry, "question_id", "") or "").strip()
-        info_id = str(getattr(info, "question_id", "") or "").strip()
-        stable_id = entry_id or info_id or uuid4().hex
+        stable_id = entry_id or str(getattr(info, "question_id", "") or "").strip() or uuid4().hex
         if not entry_id:
             set_question_id(entry, stable_id)
         set_question_id(info, stable_id)
-        info_provider_key = _normalize_provider_key(
+        info_pk = _normalize_provider_key(
             getattr(info, "provider", None), getattr(info, "provider_question_id", None)
         )
         key = (
             _normalize_question_num(getattr(info, "num", None)),
             _normalize_question_title(getattr(info, "title", None)),
         )
-        for source_item, source_provider_key in source_by_num_title.get(key, ()):
-            if not source_provider_key or source_provider_key == info_provider_key:
-                set_question_id(source_item, stable_id)
+        for src_item, src_pk in source_by_num_title.get(key, ()):
+            if not src_pk or src_pk == info_pk:
+                set_question_id(src_item, stable_id)
 
 
 def build_entry_info_list(
@@ -295,18 +270,18 @@ def build_entry_info_list(
     for item in questions_info or []:
         if not isinstance(item, (Mapping, SurveyQuestionMeta)):
             continue
-        stable_id = str(
+        sid = str(
             item.get("question_id", "")
             if isinstance(item, Mapping)
             else getattr(item, "question_id", "")
         ).strip()
-        if stable_id:
-            by_id[stable_id] = item
+        if sid:
+            by_id[sid] = item
     legacy: list[SurveyQuestionMeta] | None = None
     aligned: list[SurveyQuestionMeta] = []
     for index, entry in enumerate(entries or []):
-        stable_id = str(getattr(entry, "question_id", "") or "").strip()
-        item = by_id.get(stable_id) if stable_id else None
+        sid = str(getattr(entry, "question_id", "") or "").strip()
+        item = by_id.get(sid) if sid else None
         if item is None:
             if legacy is None:
                 legacy = _align_legacy_entry_info(entries, questions_info)

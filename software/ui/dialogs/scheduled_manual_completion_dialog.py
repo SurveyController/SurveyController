@@ -3,16 +3,10 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Callable, Sequence
+from typing import Any
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (
-    QButtonGroup,
-    QDialog,
-    QHBoxLayout,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QButtonGroup, QDialog, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
@@ -20,8 +14,6 @@ from qfluentwidgets import (
     CheckBox,
     ComboBox,
     FluentIcon,
-    InfoBar,
-    InfoBarPosition,
     LineEdit,
     PrimaryPushButton,
     PushButton,
@@ -34,55 +26,59 @@ from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.core.scheduled_prefill import ScheduledPrefillMatchItem, ScheduledPrefillMatchReport
-from software.ui.helpers.theme_style import (
-    apply_transparent_scroll_area,
-    apply_transparent_surface,
+from software.ui.helpers.layout_helpers import (
+    make_card_layout,
+    make_hbox,
+    make_vbox,
+    setup_scroll_area,
 )
+from software.ui.helpers.message_bar import show_message_bar
 
 type _Collector = Callable[[], tuple[bool, str]]
 _LOCATION_SPLIT_RE = re.compile(r"[/\\\-\s,，]+")
 
 
-def _location_editor(
-    card: CardWidget, layout: QVBoxLayout, num: int, entry: QuestionEntry
+def _add_labeled_row(
+    layout: QVBoxLayout, card: CardWidget, text: str, min_width: int, widget: QWidget
+) -> None:
+    row = make_hbox(spacing=8)
+    lbl = BodyLabel(text, card)
+    lbl.setMinimumWidth(min_width)
+    row.addWidget(lbl)
+    row.addWidget(widget, 1)
+    layout.addLayout(row)
+
+
+def _single_line_editor(
+    card: CardWidget, layout: QVBoxLayout, num: int, entry: QuestionEntry, *, is_location: bool
 ) -> _Collector:
-    line_edit = LineEdit(card)
-    line_edit.setPlaceholderText("请输入省/市/区，例如：北京市/北京市/海淀区")
-    if entry.location_parts:
-        line_edit.setText("/".join(entry.location_parts))
-    layout.addWidget(line_edit)
+    edit = LineEdit(card)
+    edit.setPlaceholderText(
+        "请输入省/市/区，例如：北京市/北京市/海淀区" if is_location else "请输入该题答案"
+    )
+    if is_location and entry.location_parts:
+        edit.setText("/".join(entry.location_parts))
+    layout.addWidget(edit)
 
-    def _collect_location() -> tuple[bool, str]:
-        raw = line_edit.text().strip()
-        parts = [p.strip() for p in _LOCATION_SPLIT_RE.split(raw) if p.strip()][:3]
-        if not parts:
-            line_edit.setFocus()
-            return False, f"第 {num} 题请填写地区"
-        entry.location_parts = parts
-        entry.texts = [raw]
-        return True, ""
-
-    return _collect_location
-
-
-def _text_editor(
-    card: CardWidget, layout: QVBoxLayout, num: int, entry: QuestionEntry
-) -> _Collector:
-    line_edit = LineEdit(card)
-    line_edit.setPlaceholderText("请输入该题答案")
-    layout.addWidget(line_edit)
-
-    def _collect_text() -> tuple[bool, str]:
-        val = line_edit.text().strip()
-        if not val:
-            line_edit.setFocus()
+    def _collect() -> tuple[bool, str]:
+        raw = edit.text().strip()
+        if is_location:
+            parts = [p.strip() for p in _LOCATION_SPLIT_RE.split(raw) if p.strip()][:3]
+            if not parts:
+                edit.setFocus()
+                return False, f"第 {num} 题请填写地区"
+            entry.location_parts = parts
+            entry.texts = [raw]
+            return True, ""
+        if not raw:
+            edit.setFocus()
             return False, f"第 {num} 题请填写文本答案"
-        entry.texts = [val]
+        entry.texts = [raw]
         entry.text_random_mode = "none"
         entry.ai_enabled = False
         return True, ""
 
-    return _collect_text
+    return _collect
 
 
 def _multi_text_editor(
@@ -94,25 +90,18 @@ def _multi_text_editor(
 ) -> _Collector:
     labels = [str(lbl or "") for lbl in list(question.text_input_labels or [])]
     blank_count = max(len(labels), int(question.text_inputs or 0), len(entry.texts or []), 1)
-    existing_texts = list(entry.texts or [])
+    existing = list(entry.texts or [])
     editors: list[LineEdit] = []
     for idx in range(blank_count):
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
         lbl_text = labels[idx] if idx < len(labels) and labels[idx] else f"填空 {idx + 1}"
-        lbl = BodyLabel(lbl_text, card)
-        lbl.setMinimumWidth(80)
         edit = LineEdit(card)
         edit.setPlaceholderText(f"请输入{lbl_text}")
-        if idx < len(existing_texts) and existing_texts[idx]:
-            edit.setText(str(existing_texts[idx]))
-        row.addWidget(lbl)
-        row.addWidget(edit, 1)
-        layout.addLayout(row)
+        if idx < len(existing) and existing[idx]:
+            edit.setText(str(existing[idx]))
+        _add_labeled_row(layout, card, lbl_text, 80, edit)
         editors.append(edit)
 
-    def _collect_multi_text() -> tuple[bool, str]:
+    def _collect() -> tuple[bool, str]:
         vals = [ed.text().strip() for ed in editors]
         for idx, val in enumerate(vals):
             if not val:
@@ -124,7 +113,7 @@ def _multi_text_editor(
         entry.multi_text_blank_ai_flags = [False] * blank_count
         return True, ""
 
-    return _collect_multi_text
+    return _collect
 
 
 def _option_combo(card: CardWidget, labels: list[str]) -> ComboBox:
@@ -136,46 +125,24 @@ def _option_combo(card: CardWidget, labels: list[str]) -> ComboBox:
     return combo
 
 
+def _apply_custom_weights(entry: QuestionEntry, weights: Any) -> None:
+    entry.custom_weights = weights
+    entry.probabilities = (
+        [list(r) for r in weights] if weights and isinstance(weights[0], list) else list(weights)
+    )
+    entry.distribution_mode = "custom"
+
+
 def _set_choices(
     entry: QuestionEntry, count: int, selected: set[int], fill_edits: dict[int, LineEdit]
 ) -> None:
-    weights = [100.0 if i in selected else 0.0 for i in range(count)]
-    entry.custom_weights = weights
-    entry.probabilities = list(weights)
-    entry.distribution_mode = "custom"
-    fills: list[str | list[str] | None] = [""] * count
-    for index in selected.intersection(fill_edits):
-        fills[index] = fill_edits[index].text().strip()
+    _apply_custom_weights(entry, [100.0 if i in selected else 0.0 for i in range(count)])
+    fills: list[str | list[str] | None] = [
+        fill_edits[i].text().strip() if i in selected and i in fill_edits else ""
+        for i in range(count)
+    ]
     if any(fills):
         entry.option_fill_texts = fills
-
-
-def _dropdown_editor(
-    card: CardWidget,
-    layout: QVBoxLayout,
-    num: int,
-    entry: QuestionEntry,
-    labels: list[str],
-    fillable: set[int],
-) -> _Collector:
-    combo = _option_combo(card, labels)
-    layout.addWidget(combo)
-    fill_edits: dict[int, LineEdit] = {}
-    if fillable:
-        edit = LineEdit(card)
-        edit.setPlaceholderText("若所选选项含填空，请在此补充（可选）")
-        layout.addWidget(edit)
-        fill_edits = dict.fromkeys(fillable, edit)
-
-    def collect() -> tuple[bool, str]:
-        selected = combo.currentData()
-        if selected is None or selected < 0:
-            combo.setFocus()
-            return False, f"第 {num} 题请选择一个选项"
-        _set_choices(entry, len(labels), {selected}, fill_edits)
-        return True, ""
-
-    return collect
 
 
 def _choice_editor(
@@ -189,18 +156,34 @@ def _choice_editor(
 ) -> _Collector:
     fillable = {i for i in question.fillable_options or [] if isinstance(i, int)}
     if not multiple and len(labels) > 8:
-        return _dropdown_editor(card, layout, num, entry, labels, fillable)
+        combo = _option_combo(card, labels)
+        layout.addWidget(combo)
+        fill_edits: dict[int, LineEdit] = {}
+        if fillable:
+            edit = LineEdit(card)
+            edit.setPlaceholderText("若所选选项含填空，请在此补充（可选）")
+            layout.addWidget(edit)
+            fill_edits = dict.fromkeys(fillable, edit)
+
+        def _collect_dropdown() -> tuple[bool, str]:
+            selected = combo.currentData()
+            if selected is None or selected < 0:
+                combo.setFocus()
+                return False, f"第 {num} 题请选择一个选项"
+            _set_choices(entry, len(labels), {selected}, fill_edits)
+            return True, ""
+
+        return _collect_dropdown
+
     group = QButtonGroup(card)
     group.setExclusive(not multiple)
     minimum = int(question.multi_min_limit or 1) if multiple else 1
     maximum = int(question.multi_max_limit or 0) if multiple else 1
     if multiple and maximum > 0:
         layout.addWidget(CaptionLabel(f"多选限制：至少 {minimum} 项，最多 {maximum} 项", card))
-    fill_edits: dict[int, LineEdit] = {}
+    fill_edits = {}
     for index, text in enumerate(labels):
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
+        row = make_hbox(spacing=8)
         button = CheckBox(text, card) if multiple else RadioButton(text, card)
         group.addButton(button, index)
         row.addWidget(button)
@@ -214,7 +197,7 @@ def _choice_editor(
             row.addStretch(1)
         layout.addLayout(row)
 
-    def collect() -> tuple[bool, str]:
+    def _collect_choice() -> tuple[bool, str]:
         selected = {group.id(button) for button in group.buttons() if button.isChecked()}
         if not multiple and not selected:
             return False, f"第 {num} 题请选择一个选项"
@@ -225,7 +208,7 @@ def _choice_editor(
         _set_choices(entry, len(labels), selected, fill_edits)
         return True, ""
 
-    return collect
+    return _collect_choice
 
 
 def _matrix_editor(
@@ -238,23 +221,15 @@ def _matrix_editor(
 ) -> _Collector:
     row_texts = [str(r or "") for r in list(question.row_texts or [])]
     row_count = max(len(row_texts), int(entry.rows or question.rows or 0), 1)
-    option_count = len(labels)
     combos: list[ComboBox] = []
     for r_idx in range(row_count):
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
         r_label = (
             row_texts[r_idx]
             if r_idx < len(row_texts) and row_texts[r_idx]
             else f"第 {r_idx + 1} 行"
         )
-        lbl = BodyLabel(r_label, card)
-        lbl.setMinimumWidth(110)
         combo = _option_combo(card, labels)
-        row.addWidget(lbl)
-        row.addWidget(combo, 1)
-        layout.addLayout(row)
+        _add_labeled_row(layout, card, r_label, 110, combo)
         combos.append(combo)
 
     def _collect_matrix() -> tuple[bool, str]:
@@ -264,10 +239,8 @@ def _matrix_editor(
             if selected < 0:
                 combo.setFocus()
                 return False, f"第 {num} 题第 {r_idx + 1} 行尚未选择"
-            matrix_weights.append([100.0 if c == selected else 0.0 for c in range(option_count)])
-        entry.custom_weights = matrix_weights
-        entry.probabilities = [list(r) for r in matrix_weights]
-        entry.distribution_mode = "custom"
+            matrix_weights.append([100.0 if c == selected else 0.0 for c in range(len(labels))])
+        _apply_custom_weights(entry, matrix_weights)
         return True, ""
 
     return _collect_matrix
@@ -287,12 +260,8 @@ class ScheduledManualCompletionDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self._survey_title = str(survey_title or "定时抢填问卷").strip()
-        self._questions_by_num: dict[int, SurveyQuestionMeta] = {
-            int(q.num or 0): q for q in questions_info
-        }
-        self._entries_by_num: dict[int, QuestionEntry] = {
-            int(e.question_num or 0): copy.deepcopy(e) for e in entries
-        }
+        self._questions_by_num = {int(q.num or 0): q for q in questions_info}
+        self._entries_by_num = {int(e.question_num or 0): copy.deepcopy(e) for e in entries}
         self._report = report
         self._pending_items: list[ScheduledPrefillMatchItem] = list(report.pending_items)
         self._collectors: list[tuple[int, _Collector]] = []
@@ -303,16 +272,12 @@ class ScheduledManualCompletionDialog(QDialog):
         self.resize(720, 580)
         self.setModal(False)
         self._build_ui()
-        self._bind_shortcuts()
+        for seq in ("Ctrl+Return", "Ctrl+Enter"):
+            QShortcut(QKeySequence(seq), self).activated.connect(self._on_submit_clicked)
 
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 16, 20, 16)
-        root.setSpacing(12)
-
-        header_layout = QVBoxLayout()
-        header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.setSpacing(4)
+        root = make_vbox(self, margins=(20, 16, 20, 16), spacing=12)
+        header_layout = make_vbox(spacing=4)
         self.title_label = SubtitleLabel(f"问卷已开放：{self._survey_title}", self)
         self.summary_label = CaptionLabel(
             f"已自动预填 {self._report.matched_questions}/{self._report.total_questions} 题，"
@@ -324,34 +289,20 @@ class ScheduledManualCompletionDialog(QDialog):
         root.addLayout(header_layout)
 
         scroll = ScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        content_host = QWidget(scroll)
-        apply_transparent_surface(content_host)
-        scroll.setWidget(content_host)
-        apply_transparent_scroll_area(scroll)
-
-        cards_layout = QVBoxLayout(content_host)
-        cards_layout.setContentsMargins(2, 4, 8, 8)
-        cards_layout.setSpacing(12)
-
+        content_host = setup_scroll_area(scroll)
+        cards_layout = make_vbox(content_host, margins=(2, 4, 8, 8), spacing=12)
         for item in self._pending_items:
             q_num = int(item.question_num)
-            question = self._questions_by_num.get(q_num)
-            entry = self._entries_by_num.get(q_num)
+            question, entry = self._questions_by_num.get(q_num), self._entries_by_num.get(q_num)
             if question is None or entry is None:
                 continue
             card, collector = self._build_question_card(item, question, entry, content_host)
             cards_layout.addWidget(card)
             self._collectors.append((q_num, collector))
-
         cards_layout.addStretch(1)
         root.addWidget(scroll, 1)
 
-        footer = QHBoxLayout()
-        footer.setContentsMargins(0, 4, 0, 0)
-        footer.setSpacing(10)
-
+        footer = make_hbox(margins=(0, 4, 0, 0), spacing=10)
         self.skip_duration_checkbox = CheckBox("确认后立即提交（跳过剩余作答时长等待）", self)
         self.skip_duration_checkbox.setChecked(True)
         footer.addWidget(self.skip_duration_checkbox)
@@ -360,19 +311,12 @@ class ScheduledManualCompletionDialog(QDialog):
         self.cancel_btn = PushButton("取消提交", self)
         self.cancel_btn.setFixedHeight(36)
         self.cancel_btn.clicked.connect(self.reject)
-        footer.addWidget(self.cancel_btn)
-
         self.submit_btn = PrimaryPushButton(FluentIcon.SEND, "确认并提交", self)
         self.submit_btn.setFixedHeight(36)
         self.submit_btn.clicked.connect(self._on_submit_clicked)
+        footer.addWidget(self.cancel_btn)
         footer.addWidget(self.submit_btn)
         root.addLayout(footer)
-
-    def _bind_shortcuts(self) -> None:
-        shortcut = QShortcut(QKeySequence("Ctrl+Return"), self)
-        shortcut.activated.connect(self._on_submit_clicked)
-        shortcut_enter = QShortcut(QKeySequence("Ctrl+Enter"), self)
-        shortcut_enter.activated.connect(self._on_submit_clicked)
 
     def _build_question_card(
         self,
@@ -381,37 +325,29 @@ class ScheduledManualCompletionDialog(QDialog):
         entry: QuestionEntry,
         parent: QWidget,
     ) -> tuple[CardWidget, _Collector]:
-        card = CardWidget(parent)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(16, 12, 16, 14)
-        layout.setSpacing(8)
-
+        card, layout = make_card_layout(parent, margins=(16, 12, 16, 14), spacing=8)
         title_text = str(
             question.title or item.question_title or f"第 {item.question_num} 题"
         ).strip()
-        required_tag = " [必填]" if question.required else ""
-        header_label = StrongBodyLabel(
-            f"第 {item.question_num} 题：{title_text}{required_tag}", card
-        )
-        header_label.setWordWrap(True)
-        layout.addWidget(header_label)
+        for lbl in (
+            StrongBodyLabel(
+                f"第 {item.question_num} 题：{title_text}{' [必填]' if question.required else ''}",
+                card,
+            ),
+            CaptionLabel(
+                f"规则「{item.rule_keyword}」匹配失败：{item.error_detail}"
+                if item.error_detail
+                else "未命中预填规则，请手动填写",
+                card,
+            ),
+        ):
+            lbl.setWordWrap(True)
+            layout.addWidget(lbl)
 
-        reason = (
-            f"规则「{item.rule_keyword}」匹配失败：{item.error_detail}"
-            if item.error_detail
-            else "未命中预填规则，请手动填写"
-        )
-        reason_label = CaptionLabel(reason, card)
-        reason_label.setWordWrap(True)
-        layout.addWidget(reason_label)
-
-        q_type = str(entry.question_type or item.question_type or "")
-
-        num = item.question_num
-        if question.is_location or entry.is_location:
-            return card, _location_editor(card, layout, num, entry)
-        if q_type == "text":
-            return card, _text_editor(card, layout, num, entry)
+        q_type, num = str(entry.question_type or item.question_type or ""), item.question_num
+        is_loc = bool(question.is_location or entry.is_location)
+        if is_loc or q_type == "text":
+            return card, _single_line_editor(card, layout, num, entry, is_location=is_loc)
         if q_type == "multi_text":
             return card, _multi_text_editor(card, layout, num, entry, question)
 
@@ -427,23 +363,15 @@ class ScheduledManualCompletionDialog(QDialog):
             )
         if labels and q_type == "matrix":
             return card, _matrix_editor(card, layout, num, entry, question, labels)
-
-        fallback_label = CaptionLabel("该题型将保留默认配置，点击确认后直接参与提交。", card)
-        layout.addWidget(fallback_label)
+        layout.addWidget(CaptionLabel("该题型将保留默认配置，点击确认后直接参与提交。", card))
         return card, lambda: (True, "")
 
     def _on_submit_clicked(self) -> None:
         for _q_num, collector in self._collectors:
             ok, err = collector()
             if not ok:
-                InfoBar.warning(
-                    title="请补全题目",
-                    content=err,
-                    orient=Qt.Orientation.Horizontal,
-                    isClosable=True,
-                    position=InfoBarPosition.TOP,
-                    duration=2600,
-                    parent=self,
+                show_message_bar(
+                    parent=self, title="请补全题目", message=err, level="warning", duration=2600
                 )
                 return
         self._updated_entries = [copy.deepcopy(entry) for entry in self._entries_by_num.values()]

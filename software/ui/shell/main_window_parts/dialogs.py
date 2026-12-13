@@ -29,10 +29,6 @@ class MainWindowDialogsMixin:
         def window(self) -> Any: ...
         def windowIcon(self) -> QIcon: ...
 
-    def _qt_timer_context(self) -> QObject:
-
-        return cast(QObject, self)
-
     def _toast(self, text: str, level: str = "info", duration: int = 2000):
         show_message_bar(parent=self, message=text, level=level, duration=duration)
 
@@ -40,7 +36,7 @@ class MainWindowDialogsMixin:
         if cast(QObject, self).thread() == QThread.currentThread():
             func()
             return
-        QTimer.singleShot(0, self._qt_timer_context(), func)
+        QTimer.singleShot(0, cast(QObject, self), func)
 
     def _is_window_activated(self) -> bool:
         try:
@@ -49,23 +45,20 @@ class MainWindowDialogsMixin:
         except Exception:
             return False
         try:
-            window = self.window()
-            if window is not None and hasattr(window, "isActiveWindow") and window.isActiveWindow():
+            win = self.window()
+            if win is not None and hasattr(win, "isActiveWindow") and win.isActiveWindow():
                 return True
         except Exception:
             pass
         try:
-            active = QApplication.activeWindow() or QGuiApplication.focusWindow()
-            return active is not None
+            return (QApplication.activeWindow() or QGuiApplication.focusWindow()) is not None
         except Exception:
             return False
 
     def _should_show_task_result_system_notification(self) -> bool:
-        settings = app_settings()
         return (
             get_bool_from_qsettings(
-                settings.value(TASK_RESULT_SYSTEM_NOTIFICATION_SETTING_KEY),
-                True,
+                app_settings().value(TASK_RESULT_SYSTEM_NOTIFICATION_SETTING_KEY), True
             )
             and not self._is_window_activated()
         )
@@ -85,10 +78,7 @@ class MainWindowDialogsMixin:
             tray.setVisible(True)
             self._task_result_tray_icon = tray
         tray.showMessage(
-            str(title or ""),
-            str(message or ""),
-            QSystemTrayIcon.MessageIcon.Information,
-            5000,
+            str(title or ""), str(message or ""), QSystemTrayIcon.MessageIcon.Information, 5000
         )
 
     def _open_async_dialog(self, dialog: QDialog, result: Future[bool]) -> None:
@@ -128,12 +118,7 @@ class MainWindowDialogsMixin:
             if result.done():
                 return
             log_action(
-                "DIALOG",
-                "confirm",
-                "message_box",
-                "main_window",
-                result="shown",
-                detail=title,
+                "DIALOG", "confirm", "message_box", "main_window", result="shown", detail=title
             )
             box = MessageBox(title, message, self)
             box.yesButton.setText(yes_text)
@@ -160,19 +145,9 @@ class MainWindowDialogsMixin:
         return result
 
     def request_confirm_dialog(
-        self,
-        title: str,
-        message: str,
-        *,
-        yes_text: str = "确定",
-        cancel_text: str = "取消",
+        self, title: str, message: str, *, yes_text: str = "确定", cancel_text: str = "取消"
     ) -> Future[bool]:
-        return self._request_message_box(
-            title,
-            message,
-            yes_text=yes_text,
-            cancel_text=cancel_text,
-        )
+        return self._request_message_box(title, message, yes_text=yes_text, cancel_text=cancel_text)
 
     def show_message_dialog(self, title: str, message: str, *, level: str = "info") -> Future[bool]:
         return self._request_message_box(title, message, yes_text="确定", cancel_text=None)

@@ -3,54 +3,27 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, cast
 
-from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QLabel, QPushButton
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.reverse_fill.schema import (
-    REVERSE_FILL_FORMAT_AUTO,
     REVERSE_FILL_FORMAT_WJX_SEQUENCE,
     REVERSE_FILL_STATUS_BLOCKED,
     REVERSE_FILL_STATUS_FALLBACK,
-    REVERSE_FILL_STATUS_REVERSE,
     ReverseFillIssue,
-    ReverseFillQuestionPlan,
-    ReverseFillSpec,
 )
 from surveycore.providers.contracts import SurveyQuestionMeta
 
+from CI.unit_tests.app._helpers import FakeWorkbenchController, make_rf_plan, make_rf_spec
 from software.ui.pages.workbench.reverse_fill.page import ReverseFillPage
 
 if TYPE_CHECKING:
     from software.ui.controller.run_controller import RunController
 
 
-class _DummyController(QObject):
-    surveySnapshotChanged = Signal(dict)
-    runtimeSnapshotChanged = Signal(dict)
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.running = False
-        self.survey_provider = "wjx"
-        self.parse_calls: list[str] = []
-
-    def get_survey_snapshot(self) -> dict:
-        return {"survey_provider": self.survey_provider}
-
-    def parse_survey(self, url: str) -> None:
-        self.parse_calls.append(url)
-
-
-def _make_page(qtbot) -> ReverseFillPage:
-    controller = _DummyController()
-    page = ReverseFillPage(cast("RunController", controller))
+def _ready_page(qtbot) -> ReverseFillPage:
+    page = ReverseFillPage(cast("RunController", FakeWorkbenchController()))
     qtbot.addWidget(page)
     page.show()
-    return page
-
-
-def _ready_page(qtbot) -> ReverseFillPage:
-    page = _make_page(qtbot)
     page._run_coordinator = SimpleNamespace(has_question_entries=lambda: True)
     page.url_edit.setText("https://www.wjx.cn/vm/demo.aspx")
     page.set_question_context(
@@ -71,7 +44,7 @@ def _ready_page(qtbot) -> ReverseFillPage:
 def test_reverse_fill_step_navigation_and_continue_button(qtbot) -> None:
     page = _ready_page(qtbot)
     assert page.main_stack.currentWidget() is page.entry_panel
-    assert page.entry_panel.continue_btn.isHidden() is False
+    assert not page.entry_panel.continue_btn.isHidden()
     assert "满意度调查" in page.entry_panel.continue_btn.text()
 
     page.entry_panel.continue_btn.click()
@@ -81,10 +54,10 @@ def test_reverse_fill_step_navigation_and_continue_button(qtbot) -> None:
     url = "https://www.wjx.cn/vm/other.aspx"
     page.url_edit.setText(url)
     qtbot.waitUntil(lambda: page.main_stack.currentWidget() is page.entry_panel)
-    assert page.entry_panel.continue_btn.isHidden() is True
+    assert page.entry_panel.continue_btn.isHidden()
 
     page.parse_btn.click()
-    assert cast(_DummyController, page.controller).parse_calls == [url]
+    assert cast(FakeWorkbenchController, page.controller).parse_calls == [url]
     page.present_parse_succeeded(
         [SurveyQuestionMeta(num=1, title="性别", type_code="3", option_texts=["男", "女"])],
         "满意度调查",
@@ -92,7 +65,7 @@ def test_reverse_fill_step_navigation_and_continue_button(qtbot) -> None:
     qtbot.waitUntil(lambda: page.main_stack.currentWidget() is page.workspace_panel)
 
 
-def test_reverse_fill_workspace_states_filtering_and_no_middle_dot(qtbot, tmp_path) -> None:
+def test_reverse_fill_workspace_states_filtering_blocking_and_running(qtbot, tmp_path) -> None:
     page = _ready_page(qtbot)
     xlsx = tmp_path / "sample.xlsx"
     xlsx.write_text("placeholder", encoding="utf-8")
@@ -100,37 +73,22 @@ def test_reverse_fill_workspace_states_filtering_and_no_middle_dot(qtbot, tmp_pa
     page.open_workspace_step()
     qtbot.waitUntil(lambda: page.main_stack.currentWidget() is page.workspace_panel)
 
+    ws = page.workspace_panel
     page._preview_in_flight = True
-    page.workspace_panel.show_loading_state(str(xlsx))
-    assert page.workspace_panel.body_stack.currentWidget() is page.workspace_panel.loading_view
-    assert page.workspace_panel.loading_ring.property("surveycontroller_active") is True
-    page.workspace_panel.update_loading_progress("samples", 3, 6)
-    assert page.workspace_panel.loading_progress_bar.isHidden() is False
-    assert page.workspace_panel.loading_progress_bar.value() == 50
+    ws.show_loading_state(str(xlsx))
+    assert ws.body_stack.currentWidget() is ws.loading_view
+    assert ws.loading_ring.property("surveycontroller_active") is True
+    ws.update_loading_progress("samples", 3, 6)
+    assert not ws.loading_progress_bar.isHidden() and ws.loading_progress_bar.value() == 50
 
-    spec = ReverseFillSpec(
-        source_path=str(xlsx),
-        selected_format=REVERSE_FILL_FORMAT_AUTO,
+    spec = make_rf_spec(
+        str(xlsx),
+        samples=10,
         detected_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
-        start_row=1,
-        total_samples=10,
-        available_samples=10,
-        target_num=10,
         question_plans=[
-            ReverseFillQuestionPlan(
-                question_num=1,
-                title="性别",
-                question_type="single",
-                status=REVERSE_FILL_STATUS_REVERSE,
-                column_headers=["1、性别"],
-            ),
-            ReverseFillQuestionPlan(
-                question_num=2,
-                title="建议",
-                question_type="text",
-                status=REVERSE_FILL_STATUS_FALLBACK,
-                column_headers=[],
-                fallback_ready=True,
+            make_rf_plan(1, "性别", "single", column_headers=["1、性别"]),
+            make_rf_plan(
+                2, "建议", "text", status=REVERSE_FILL_STATUS_FALLBACK, fallback_ready=True
             ),
         ],
         issues=[
@@ -141,15 +99,11 @@ def test_reverse_fill_workspace_states_filtering_and_no_middle_dot(qtbot, tmp_pa
     )
     page._preview_in_flight = False
     page._on_preview_ready(page._preview_generation, spec, "", False)
-
-    ws = page.workspace_panel
     assert ws.loading_ring.property("surveycontroller_active") is False
     assert ws.body_stack.currentWidget() is ws.result_scroll
-    assert ws.hero_metric_label.text() == "10 份"
-    assert ws.open_wizard_btn.isHidden() is False
-    assert ws.filter_segmented.isHidden() is False
+    assert ws.hero_metric_label.text() == "10 份" and page.start_btn.isEnabled()
+    assert not ws.open_wizard_btn.isHidden() and not ws.filter_segmented.isHidden()
     assert ws.mapping_table.rowCount() == 2
-    assert page.start_btn.isEnabled() is True
 
     ws.filter_segmented.setCurrentItem("issues")
     assert ws.mapping_table.rowCount() == 1
@@ -160,81 +114,42 @@ def test_reverse_fill_workspace_states_filtering_and_no_middle_dot(qtbot, tmp_pa
     page.configurationChanged.connect(changes.append)
     ws.format_combo.setCurrentIndex(1)
     ws.start_row_spin.setValue(2)
-    assert any("reverse_fill_format" in item for item in changes)
-    assert any(item == {"reverse_fill_start_row": 2} for item in changes)
+    assert (
+        any("reverse_fill_format" in c for c in changes)
+        and {"reverse_fill_start_row": 2} in changes
+    )
+    assert all(
+        "·" not in w.text() for w in (*page.findChildren(QLabel), *page.findChildren(QPushButton))
+    )
 
-    for label in page.findChildren(QLabel):
-        assert "·" not in label.text()
-    for btn in page.findChildren(QPushButton):
-        assert "·" not in btn.text()
-
-
-def test_reverse_fill_blocking_error_and_running_states(qtbot, tmp_path) -> None:
-    page = _ready_page(qtbot)
-    xlsx = tmp_path / "sample.xlsx"
-    xlsx.write_text("placeholder", encoding="utf-8")
-    page._source_path = str(xlsx)
-    page.open_workspace_step()
-
-    blocked_spec = ReverseFillSpec(
-        source_path=str(xlsx),
-        selected_format=REVERSE_FILL_FORMAT_AUTO,
-        detected_format=REVERSE_FILL_FORMAT_AUTO,
-        start_row=1,
-        total_samples=5,
-        available_samples=5,
-        target_num=5,
-        question_plans=[
-            ReverseFillQuestionPlan(
-                question_num=1,
-                title="性别",
-                question_type="single",
-                status=REVERSE_FILL_STATUS_BLOCKED,
-                column_headers=[],
-            )
-        ],
+    blocked = make_rf_spec(
+        str(xlsx),
+        samples=5,
+        question_plans=[make_rf_plan(1, "性别", "single", status=REVERSE_FILL_STATUS_BLOCKED)],
         issues=[
             ReverseFillIssue(1, "性别", "block", "mapping_missing", "未找到对应列", "请先处理")
         ],
     )
-    page._on_preview_ready(page._preview_generation, blocked_spec, "", False)
-    assert page.start_btn.isEnabled() is False
-    assert page.workspace_panel.error_detail_label.isHidden() is False
+    page._on_preview_ready(page._preview_generation, blocked, "", False)
+    assert not page.start_btn.isEnabled() and not ws.error_detail_label.isHidden()
 
-    ok_spec = ReverseFillSpec(
-        source_path=str(xlsx),
-        selected_format=REVERSE_FILL_FORMAT_AUTO,
-        detected_format=REVERSE_FILL_FORMAT_AUTO,
-        start_row=1,
-        total_samples=5,
-        available_samples=5,
-        target_num=5,
-        question_plans=[
-            ReverseFillQuestionPlan(
-                question_num=1,
-                title="性别",
-                question_type="single",
-                status=REVERSE_FILL_STATUS_REVERSE,
-                column_headers=["1、性别"],
-            )
-        ],
-        issues=[],
+    ok = make_rf_spec(
+        str(xlsx),
+        samples=5,
+        question_plans=[make_rf_plan(1, "性别", "single", column_headers=["1、性别"])],
     )
-    page._on_preview_ready(page._preview_generation, ok_spec, "", False)
-    assert page.start_btn.isEnabled() is True
+    page._on_preview_ready(page._preview_generation, ok, "", False)
+    assert page.start_btn.isEnabled()
 
     page.on_run_state_changed(True)
-    assert page.start_btn.isEnabled() is False
-    assert page.start_btn.text() == "执行中..."
-    assert page.workspace_panel.options_card.isEnabled() is False
+    assert not page.start_btn.isEnabled() and page.start_btn.text() == "执行中..."
+    assert not ws.options_card.isEnabled()
 
     page.update_status("运行中", 5, 5)
     page.on_run_state_changed(False)
-    assert page.start_btn.isEnabled() is True
-    assert page.start_btn.text() == "下一步"
-    assert page.workspace_panel.options_card.isEnabled() is True
+    assert page.start_btn.isEnabled() and page.start_btn.text() == "下一步"
+    assert ws.options_card.isEnabled()
 
     page._on_preview_ready(page._preview_generation, None, "文件损坏", False)
-    assert page.workspace_panel.hero_metric_label.text() == "无法导入"
-    assert page.workspace_panel.retry_file_btn.isHidden() is False
-    assert page.start_btn.isEnabled() is False
+    assert ws.hero_metric_label.text() == "无法导入" and not ws.retry_file_btn.isHidden()
+    assert not page.start_btn.isEnabled()

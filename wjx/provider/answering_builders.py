@@ -17,19 +17,11 @@ from surveycore.providers.answering.selection import (
 )
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.wjx.provider.answering_builders import (
-    _build_wjx_matrix_action as _build_wjx_matrix_action,
-)
-from surveycore.wjx.provider.answering_builders import (
-    _build_wjx_order_action as _build_wjx_order_action,
-)
-from surveycore.wjx.provider.answering_builders import (
-    _build_wjx_score_like_action as _build_wjx_score_like_action,
-)
-from surveycore.wjx.provider.answering_builders import (
-    _build_wjx_slider_action as _build_wjx_slider_action,
-)
-from surveycore.wjx.provider.answering_builders import (
-    _resolve_runtime_option_texts as _resolve_runtime_option_texts,
+    _build_wjx_matrix_action,
+    _build_wjx_order_action,
+    _build_wjx_score_like_action,
+    _build_wjx_slider_action,
+    _resolve_runtime_option_texts,
 )
 from surveycore.wjx.provider.multilevel import multilevel_answer_action
 
@@ -57,6 +49,15 @@ def _resolve_reverse_fill_answer(ctx: ExecutionState, question_num: int, thread_
     return resolve_current_reverse_fill_answer(ctx, question_num, thread_name=thread_name)
 
 
+async def _resolve_options(driver: Any, question: SurveyQuestionMeta) -> tuple[list[str], int]:
+    option_texts = (
+        (question.option_texts or [])
+        if driver is None
+        else await _resolve_runtime_option_texts(driver, question)
+    )
+    return option_texts, max(1, len(option_texts) or int(question.options or 0))
+
+
 async def _build_wjx_choice_like(
     driver: Any,
     question: SurveyQuestionMeta,
@@ -68,17 +69,13 @@ async def _build_wjx_choice_like(
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
 ) -> AnswerAction:
-    current = int(question.num or 0)
-    option_texts = (
-        (question.option_texts or [])
-        if driver is None
-        else await _resolve_runtime_option_texts(driver, question)
+    option_texts, option_count = await _resolve_options(driver, question)
+    reverse_fill = _resolve_reverse_fill_answer(ctx, int(question.num or 0), thread_name)
+    forced_index = (
+        _valid_forced_choice_index(reverse_fill.choice_index, option_count)
+        if reverse_fill is not None and reverse_fill.kind == REVERSE_FILL_KIND_CHOICE
+        else None
     )
-    option_count = max(1, len(option_texts) or int(question.options or 0))
-    reverse_fill_answer = _resolve_reverse_fill_answer(ctx, current, thread_name)
-    forced_index: int | None = None
-    if reverse_fill_answer is not None and reverse_fill_answer.kind == REVERSE_FILL_KIND_CHOICE:
-        forced_index = _valid_forced_choice_index(reverse_fill_answer.choice_index, option_count)
     if forced_index is None:
         forced_index = _valid_forced_choice_index(question.forced_option_index, option_count)
     action = await build_single_like_action(
@@ -108,16 +105,15 @@ async def _build_wjx_text_action(
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
 ) -> AnswerAction:
-    current = int(question.num or 0)
-    reverse_fill_answer = _resolve_reverse_fill_answer(ctx, current, thread_name)
+    reverse_fill = _resolve_reverse_fill_answer(ctx, int(question.num or 0), thread_name)
     preset_values: list[Any] | None = None
-    if reverse_fill_answer is not None and reverse_fill_answer.kind == REVERSE_FILL_KIND_MULTI_TEXT:
+    if reverse_fill is not None and reverse_fill.kind == REVERSE_FILL_KIND_MULTI_TEXT:
         preset_values = [
             str(item or "").strip() or DEFAULT_FILL_TEXT
-            for item in list(reverse_fill_answer.text_values or [])
+            for item in list(reverse_fill.text_values or [])
         ]
-    elif reverse_fill_answer is not None and reverse_fill_answer.kind == REVERSE_FILL_KIND_TEXT:
-        preset_values = [str(reverse_fill_answer.text_value or "").strip() or DEFAULT_FILL_TEXT]
+    elif reverse_fill is not None and reverse_fill.kind == REVERSE_FILL_KIND_TEXT:
+        preset_values = [str(reverse_fill.text_value or "").strip() or DEFAULT_FILL_TEXT]
     return await build_text_action(
         question,
         config_index,
@@ -139,21 +135,15 @@ async def _build_wjx_multiple_action(
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
 ) -> AnswerAction | None:
-    current = int(question.num or 0)
-    option_texts = (
-        (question.option_texts or [])
-        if driver is None
-        else await _resolve_runtime_option_texts(driver, question)
+    option_texts, option_count = await _resolve_options(driver, question)
+    reverse_fill = _resolve_reverse_fill_answer(ctx, int(question.num or 0), thread_name)
+    forced_indices = (
+        [reverse_fill.choice_index]
+        if reverse_fill is not None
+        and reverse_fill.kind == REVERSE_FILL_KIND_CHOICE
+        and reverse_fill.choice_index is not None
+        else None
     )
-    option_count = max(1, len(option_texts) or int(question.options or 0))
-    reverse_fill_answer = _resolve_reverse_fill_answer(ctx, current, thread_name)
-    forced_indices = None
-    if (
-        reverse_fill_answer is not None
-        and reverse_fill_answer.kind == REVERSE_FILL_KIND_CHOICE
-        and reverse_fill_answer.choice_index is not None
-    ):
-        forced_indices = [reverse_fill_answer.choice_index]
     return await build_multiple_action(
         driver,
         question,
@@ -182,26 +172,25 @@ async def build_answer_action(
     if not config_entry:
         return None
     entry_type, config_index = config_entry
-    runtime_entry_type = "dropdown" if entry_type == "multilevel_dropdown" else entry_type
+    runtime_type = "dropdown" if entry_type == "multilevel_dropdown" else entry_type
     if ctx.config.reverse_fill_spec is not None:
-        reverse_fill_answer = ctx.get_reverse_fill_answer(q_num, thread_name or None)
-        if reverse_fill_answer is not None:
+        reverse_fill = ctx.get_reverse_fill_answer(q_num, thread_name or None)
+        if reverse_fill is not None:
             return multilevel_answer_action(
-                build_reverse_fill_action(reverse_fill_answer, question, runtime_entry_type),
-                question,
+                build_reverse_fill_action(reverse_fill, question, runtime_type), question
             )
-    if runtime_entry_type in {"single", "dropdown"}:
+    if runtime_type in {"single", "dropdown"}:
         return await _build_wjx_choice_like(
             driver,
             question,
             config_index,
             ctx,
-            is_dropdown=runtime_entry_type == "dropdown",
+            is_dropdown=runtime_type == "dropdown",
             psycho_plan=psycho_plan,
             thread_name=thread_name,
             allow_ai_placeholder=allow_ai_placeholder,
         )
-    if runtime_entry_type == "multiple":
+    if runtime_type == "multiple":
         return await _build_wjx_multiple_action(
             driver,
             question,
@@ -210,7 +199,7 @@ async def build_answer_action(
             thread_name=thread_name,
             allow_ai_placeholder=allow_ai_placeholder,
         )
-    if runtime_entry_type in {"text", "multi_text"}:
+    if runtime_type in {"text", "multi_text"}:
         return await _build_wjx_text_action(
             question,
             config_index,
@@ -218,22 +207,22 @@ async def build_answer_action(
             thread_name=thread_name,
             allow_ai_placeholder=allow_ai_placeholder,
         )
-    if runtime_entry_type == "matrix":
+    if runtime_type == "matrix":
         return await _build_wjx_matrix_action(
             question, config_index, ctx, psycho_plan=psycho_plan, thread_name=thread_name
         )
-    if runtime_entry_type in {"scale", "score"}:
+    if runtime_type in {"scale", "score"}:
         return await _build_wjx_score_like_action(
             driver,
             question,
             config_index,
             ctx,
             psycho_plan=psycho_plan,
-            answer_type=runtime_entry_type,
+            answer_type=runtime_type,
             thread_name=thread_name,
         )
-    if runtime_entry_type == "slider":
+    if runtime_type == "slider":
         return await _build_wjx_slider_action(question, config_index, ctx)
-    if runtime_entry_type == "order":
+    if runtime_type == "order":
         return await _build_wjx_order_action(driver, question)
     return None

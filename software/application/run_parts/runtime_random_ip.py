@@ -10,15 +10,11 @@ from typing import TYPE_CHECKING, Any
 
 from software.application.errors import ProxyAuthenticationError
 from software.application.ports import ProxyGatewayPort, RuntimeEnginePort
+from software.logging.log_utils import log_deduped_message, reset_deduped_log_message
 
 if TYPE_CHECKING:
     from software.application.run_service import _ProxyStateAdapter
     from software.application.run_state_store import RunStateStore
-
-from software.logging.log_utils import (
-    log_deduped_message,
-    reset_deduped_log_message,
-)
 
 _RANDOM_IP_SYNC_FAILURE_LOG_KEY = "random_ip_quota_sync_failure"
 
@@ -31,38 +27,32 @@ class RandomIpRuntimeService:
         _random_ip_toggle_lock: threading.Lock
         _random_ip_toggle_active: bool
         _state_store: RunStateStore
-
-        def sync_random_ip_enabled(self, enabled: bool) -> None: ...
-
         _random_ip_background_threads: set[threading.Thread]
         _random_ip_background_threads_lock: threading.Lock
 
+        def sync_random_ip_enabled(self, enabled: bool) -> None: ...
         def notify_random_ip_loading(self, loading: bool, message: str = "") -> None: ...
         def _dispatch(self, callback: Callable[[], None]) -> None: ...
 
-    def _track_random_ip_background_thread(self, thread: threading.Thread) -> None:
+    def _mutate_background_threads[T](
+        self, action: Callable[[set[threading.Thread]], T]
+    ) -> T | None:
         lock = getattr(self, "_random_ip_background_threads_lock", None)
         threads = getattr(self, "_random_ip_background_threads", None)
         if lock is None or threads is None:
-            return
+            return None
         with lock:
-            threads.add(thread)
+            return action(threads)
+
+    def _track_random_ip_background_thread(self, thread: threading.Thread) -> None:
+        self._mutate_background_threads(lambda s: s.add(thread))
 
     def _untrack_random_ip_background_thread(self, thread: threading.Thread) -> None:
-        lock = getattr(self, "_random_ip_background_threads_lock", None)
-        threads = getattr(self, "_random_ip_background_threads", None)
-        if lock is None or threads is None:
-            return
-        with lock:
-            threads.discard(thread)
+        self._mutate_background_threads(lambda s: s.discard(thread))
 
     def collect_random_ip_background_threads(self) -> list[threading.Thread]:
-        lock = getattr(self, "_random_ip_background_threads_lock", None)
-        threads = getattr(self, "_random_ip_background_threads", None)
-        if lock is None or threads is None:
-            return []
-        with lock:
-            return list(threads)
+        result = self._mutate_background_threads(list)
+        return result if result is not None else []
 
     def _proxy_callbacks_active(self) -> bool:
         return not bool(getattr(self, "_closing", False))
@@ -75,19 +65,13 @@ class RandomIpRuntimeService:
         def _runner() -> None:
             current = threading.current_thread()
             try:
-                result = target()
+                future.set_result(target())
             except Exception as exc:
                 future.set_exception(exc)
-            else:
-                future.set_result(result)
             finally:
                 self._untrack_random_ip_background_thread(current)
 
-        thread = threading.Thread(
-            target=_runner,
-            daemon=True,
-            name=f"RandomIpTask-{task_name}",
-        )
+        thread = threading.Thread(target=_runner, daemon=True, name=f"RandomIpTask-{task_name}")
         self._track_random_ip_background_thread(thread)
         thread.start()
         return future
@@ -97,6 +81,19 @@ class RandomIpRuntimeService:
         remaining = max(0.0, float(snapshot.get("remaining_quota") or 0.0))
         return max(0.0, total - remaining), total
 
+    def _call_adapter(
+        self,
+        adapter: _ProxyStateAdapter | None,
+        error_label: str,
+        callback: Callable[[_ProxyStateAdapter], None],
+    ) -> None:
+        if not self._proxy_callbacks_active() or not adapter:
+            return
+        try:
+            callback(adapter)
+        except Exception:
+            logging.info(error_label, exc_info=True)
+
     def _show_random_ip_message(
         self,
         adapter: _ProxyStateAdapter | None,
@@ -105,14 +102,9 @@ class RandomIpRuntimeService:
         *,
         level: str = "info",
     ) -> None:
-        if not self._proxy_callbacks_active():
-            return
-        if not adapter:
-            return
-        try:
-            adapter.notify(code, detail, level=level)
-        except Exception:
-            logging.info("显示随机IP提示失败", exc_info=True)
+        self._call_adapter(
+            adapter, "显示随机IP提示失败", lambda a: a.notify(code, detail, level=level)
+        )
 
     def _apply_random_ip_counter(
         self,
@@ -122,24 +114,16 @@ class RandomIpRuntimeService:
         total: float,
         custom_api: bool,
     ) -> None:
-        if not self._proxy_callbacks_active():
-            return
-        if not adapter:
-            return
-        try:
-            adapter.update_random_ip_counter(float(used), float(total), bool(custom_api))
-        except Exception:
-            logging.info("更新随机IP额度显示失败", exc_info=True)
+        self._call_adapter(
+            adapter,
+            "更新随机IP额度显示失败",
+            lambda a: a.update_random_ip_counter(float(used), float(total), bool(custom_api)),
+        )
 
     def _set_random_ip_enabled(self, adapter: _ProxyStateAdapter | None, enabled: bool) -> None:
-        if not self._proxy_callbacks_active():
-            return
-        if not adapter:
-            return
-        try:
-            adapter.set_random_ip_enabled(bool(enabled))
-        except Exception:
-            logging.info("更新随机IP开关失败", exc_info=True)
+        self._call_adapter(
+            adapter, "更新随机IP开关失败", lambda a: a.set_random_ip_enabled(bool(enabled))
+        )
 
     def _get_counter_snapshot(self) -> tuple[float, float, bool]:
         custom_api = bool(self._proxy_gateway.is_custom_api_active())
@@ -155,20 +139,12 @@ class RandomIpRuntimeService:
                 if exc.detail.startswith("session_persist_failed"):
                     raise
                 logging.warning("随机IP额度校验失败，回退本地快照：%s", exc.detail)
-                return (
-                    *self._resolve_counter_snapshot_values(
-                        self._proxy_gateway.get_quota_snapshot()
-                    ),
-                    False,
-                )
             except Exception as exc:
                 logging.warning("读取随机IP额度失败，回退本地快照：%s", exc)
-                return (
-                    *self._resolve_counter_snapshot_values(
-                        self._proxy_gateway.get_quota_snapshot()
-                    ),
-                    False,
-                )
+            return (
+                *self._resolve_counter_snapshot_values(self._proxy_gateway.get_quota_snapshot()),
+                False,
+            )
         count, limit, local_custom_api = self._proxy_gateway.get_counter_snapshot_local()
         return (
             max(0.0, float(count or 0.0)),
@@ -177,10 +153,7 @@ class RandomIpRuntimeService:
         )
 
     def _refresh_random_ip_counter_now(
-        self,
-        adapter: _ProxyStateAdapter | None,
-        *,
-        ensure_account_session: bool = False,
+        self, adapter: _ProxyStateAdapter | None, *, ensure_account_session: bool = False
     ) -> None:
         if not adapter:
             return
@@ -209,8 +182,7 @@ class RandomIpRuntimeService:
             self._show_random_ip_message(adapter, "proxy_auth_error", message, level="error")
             used, total, custom_api = self._get_counter_snapshot()
         except Exception as exc:
-            message = self._proxy_gateway.format_error(exc)
-            logging.warning("刷新随机IP计数失败：%s", message)
+            logging.warning("刷新随机IP计数失败：%s", self._proxy_gateway.format_error(exc))
             used, total, custom_api = self._get_counter_snapshot()
         self._apply_random_ip_counter(adapter, used=used, total=total, custom_api=custom_api)
 
@@ -220,28 +192,21 @@ class RandomIpRuntimeService:
     def _submit_random_ip_task[T](
         self, task_name: str, coro_factory: Callable[[], Coroutine[Any, Any, T]]
     ) -> concurrent.futures.Future[T]:
-        engine_client = self._async_engine_client
-        if engine_client is None:
+        if self._async_engine_client is None:
             raise RuntimeError("异步引擎未初始化")
-        return engine_client.submit_ui_task(task_name, coro_factory)
+        return self._async_engine_client.submit_ui_task(task_name, coro_factory)
 
     def refresh_random_ip_counter(
-        self,
-        *,
-        adapter: _ProxyStateAdapter | None = None,
-        ensure_account_session: bool = False,
+        self, *, adapter: _ProxyStateAdapter | None = None, ensure_account_session: bool = False
     ) -> None:
-        if not self._proxy_callbacks_active():
-            return
-        adapter = adapter or getattr(self, "adapter", None)
-        if not adapter:
+        resolved = adapter or getattr(self, "adapter", None)
+        if not self._proxy_callbacks_active() or not resolved:
             return
         try:
             self._submit_random_ip_background_task(
                 "refresh_random_ip_counter",
                 lambda: self._refresh_random_ip_counter_now(
-                    adapter,
-                    ensure_account_session=ensure_account_session,
+                    resolved, ensure_account_session=ensure_account_session
                 ),
             )
         except Exception:
@@ -254,9 +219,9 @@ class RandomIpRuntimeService:
         silent: bool,
         min_interval_seconds: float,
     ) -> None:
-        if not adapter:
-            return
-        if not self._begin_random_ip_server_sync(min_interval_seconds=min_interval_seconds):
+        if not adapter or not self._begin_random_ip_server_sync(
+            min_interval_seconds=min_interval_seconds
+        ):
             return
         succeeded = False
         try:
@@ -267,27 +232,26 @@ class RandomIpRuntimeService:
             succeeded = True
         except Exception as exc:
             message = self._proxy_gateway.format_error(exc)
-            log_level = logging.INFO if silent else logging.WARNING
             log_deduped_message(
                 _RANDOM_IP_SYNC_FAILURE_LOG_KEY,
                 f"同步随机IP额度失败：{message}",
-                level=log_level,
+                level=logging.INFO if silent else logging.WARNING,
             )
             if not silent:
                 self._show_random_ip_message(adapter, "proxy_sync_failed", message, level="warning")
-            if isinstance(exc, ProxyAuthenticationError) and exc.detail == "invalid_access_token":
-                try:
+            try:
+                if (
+                    isinstance(exc, ProxyAuthenticationError)
+                    and exc.detail == "invalid_access_token"
+                ):
                     used, total, custom_api = self._get_counter_snapshot()
                     self._apply_random_ip_counter(
                         adapter, used=used, total=total, custom_api=custom_api
                     )
-                except Exception:
-                    logging.info("同步失败后更新本地额度显示失败", exc_info=True)
-            else:
-                try:
+                else:
                     self._refresh_random_ip_counter_now(adapter)
-                except Exception:
-                    logging.info("同步失败后回退随机IP本地额度显示失败", exc_info=True)
+            except Exception:
+                logging.info("同步失败后回退随机IP本地额度显示失败", exc_info=True)
         finally:
             self._finish_random_ip_server_sync(succeeded=succeeded)
 
@@ -326,43 +290,40 @@ class RandomIpRuntimeService:
         silent: bool = True,
         min_interval_seconds: float = 0.0,
     ) -> None:
-        if not self._proxy_callbacks_active():
-            return
-        adapter = adapter or getattr(self, "adapter", None)
-        if not adapter:
+        resolved = adapter or getattr(self, "adapter", None)
+        if not self._proxy_callbacks_active() or not resolved:
             return
         try:
             self._submit_random_ip_task(
                 "sync_random_ip_counter_from_server",
                 lambda: self._sync_random_ip_counter_from_server_task(
-                    adapter=adapter,
-                    silent=silent,
-                    min_interval_seconds=min_interval_seconds,
+                    adapter=resolved, silent=silent, min_interval_seconds=min_interval_seconds
                 ),
             )
         except Exception:
             logging.info("提交随机IP额度同步任务失败", exc_info=True)
 
     async def _try_connect_random_ip_account_async(
-        self,
-        adapter: _ProxyStateAdapter | None,
+        self, adapter: _ProxyStateAdapter | None
     ) -> bool:
         try:
             session = await self._proxy_gateway.ensure_authenticated_session()
-        except ProxyAuthenticationError as exc:
-            message = self._proxy_gateway.format_error(exc)
+        except Exception as exc:
+            message = (
+                self._proxy_gateway.format_error(exc)
+                if isinstance(exc, ProxyAuthenticationError)
+                else str(exc)
+            )
             self._show_random_ip_message(
                 adapter, "account_connection_failed", message, level="error"
             )
             return False
-        except Exception as exc:
-            self._show_random_ip_message(
-                adapter, "account_connection_failed", str(exc), level="error"
-            )
-            return False
-        total_quota = max(float(session.total_quota or 0.0), 0.0)
-        used_quota = max(0.0, float(session.used_quota or 0.0))
-        self._apply_random_ip_counter(adapter, used=used_quota, total=total_quota, custom_api=False)
+        self._apply_random_ip_counter(
+            adapter,
+            used=max(0.0, float(session.used_quota or 0.0)),
+            total=max(float(session.total_quota or 0.0), 0.0),
+            custom_api=False,
+        )
         return True
 
     async def _ensure_random_ip_ready_async(self, adapter: _ProxyStateAdapter | None) -> bool:
@@ -388,31 +349,27 @@ class RandomIpRuntimeService:
         if not await self._ensure_random_ip_ready_async(adapter):
             self._set_random_ip_enabled(adapter, False)
             return False
-        _count, _limit, _ = self._proxy_gateway.get_counter_snapshot_local()
+        count, limit, _ = self._proxy_gateway.get_counter_snapshot_local()
         self._apply_random_ip_counter(
-            adapter,
-            used=float(_count or 0.0),
-            total=float(_limit or 0.0),
-            custom_api=False,
+            adapter, used=float(count or 0.0), total=float(limit or 0.0), custom_api=False
         )
         try:
             self.notify_random_ip_loading(True, "syncing_quota")
             snapshot = await self._proxy_gateway.sync_quota_snapshot()
         except Exception as exc:
-            message = self._proxy_gateway.format_error(exc)
-            self._show_random_ip_message(adapter, "proxy_unavailable", message, level="warning")
+            self._show_random_ip_message(
+                adapter,
+                "proxy_unavailable",
+                self._proxy_gateway.format_error(exc),
+                level="warning",
+            )
             self._set_random_ip_enabled(adapter, False)
             self._refresh_random_ip_counter_now(adapter)
             return False
         used_quota, total_quota = self._resolve_counter_snapshot_values(snapshot)
         self._apply_random_ip_counter(adapter, used=used_quota, total=total_quota, custom_api=False)
         if self._proxy_gateway.is_quota_exhausted({"authenticated": True, **snapshot}):
-            self._show_random_ip_message(
-                adapter,
-                "quota_exhausted",
-                "",
-                level="warning",
-            )
+            self._show_random_ip_message(adapter, "quota_exhausted", "", level="warning")
             self._set_random_ip_enabled(adapter, False)
             return False
         self._set_random_ip_enabled(adapter, True)
@@ -422,8 +379,7 @@ class RandomIpRuntimeService:
         self, enabled: bool, *, adapter: _ProxyStateAdapter | None = None
     ) -> concurrent.futures.Future[bool]:
         return self._submit_random_ip_task(
-            "toggle_random_ip",
-            lambda: self._toggle_random_ip_async(enabled, adapter),
+            "toggle_random_ip", lambda: self._toggle_random_ip_async(enabled, adapter)
         )
 
     async def _handle_random_ip_submission_async(
@@ -435,8 +391,7 @@ class RandomIpRuntimeService:
         adapter = adapter or getattr(self, "adapter", None)
         if not adapter or self._proxy_gateway.is_custom_api_active():
             return
-        snapshot = self._proxy_gateway.get_session_snapshot()
-        if not bool(snapshot.get("authenticated")):
+        if not bool(self._proxy_gateway.get_session_snapshot().get("authenticated")):
             if stop_signal:
                 stop_signal.set()
             self._set_random_ip_enabled(adapter, False)
@@ -455,19 +410,14 @@ class RandomIpRuntimeService:
             self._submit_random_ip_task(
                 "handle_random_ip_submission",
                 lambda: self._handle_random_ip_submission_async(
-                    stop_signal=stop_signal,
-                    adapter=adapter,
+                    stop_signal=stop_signal, adapter=adapter
                 ),
             )
         except Exception as exc:
-            message = self._proxy_gateway.format_error(exc)
-            logging.warning("刷新随机IP状态失败：%s", message)
+            logging.warning("刷新随机IP状态失败：%s", self._proxy_gateway.format_error(exc))
 
     def request_toggle_random_ip(
-        self,
-        enabled: bool,
-        *,
-        on_done: Callable[[bool], None] | None = None,
+        self, enabled: bool, *, on_done: Callable[[bool], None] | None = None
     ) -> bool:
         if not self._proxy_callbacks_active():
             return False
@@ -475,7 +425,6 @@ class RandomIpRuntimeService:
             if self._random_ip_toggle_active:
                 return False
             self._random_ip_toggle_active = True
-
         if enabled:
             self.notify_random_ip_loading(True, "processing")
 
@@ -505,7 +454,6 @@ class RandomIpRuntimeService:
             return False
 
         def _on_done_callback(done_future: concurrent.futures.Future[bool]) -> None:
-            final_enabled = bool(enabled)
             try:
                 final_enabled = bool(done_future.result())
             except Exception:
@@ -515,7 +463,7 @@ class RandomIpRuntimeService:
                     .get("settings", {})
                     .get("random_ip_enabled", False)
                 )
-            self._dispatch(lambda value=bool(final_enabled): _finish(value))
+            self._dispatch(lambda value=final_enabled: _finish(value))
 
         future.add_done_callback(_on_done_callback)
         return True

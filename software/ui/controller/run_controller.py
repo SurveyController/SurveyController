@@ -109,8 +109,7 @@ class RunController(QObject):
         self._interactions.resolve(request_id, accepted)
 
     def _emit_runtime_snapshot(self, snapshot: RuntimeSnapshot) -> None:
-        view = self._runtime_snapshot_view(snapshot)
-        self.runtimeSnapshotChanged.emit(dict(view))
+        self.runtimeSnapshotChanged.emit(dict(self._runtime_snapshot_view(snapshot)))
         random_ip = snapshot.get("random_ip") or {}
         if callable(self.on_ip_counter):
             with contextlib.suppress(RuntimeError):
@@ -156,18 +155,13 @@ class RunController(QObject):
         return cfg
 
     def replace_question_entries(self, entries: Any, questions_info: Any = None) -> SurveySnapshot:
-        return self._state_store.replace_question_entries(
-            entries,
-            questions_info=questions_info,
-        )
+        return self._state_store.replace_question_entries(entries, questions_info=questions_info)
 
     def parse_survey(self, url: str) -> None:
         self._parse_service.parse_survey(url)
 
     def submit_ui_task(
-        self,
-        task_name: str,
-        coro_factory: Callable[[], Coroutine[Any, Any, Any]],
+        self, task_name: str, coro_factory: Callable[[], Coroutine[Any, Any, Any]]
     ) -> Future[Any]:
         return self._async_engine_client.submit_ui_task(task_name, coro_factory)
 
@@ -175,8 +169,7 @@ class RunController(QObject):
         return cast(
             Future[bytes],
             self.submit_ui_task(
-                "question-media-thumbnail",
-                lambda: fetch_question_media_bytes(source_url),
+                "question-media-thumbnail", lambda: fetch_question_media_bytes(source_url)
             ),
         )
 
@@ -212,14 +205,10 @@ class RunController(QObject):
         return self._scheduled_submit_service.get_pending_manual_completion()
 
     def submit_scheduled_manual_completion(
-        self,
-        updated_entries: list[Any],
-        *,
-        skip_answer_duration: bool = False,
+        self, updated_entries: list[Any], *, skip_answer_duration: bool = False
     ) -> bool:
         return self._scheduled_submit_service.submit_manual_completion(
-            updated_entries,
-            skip_answer_duration=skip_answer_duration,
+            updated_entries, skip_answer_duration=skip_answer_duration
         )
 
     def stop_run(self) -> None:
@@ -243,56 +232,32 @@ class RunController(QObject):
         return self._command_service.wait_for_shutdown(timeout_seconds=timeout_seconds)
 
     def request_toggle_random_ip(
-        self,
-        enabled: bool,
-        *,
-        on_done: Callable[[bool], None] | None = None,
+        self, enabled: bool, *, on_done: Callable[[bool], None] | None = None
     ) -> bool:
-        return self.proxy_operations.request_toggle_random_ip(
-            bool(enabled),
-            on_done=on_done,
-        )
+        return self.proxy_operations.request_toggle_random_ip(bool(enabled), on_done=on_done)
 
     def refresh_random_ip_counter(self, *, ensure_account_session: bool = False) -> None:
         self.proxy_operations.refresh_random_ip_counter(
-            ensure_account_session=ensure_account_session,
+            ensure_account_session=ensure_account_session
         )
 
     def sync_random_ip_counter_from_server(
-        self,
-        *,
-        silent: bool = True,
-        min_interval_seconds: float = 0.0,
+        self, *, silent: bool = True, min_interval_seconds: float = 0.0
     ) -> None:
         self.proxy_operations.sync_random_ip_counter_from_server(
-            silent=silent,
-            min_interval_seconds=min_interval_seconds,
+            silent=silent, min_interval_seconds=min_interval_seconds
         )
 
-    def load_saved_config(
-        self,
-        path: str | None = None,
-        *,
-        strict: bool = False,
-    ) -> RuntimeConfig:
-        cfg = self._command_service.load_saved_config(path, strict=strict)
-        self.hydrate_from_config(cfg)
-        return cfg
+    def load_saved_config(self, path: str | None = None, *, strict: bool = False) -> RuntimeConfig:
+        return self.hydrate_from_config(
+            self._command_service.load_saved_config(path, strict=strict)
+        )
 
     def save_config(
-        self,
-        cfg: RuntimeConfig,
-        path: str | None = None,
-        *,
-        include_secrets: bool = False,
+        self, cfg: RuntimeConfig, path: str | None = None, *, include_secrets: bool = False
     ) -> str:
-        self.config = cfg
         self.hydrate_from_config(cfg)
-        return self._command_service.save_config(
-            cfg,
-            path,
-            include_secrets=include_secrets,
-        )
+        return self._command_service.save_config(cfg, path, include_secrets=include_secrets)
 
     def save_current_config(
         self,
@@ -302,9 +267,7 @@ class RunController(QObject):
         include_secrets: bool = False,
     ) -> str:
         return self._command_service.save_config(
-            build_runtime_config_snapshot(config),
-            path,
-            include_secrets=include_secrets,
+            build_runtime_config_snapshot(config), path, include_secrets=include_secrets
         )
 
 

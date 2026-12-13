@@ -11,11 +11,14 @@ from PySide6.QtWidgets import QApplication
 import software.network.http as http_client
 from software.app.app_info import APP_VERSION
 from software.app.settings_store import configure_qt_application_metadata
-from software.app.user_paths import (
-    ensure_user_data_directories,
-    get_fatal_crash_log_path,
-)
+from software.app.user_paths import ensure_user_data_directories, get_fatal_crash_log_path
 from software.logging.log_utils import setup_logging
+
+_QT_MSG_PREFIXES = {
+    QtMsgType.QtWarningMsg: "Qt Warning",
+    QtMsgType.QtCriticalMsg: "Qt Critical",
+    QtMsgType.QtFatalMsg: "Qt Fatal",
+}
 
 
 @contextlib.contextmanager
@@ -27,8 +30,10 @@ def _fault_handler():
         try:
             path = get_fatal_crash_log_path()
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            stream = stack.enter_context(open(path, "a", encoding="utf-8", buffering=1))
-            faulthandler.enable(stream, all_threads=True)
+            faulthandler.enable(
+                stack.enter_context(open(path, "a", encoding="utf-8", buffering=1)),
+                all_threads=True,
+            )
         except OSError, RuntimeError, ValueError:
             with contextlib.suppress(OSError, RuntimeError, ValueError):
                 faulthandler.enable(all_threads=True)
@@ -40,16 +45,9 @@ def _fault_handler():
 
 
 def _qt_message_handler(mode, context, message):
-
-    _ = context
-    if "QFont::setPointSize" in message:
-        return
-    if mode == QtMsgType.QtWarningMsg:
-        print(f"Qt Warning: {message}")
-    elif mode == QtMsgType.QtCriticalMsg:
-        print(f"Qt Critical: {message}")
-    elif mode == QtMsgType.QtFatalMsg:
-        print(f"Qt Fatal: {message}")
+    del context
+    if "QFont::setPointSize" not in message and (prefix := _QT_MSG_PREFIXES.get(mode)):
+        print(f"{prefix}: {message}")
 
 
 def main():
@@ -61,9 +59,7 @@ def main():
     from software.io.runtime_environment import configure_runtime_environment
 
     configure_runtime_environment(
-        app_settings,
-        get_default_runtime_config_path,
-        get_legacy_runtime_config_path,
+        app_settings, get_default_runtime_config_path, get_legacy_runtime_config_path
     )
     configure_qt_application_metadata()
     ensure_user_data_directories()
@@ -75,25 +71,19 @@ def _run_application():
     from qfluentwidgets import FluentTranslator
 
     setup_logging()
-
     qInstallMessageHandler(_qt_message_handler)
     app = QApplication(sys.argv)
     app.setApplicationVersion(APP_VERSION)
-    translator = FluentTranslator(QLocale("zh_CN"), parent=app)
-    app.installTranslator(translator)
-
-    font = QFont("Microsoft YaHei UI" if sys.platform == "win32" else "Sans Serif", 9)
-    app.setFont(font)
-
+    app.installTranslator(FluentTranslator(QLocale("zh_CN"), parent=app))
+    app.setFont(QFont("Microsoft YaHei UI" if sys.platform == "win32" else "Sans Serif", 9))
     http_client.prewarm()
 
     from software.ui.shell.main_window import create_window
 
     window = create_window()
     window.show()
-
     try:
-        exit_code = int(app.exec())
+        return int(app.exec())
     finally:
         try:
             if not window.controller.wait_for_shutdown(timeout_seconds=6.0):
@@ -104,8 +94,6 @@ def _run_application():
             from software.logging.log_utils import shutdown_logging
 
             shutdown_logging()
-
-    return exit_code
 
 
 if __name__ == "__main__":

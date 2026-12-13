@@ -7,7 +7,7 @@ from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QWidget
 from qfluentwidgets import BodyLabel, CardWidget, ImageLabel
 
 from software.ui.helpers.theme_style import (
@@ -15,11 +15,11 @@ from software.ui.helpers.theme_style import (
     apply_media_frame_style,
     apply_media_placeholder_style,
 )
+from software.ui.pages.workbench.shared.layout_helpers import hbox, vbox
 
 from .utils import _apply_label_color
 
 _MEDIA_REQUEST_COUNTER = count(1)
-
 MediaFetcher = Callable[[str], Future[bytes]]
 
 
@@ -45,27 +45,24 @@ class QuestionMediaThumbnail(QWidget):
         self._destroyed = False
         self._request_id = 0
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-
         self.image_label = ImageLabel(self)
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setFixedSize(self._fixed_size, self._fixed_size)
         apply_media_frame_style(self.image_label, padding=0, radius=6, alpha=0.24)
-        layout.addWidget(self.image_label, 0, Qt.AlignmentFlag.AlignLeft)
 
+        items: list[Any] = [(self.image_label, 0, Qt.AlignmentFlag.AlignLeft)]
         self.text_label: BodyLabel | None = None
-        label_text = str(self._media_item.get("label") or "").strip()
-        if show_label and label_text:
+        if show_label and (label_text := str(self._media_item.get("label") or "").strip()):
             self.text_label = BodyLabel(label_text, self)
             self.text_label.setWordWrap(True)
             self.text_label.setMaximumWidth(self._fixed_size + 28)
             apply_font(self.text_label, px=12)
             _apply_label_color(self.text_label, "#666666", "#bfbfbf")
-            layout.addWidget(self.text_label, 0, Qt.AlignmentFlag.AlignLeft)
+            items.append((self.text_label, 0, Qt.AlignmentFlag.AlignLeft))
+        vbox(self, margins=0, spacing=6, items=items)
 
-        self._set_placeholder()
+        self.image_label.setText("图片")
+        apply_media_placeholder_style(self.image_label)
         self._media_result_relay = _MediaResultRelay(self)
         self._media_result_relay.finished.connect(self._on_loaded)
         self._load_async()
@@ -81,10 +78,6 @@ class QuestionMediaThumbnail(QWidget):
             self._mark_destroyed()
         return super().event(event)
 
-    def _set_placeholder(self) -> None:
-        self.image_label.setText("图片")
-        apply_media_placeholder_style(self.image_label)
-
     def _load_async(self) -> None:
         source_url = str(self._media_item.get("source_url") or "").strip()
         if not source_url or self._media_fetcher is None:
@@ -95,8 +88,7 @@ class QuestionMediaThumbnail(QWidget):
         except Exception:
             return
         self._future = future
-        relay = self._media_result_relay
-        request_id = self._request_id
+        relay, req_id = self._media_result_relay, self._request_id
 
         def publish_result(done: Future[bytes]) -> None:
             try:
@@ -104,7 +96,7 @@ class QuestionMediaThumbnail(QWidget):
             except Exception:
                 payload = b""
             try:
-                relay.finished.emit(request_id, payload)
+                relay.finished.emit(req_id, payload)
             except RuntimeError:
                 return
 
@@ -117,17 +109,15 @@ class QuestionMediaThumbnail(QWidget):
         if not payload:
             return
         image = QImage()
-        if not image.loadFromData(payload):
+        if not image.loadFromData(payload) or (pixmap := QPixmap.fromImage(image)).isNull():
             return
-        pixmap = QPixmap.fromImage(image)
-        if pixmap.isNull():
-            return
-        scaled = pixmap.scaled(
-            self.image_label.size(),
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
+        self.image_label.setPixmap(
+            pixmap.scaled(
+                self.image_label.size(),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
         )
-        self.image_label.setPixmap(scaled)
         self.image_label.setText("")
 
 
@@ -143,27 +133,23 @@ class QuestionMediaStrip(CardWidget):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(10)
-
         title_label = BodyLabel(title, self)
         apply_font(title_label, px=12)
         _apply_label_color(title_label, "#666666", "#bfbfbf")
-        layout.addWidget(title_label)
-
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(12)
-        for item in media_items:
-            row.addWidget(
-                QuestionMediaThumbnail(
-                    item,
-                    fixed_size=fixed_size,
-                    show_label=show_item_labels,
-                    media_fetcher=media_fetcher,
-                    parent=self,
-                )
+        thumbs: list[Any] = [
+            QuestionMediaThumbnail(
+                item,
+                fixed_size=fixed_size,
+                show_label=show_item_labels,
+                media_fetcher=media_fetcher,
+                parent=self,
             )
-        row.addStretch(1)
-        layout.addLayout(row)
+            for item in media_items
+        ]
+        thumbs.append(None)
+        vbox(
+            self,
+            margins=(12, 10, 12, 10),
+            spacing=10,
+            items=(title_label, hbox(margins=0, spacing=12, items=thumbs)),
+        )

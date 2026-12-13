@@ -17,11 +17,12 @@ class FluentToolTipFilter(ToolTipFilter):
 
     def _canShowToolTip(self) -> bool:
         parent = self.parent()
-        if not isinstance(parent, QWidget):
-            return False
-        if not parent.isWidgetType() or not parent.toolTip():
-            return False
-        return self._show_on_disabled or parent.isEnabled()
+        return (
+            isinstance(parent, QWidget)
+            and parent.isWidgetType()
+            and bool(parent.toolTip())
+            and (self._show_on_disabled or parent.isEnabled())
+        )
 
 
 def install_tooltip_filter(
@@ -31,31 +32,21 @@ def install_tooltip_filter(
     show_delay: int = 300,
     show_on_disabled: bool = True,
 ) -> FluentToolTipFilter | None:
-
     if widget is None:
         return None
-
     current = next(
-        (child for child in widget.children() if isinstance(child, FluentToolTipFilter)),
-        None,
+        (child for child in widget.children() if isinstance(child, FluentToolTipFilter)), None
     )
     if current is not None:
         current.position = position
         current.setToolTipDelay(int(show_delay))
         current._show_on_disabled = bool(show_on_disabled)
         return current
-
     tooltip_filter = FluentToolTipFilter(
-        widget,
-        showDelay=int(show_delay),
-        position=position,
-        showOnDisabled=show_on_disabled,
+        widget, showDelay=int(show_delay), position=position, showOnDisabled=show_on_disabled
     )
     widget.installEventFilter(tooltip_filter)
     return tooltip_filter
 
 
-__all__ = [
-    "FluentToolTipFilter",
-    "install_tooltip_filter",
-]
+__all__ = ["FluentToolTipFilter", "install_tooltip_filter"]

@@ -50,46 +50,34 @@ class ProxyRuntimeMixin:
             self.proxy_waiting_threads = max(0, int(self.proxy_waiting_threads or 0) - 1)
 
     def mark_proxy_in_use(self: _ProxyRuntimeHost, thread_name: str, lease: ProxyLease) -> None:
-        key = str(thread_name or "").strip()
-        if not key or not isinstance(lease, ProxyLease):
-            return
-        with self.lock:
-            self.proxy_in_use_by_thread[key] = lease
+        if (key := str(thread_name or "").strip()) and isinstance(lease, ProxyLease):
+            with self.lock:
+                self.proxy_in_use_by_thread[key] = lease
 
     def _purge_expired_proxy_cooldowns_locked(
-        self: _ProxyRuntimeHost,
-        *,
-        now_ts: float | None = None,
+        self: _ProxyRuntimeHost, *, now_ts: float | None = None
     ) -> None:
         current = float(now_ts if now_ts is not None else time.time())
-        expired = [
-            address
-            for address, cooldown_until in self.proxy_cooldown_until_by_address.items()
-            if float(cooldown_until or 0.0) <= current
-        ]
-        for address in expired:
+        for address in [
+            addr
+            for addr, until in self.proxy_cooldown_until_by_address.items()
+            if float(until or 0.0) <= current
+        ]:
             self.proxy_cooldown_until_by_address.pop(address, None)
 
     def _is_proxy_in_cooldown_locked(
-        self: _ProxyRuntimeHost,
-        proxy_address: str,
-        *,
-        now_ts: float | None = None,
+        self: _ProxyRuntimeHost, proxy_address: str, *, now_ts: float | None = None
     ) -> bool:
-        normalized = str(proxy_address or "").strip()
-        if not normalized:
+        if not (normalized := str(proxy_address or "").strip()):
             return False
         self._purge_expired_proxy_cooldowns_locked(now_ts=now_ts)
         current = float(now_ts if now_ts is not None else time.time())
         return float(self.proxy_cooldown_until_by_address.get(normalized, 0.0) or 0.0) > current
 
     def mark_proxy_in_cooldown(
-        self: _ProxyRuntimeHost,
-        proxy_address: str,
-        cooldown_seconds: float,
+        self: _ProxyRuntimeHost, proxy_address: str, cooldown_seconds: float
     ) -> None:
-        normalized = str(proxy_address or "").strip()
-        if not normalized:
+        if not (normalized := str(proxy_address or "").strip()):
             return
         try:
             seconds = max(0.0, float(cooldown_seconds))
@@ -99,33 +87,31 @@ class ProxyRuntimeMixin:
             return
         cooldown_until = time.time() + seconds
         with self.lock:
-            previous_until = float(self.proxy_cooldown_until_by_address.get(normalized, 0.0) or 0.0)
-            self.proxy_cooldown_until_by_address[normalized] = max(previous_until, cooldown_until)
+            prev = float(self.proxy_cooldown_until_by_address.get(normalized, 0.0) or 0.0)
+            self.proxy_cooldown_until_by_address[normalized] = max(prev, cooldown_until)
         self.notify_runtime_change()
 
     def active_proxy_addresses_locked(self: _ProxyRuntimeHost) -> set[str]:
-        active = set()
-        for lease in self.proxy_in_use_by_thread.values():
-            address = str(getattr(lease, "address", "") or "").strip()
-            if address:
-                active.add(address)
-        return active
+        return {
+            addr
+            for lease in self.proxy_in_use_by_thread.values()
+            if (addr := str(getattr(lease, "address", "") or "").strip())
+        }
 
     def successful_proxy_addresses_locked(self: _ProxyRuntimeHost) -> set[str]:
         return {
-            str(address or "").strip()
-            for address in set(self.successful_proxy_addresses or set())
-            if str(address or "").strip()
+            addr
+            for address in (self.successful_proxy_addresses or ())
+            if (addr := str(address or "").strip())
         }
 
     def mark_successful_proxy_address(self: _ProxyRuntimeHost, proxy_address: str) -> bool:
-        normalized = str(proxy_address or "").strip()
-        if not normalized:
+        if not (normalized := str(proxy_address or "").strip()):
             return False
         with self.lock:
-            previous_size = len(self.successful_proxy_addresses)
+            prev_size = len(self.successful_proxy_addresses)
             self.successful_proxy_addresses.add(normalized)
-            changed = len(self.successful_proxy_addresses) != previous_size
+            changed = len(self.successful_proxy_addresses) != prev_size
         if changed:
             self.notify_runtime_change()
         return changed
@@ -136,12 +122,10 @@ class ProxyRuntimeMixin:
 
     def _ensure_runtime_async_event(self: _ProxyRuntimeHost) -> asyncio.Event:
         loop = asyncio.get_running_loop()
-        event = self._runtime_async_event
-        if event is None or self._runtime_async_event_loop is not loop:
-            event = asyncio.Event()
-            self._runtime_async_event = event
+        if self._runtime_async_event is None or self._runtime_async_event_loop is not loop:
+            self._runtime_async_event = asyncio.Event()
             self._runtime_async_event_loop = loop
-        return event
+        return self._runtime_async_event
 
     async def wait_for_runtime_change_async(
         self: _ProxyRuntimeHost,
@@ -171,8 +155,7 @@ class ProxyRuntimeMixin:
                 return bool(stop_signal is not None and stop_signal.is_set())
 
     def release_proxy_in_use(self: _ProxyRuntimeHost, thread_name: str) -> ProxyLease | None:
-        key = str(thread_name or "").strip()
-        if not key:
+        if not (key := str(thread_name or "").strip()):
             return None
         with self.lock:
             released = self.proxy_in_use_by_thread.pop(key, None)

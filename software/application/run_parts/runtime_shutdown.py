@@ -11,23 +11,11 @@ if TYPE_CHECKING:
 
 
 def collect_unique_threads(candidates: Iterable[Any]) -> list[threading.Thread]:
-    seen: set[int] = set()
-    threads: list[threading.Thread] = []
-    for candidate in candidates:
-        if not isinstance(candidate, threading.Thread):
-            continue
-        identifier = id(candidate)
-        if identifier in seen:
-            continue
-        seen.add(identifier)
-        threads.append(candidate)
-    return threads
+    return list({id(c): c for c in candidates if isinstance(c, threading.Thread)}.values())
 
 
 def clear_finished_thread(value: threading.Thread | None) -> threading.Thread | None:
-    if value is not None and not value.is_alive():
-        return None
-    return value
+    return None if value is not None and not value.is_alive() else value
 
 
 def request_shutdown_for_close(
@@ -53,11 +41,7 @@ def request_shutdown_for_close(
                     if service._close_shutdown_thread is threading.current_thread():
                         service._close_shutdown_thread = None
 
-        thread = threading.Thread(
-            target=_worker,
-            daemon=True,
-            name="CloseShutdownWorker",
-        )
+        thread = threading.Thread(target=_worker, daemon=True, name="CloseShutdownWorker")
         service._close_shutdown_thread = thread
         service._close_shutdown_result = False
         thread.start()
@@ -79,7 +63,7 @@ def collect_shutdown_threads(service: RunApplicationService) -> list[threading.T
     return collect_unique_threads(
         [
             service._init_gate_thread,
-            *(thread for thread in service.worker_threads if thread is not engine_thread),
+            *(t for t in service.worker_threads if t is not engine_thread),
             service._monitor_thread,
             service._status_snapshot_monitor_thread,
             *service.collect_random_ip_background_threads(),
@@ -92,36 +76,25 @@ def shutdown_for_close(service: RunApplicationService, timeout_seconds: float = 
     service._closing = True
     service._interactions.cancel_pending()
     service.stop_run()
-
     current = threading.current_thread()
-    pending = [thread for thread in collect_shutdown_threads(service) if thread is not current]
-
+    pending = [t for t in collect_shutdown_threads(service) if t is not current]
     engine_stopped = False
     try:
-        remaining = max(0.0, deadline - time.monotonic())
-        service._async_engine_client.shutdown(timeout=remaining)
+        service._async_engine_client.shutdown(timeout=max(0.0, deadline - time.monotonic()))
         engine_thread = service._async_engine_client.thread
         engine_stopped = engine_thread is None or not engine_thread.is_alive()
     except Exception:
         logging.warning("关闭窗口时停止 async-first 内核失败", exc_info=True)
-
-    while True:
-        alive = [thread for thread in pending if thread.is_alive()]
-        if not alive:
-            break
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            break
+    while (alive := [t for t in pending if t.is_alive()]) and deadline > time.monotonic():
         for thread in alive:
             thread.join(timeout=max(0.0, min(0.1, deadline - time.monotonic())))
-
-    service.worker_threads = [thread for thread in service.worker_threads if thread.is_alive()]
+    service.worker_threads = [t for t in service.worker_threads if t.is_alive()]
     service._monitor_thread = clear_finished_thread(service._monitor_thread)
     service._init_gate_thread = clear_finished_thread(service._init_gate_thread)
-    alive = [thread for thread in pending if thread.is_alive()]
+    alive = [t for t in pending if t.is_alive()]
     if alive:
         logging.warning(
             "关闭窗口时仍有后台线程未退出：%s",
-            ", ".join(thread.name or "UnnamedThread" for thread in alive),
+            ", ".join(t.name or "UnnamedThread" for t in alive),
         )
     return engine_stopped and not alive

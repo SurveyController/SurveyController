@@ -7,10 +7,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import software.network.http as http_client
 from software.core.task import ProxyLease
-from software.logging.log_utils import (
-    log_popup_error,
-    log_suppressed_exception,
-)
+from software.logging.log_utils import log_popup_error, log_suppressed_exception
 from software.network.config import (
     PROXY_MAX_PROXIES,
     PROXY_POOL_QUALITY,
@@ -43,13 +40,9 @@ from software.network.proxy.session.auth import extract_proxy_async, format_rand
 from software.network.proxy.session.models import RandomIPAuthError
 
 _IP_PORT_RE = re.compile(
-    r"(?:https?://)?"
-    r"(?:([^\s:@/,]+):([^\s:@/,]+)@)?"
-    r"((?:\d{1,3}\.){3}\d{1,3})"
-    r":(\d{2,5})"
+    r"(?:https?://)?(?:([^\s:@/,]+):([^\s:@/,]+)@)?((?:\d{1,3}\.){3}\d{1,3}):(\d{2,5})"
 )
-
-_FATAL_PATTERNS = [
+_FATAL_PATTERNS = (
     (r"白名单", "请先添加当前IP到代理商白名单"),
     (r"secret.*密匙错误", "API密钥错误，请检查配置"),
     (r"套餐余量不足", "套餐余量不足，请充值"),
@@ -57,8 +50,7 @@ _FATAL_PATTERNS = [
     (r"套餐被禁用", "套餐已被禁用，请联系代理商"),
     (r"身份未认证", "请先完成实名认证"),
     (r"用户被禁用", "账号已被禁用，请联系代理商"),
-]
-
+)
 _FATAL_AUTH_DETAILS = frozenset(
     {
         "insufficient_quota",
@@ -82,6 +74,10 @@ _FATAL_AUTH_DETAILS = frozenset(
         "invalid_area_for_idiot",
     }
 )
+_UPSTREAM_TO_SOURCE = {
+    PROXY_UPSTREAM_BENEFIT: PROXY_SOURCE_BENEFIT,
+    PROXY_UPSTREAM_DEFAULT: PROXY_SOURCE_DEFAULT,
+}
 
 
 class AreaProxyQualityError(RuntimeError):
@@ -102,17 +98,11 @@ def _normalize_expected_proxy_count(expected_count: Any) -> int:
 
 def _normalize_final_upstream(value: Any) -> str:
     upstream = str(value or "").strip().lower()
-    if upstream in {PROXY_UPSTREAM_DEFAULT, PROXY_UPSTREAM_BENEFIT}:
-        return upstream
-    return ""
+    return upstream if upstream in _UPSTREAM_TO_SOURCE else ""
 
 
 def _resolve_final_source(final_upstream: str, fallback_source: str) -> str:
-    if final_upstream == PROXY_UPSTREAM_BENEFIT:
-        return PROXY_SOURCE_BENEFIT
-    if final_upstream == PROXY_UPSTREAM_DEFAULT:
-        return PROXY_SOURCE_DEFAULT
-    return fallback_source
+    return _UPSTREAM_TO_SOURCE.get(final_upstream, fallback_source)
 
 
 def _extract_proxy_from_string(s: str) -> str | None:
@@ -121,7 +111,7 @@ def _extract_proxy_from_string(s: str) -> str | None:
     m = _IP_PORT_RE.search(s.strip())
     if not m:
         return None
-    user, pwd, ip, port = m.group(1), m.group(2), m.group(3), m.group(4)
+    user, pwd, ip, port = m.groups()
     return f"{user}:{pwd}@{ip}:{port}" if user and pwd else f"{ip}:{port}"
 
 
@@ -131,14 +121,12 @@ def _extract_proxy_from_dict(obj: dict[str, Any]) -> str | None:
     ip = str(obj.get("ip") or obj.get("IP") or obj.get("host") or "").strip()
     port = str(obj.get("port") or obj.get("Port") or obj.get("PORT") or "").strip()
     if ip and port:
-        username = str(obj.get("account") or obj.get("username") or obj.get("user") or "").strip()
-        password = str(obj.get("password") or obj.get("pwd") or obj.get("pass") or "").strip()
-        return f"{username}:{password}@{ip}:{port}" if username and password else f"{ip}:{port}"
+        user = str(obj.get("account") or obj.get("username") or obj.get("user") or "").strip()
+        pwd = str(obj.get("password") or obj.get("pwd") or obj.get("pass") or "").strip()
+        return f"{user}:{pwd}@{ip}:{port}" if user and pwd else f"{ip}:{port}"
     for v in obj.values():
-        if isinstance(v, str):
-            proxy = _extract_proxy_from_string(v)
-            if proxy:
-                return proxy
+        if isinstance(v, str) and (proxy := _extract_proxy_from_string(v)):
+            return proxy
     return None
 
 
@@ -146,24 +134,16 @@ def _recursive_find_proxies(data: Any, results: list[str], depth: int = 0) -> No
     if depth > 10:
         return
     if isinstance(data, dict):
-        proxy = _extract_proxy_from_dict(data)
-        if proxy:
+        if proxy := _extract_proxy_from_dict(data):
             results.append(proxy)
             return
         for value in data.values():
             _recursive_find_proxies(value, results, depth + 1)
     elif isinstance(data, list):
         for item in data:
-            if isinstance(item, str):
-                proxy = _extract_proxy_from_string(item)
-                if proxy:
-                    results.append(proxy)
-            else:
-                _recursive_find_proxies(item, results, depth + 1)
-    elif isinstance(data, str):
-        proxy = _extract_proxy_from_string(data)
-        if proxy:
-            results.append(proxy)
+            _recursive_find_proxies(item, results, depth + 1)
+    elif isinstance(data, str) and (proxy := _extract_proxy_from_string(data)):
+        results.append(proxy)
 
 
 def _parse_proxy_payload(text: str) -> list[str]:
@@ -175,21 +155,16 @@ def _parse_proxy_payload(text: str) -> list[str]:
     _recursive_find_proxies(data, candidates)
     if not candidates:
         raise ValueError("返回数据中无有效代理地址")
-    seen: set[str] = set()
-    unique: list[str] = []
-    for addr in candidates:
-        if addr not in seen:
-            seen.add(addr)
-            unique.append(addr)
-            logging.info(f"获取到代理: {_mask_proxy_for_log(addr)}")
+    unique = list(dict.fromkeys(candidates))
+    for addr in unique:
+        logging.info(f"获取到代理: {_mask_proxy_for_log(addr)}")
     return unique
 
 
 def _is_area_quality_retry_payload(payload: Any) -> bool:
-    if not isinstance(payload, dict):
-        return False
     return (
-        str(payload.get("code")) == "-1"
+        isinstance(payload, dict)
+        and str(payload.get("code")) == "-1"
         and str(payload.get("status")) == "200"
         and str(payload.get("message") or "").strip() == "请重试"
         and payload.get("data") is None
@@ -211,19 +186,14 @@ def _is_default_batch_extract_payload(payload: Any) -> bool:
 
 
 def _extract_custom_api_error(data: Any) -> str | None:
-
-    if not isinstance(data, dict):
-        return None
-    code = data.get("code")
-    if code == 0:
+    if not isinstance(data, dict) or data.get("code") == 0:
         return None
     message = str(data.get("message") or "").strip()
     if not message:
         return None
-    for pattern, user_msg in _FATAL_PATTERNS:
-        if re.search(pattern, message, re.IGNORECASE):
-            return user_msg
-    return None
+    return next(
+        (msg for pat, msg in _FATAL_PATTERNS if re.search(pat, message, re.IGNORECASE)), None
+    )
 
 
 def _proxy_api_candidates(proxy_url: str | None) -> list[str]:
@@ -234,22 +204,18 @@ def _proxy_api_candidates(proxy_url: str | None) -> list[str]:
 
 
 def _warn_custom_api_returned_large_batch(returned_count: int, requested_count: int) -> None:
-    requested = max(1, int(requested_count or 1))
-    returned = max(0, int(returned_count or 0))
-    if returned <= int(requested * 1.2):
-        return
-    logging.warning(
-        "自定义代理API返回 %s 个有效代理，当前运行本轮请求 %s 个，将缓存到代理池并按任务并发逐个使用。可能会引发代理池余额浪费",
-        returned,
-        requested,
-    )
+    requested, returned = max(1, int(requested_count or 1)), max(0, int(returned_count or 0))
+    if returned > int(requested * 1.2):
+        logging.warning(
+            "自定义代理API返回 %s 个有效代理，当前运行本轮请求 %s 个，将缓存到代理池并按任务并发逐个使用。可能会引发代理池余额浪费",
+            returned,
+            requested,
+        )
 
 
 def _extract_minute_from_url(url: str) -> int | None:
-
     try:
-        split = urlsplit(url)
-        for key, value in parse_qsl(split.query):
+        for key, value in parse_qsl(urlsplit(url).query):
             if key.lower() == "minute":
                 return int(value)
     except Exception:
@@ -258,21 +224,18 @@ def _extract_minute_from_url(url: str) -> int | None:
 
 
 def _check_minute_conflict(url: str) -> str | None:
-
     minute = _extract_minute_from_url(url)
-    if minute is None:
-        return None
     occupy_minute = get_proxy_occupy_minute()
-    if minute < occupy_minute:
+    if minute is not None and minute < occupy_minute:
         return f"代理时长 ({minute}分钟) 小于当前建议值 ({occupy_minute}分钟，已含安全缓冲)，可能导致作答过程中代理失效"
     return None
 
 
 def test_custom_proxy_api(url: str) -> tuple[bool, str, list[str]]:
-    if not url or not url.strip():
+    url = (url or "").strip()
+    if not url:
         return False, "API地址不能为空", []
-    url = url.strip()
-    if not (url.lower().startswith("http://") or url.lower().startswith("https://")):
+    if not url.lower().startswith(("http://", "https://")):
         return False, "API地址必须以 http:// 或 https:// 开头", []
     try:
         resp = http_client.get(url, timeout=10, headers=DEFAULT_HTTP_HEADERS)
@@ -287,9 +250,7 @@ def test_custom_proxy_api(url: str) -> tuple[bool, str, list[str]]:
         return False, f"请求失败: {e}", []
 
     try:
-        data = json.loads(resp.text)
-        error = _extract_custom_api_error(data)
-        if error:
+        if error := _extract_custom_api_error(json.loads(resp.text)):
             return False, error, []
     except Exception:
         pass
@@ -298,8 +259,7 @@ def test_custom_proxy_api(url: str) -> tuple[bool, str, list[str]]:
         proxies = _parse_proxy_payload(resp.text)
         if not proxies:
             return False, "未能从返回数据中解析出代理地址", []
-        warning = _check_minute_conflict(url)
-        return True, warning or "", proxies
+        return True, _check_minute_conflict(url) or "", proxies
     except ValueError as e:
         return False, str(e), []
     except Exception as e:
@@ -312,14 +272,11 @@ def _resolve_official_area_request_value(source: str, area_code: str | None) -> 
         return ""
     try:
         from software.network.proxy.areas import resolve_proxy_area_for_source
-    except Exception:
-        return normalized_area
-    try:
-        resolved = resolve_proxy_area_for_source(source, normalized_area)
+
+        return str(resolve_proxy_area_for_source(source, normalized_area) or "").strip()
     except Exception as exc:
         log_suppressed_exception("random_ip._resolve_official_area_request_value", exc)
         return normalized_area
-    return str(resolved or "").strip()
 
 
 async def fetch_proxy_batch_async(
@@ -343,23 +300,16 @@ async def fetch_proxy_batch_async(
     area_code = get_proxy_area_code()
     has_area = bool(_normalize_area_code(area_code))
     if is_official and not is_custom:
-        minute = int(get_proxy_occupy_minute() or 1)
         upstream = get_proxy_upstream(current_source)
-        if upstream != "default":
-            minute = 1
+        minute = 1 if upstream != "default" else int(get_proxy_occupy_minute() or 1)
         pool = _resolve_default_pool_by_area(area_code) or PROXY_POOL_QUALITY
         area_value = _resolve_official_area_request_value(current_source, area_code)
         fetched: list[ProxyLease] = []
         errors: list[str] = []
-        remaining = expected_count
-        while remaining > 0:
+        while (remaining := expected_count - len(fetched)) > 0:
             try:
                 payload = await extract_proxy_async(
-                    minute=minute,
-                    pool=pool,
-                    area=area_value,
-                    num=remaining,
-                    upstream=upstream,
+                    minute=minute, pool=pool, area=area_value, num=remaining, upstream=upstream
                 )
                 final_upstream = _normalize_final_upstream(payload.get("provider"))
                 final_source = _resolve_final_source(final_upstream, current_source)
@@ -384,10 +334,6 @@ async def fetch_proxy_batch_async(
                         final_upstream or "unknown",
                     )
                     logging.info("获取到代理: %s", _mask_proxy_for_log(lease.address))
-                    remaining = max(0, expected_count - len(fetched))
-                    if remaining <= 0:
-                        break
-                    continue
             except Exception as exc:
                 message = format_random_ip_error(exc)
                 if isinstance(exc, RandomIPAuthError) and exc.detail in _FATAL_AUTH_DETAILS:
@@ -399,20 +345,14 @@ async def fetch_proxy_batch_async(
         return fetched[:expected_count]
 
     candidates: list[str] = []
-    errors: list[str] = []
+    errors = []
     for url in _proxy_api_candidates(proxy_url):
         try:
-            resp = await http_client.aget(
-                url,
-                timeout=10,
-                headers=DEFAULT_HTTP_HEADERS,
-            )
+            resp = await http_client.aget(url, timeout=10, headers=DEFAULT_HTTP_HEADERS)
             resp.raise_for_status()
-
             if is_custom:
                 try:
-                    payload = json.loads(resp.text)
-                    error = _extract_custom_api_error(payload)
+                    error = _extract_custom_api_error(json.loads(resp.text))
                     if error:
                         log_popup_error("代理API错误", error)
                         if stop_signal and not stop_signal.is_set():
@@ -422,7 +362,6 @@ async def fetch_proxy_batch_async(
                     raise
                 except Exception:
                     pass
-
             if current_source == PROXY_SOURCE_DEFAULT and has_area:
                 try:
                     payload = json.loads(resp.text)
@@ -432,27 +371,22 @@ async def fetch_proxy_batch_async(
                     if notify_on_area_error:
                         _handle_area_quality_failure(stop_signal)
                     raise AreaProxyQualityError("当前地区IP质量差，建议切换其他地区")
-            parsed = _parse_proxy_payload(resp.text)
-            candidates.extend(parsed)
+            candidates.extend(_parse_proxy_payload(resp.text))
             if candidates:
                 break
         except ProxyApiFatalError, AreaProxyQualityError:
             raise
         except Exception as exc:
             errors.append(str(exc))
-            continue
     if not candidates:
         raise RuntimeError(f"获取随机IP失败: {'; '.join(errors) if errors else '无可用接口'}")
     seen: set[str] = set()
     normalized: list[ProxyLease] = []
     for item in candidates:
         lease = _build_proxy_lease(item, source=current_source or PROXY_SOURCE_CUSTOM)
-        if lease is None:
+        if lease is None or not lease.address or lease.address in seen:
             continue
-        addr = lease.address
-        if not addr or addr in seen:
-            continue
-        seen.add(addr)
+        seen.add(lease.address)
         normalized.append(lease)
         if len(normalized) >= PROXY_MAX_PROXIES:
             break

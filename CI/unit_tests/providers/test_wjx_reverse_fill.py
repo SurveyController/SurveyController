@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import contextlib
-import os
-import tempfile
 import threading
+from pathlib import Path
 
 import pytest
 from openpyxl import Workbook
@@ -24,91 +22,80 @@ from software.core.reverse_fill.validation import (
     build_reverse_fill_spec,
 )
 
+_SINGLE_Q = [{"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}]
 
-def _write_workbook(rows: list[list[object]]) -> str:
-    workbook = Workbook()
-    sheet = workbook.active
+
+def _write_xlsx(tmp_path: Path, rows: list[list[object]]) -> str:
+    wb = Workbook()
+    ws = wb.active
     for row in rows:
-        sheet.append(list(row))
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as handle:
-        workbook.save(handle)
-    workbook.close()
-    return handle.name
+        ws.append(list(row))
+    path = tmp_path / "sample.xlsx"
+    wb.save(path)
+    wb.close()
+    return str(path)
 
 
-class WjxReverseFillTests:
-    def teardown_method(self, _method) -> None:
-        for path in getattr(self, "_temp_paths", []):
-            with contextlib.suppress(FileNotFoundError):
-                os.remove(path)
+def _build(
+    tmp_path: Path,
+    rows: list[list[object]],
+    *,
+    questions_info: list[dict] | None = None,
+    question_entries: list[QuestionEntry] | None = None,
+    selected_format: str = REVERSE_FILL_FORMAT_WJX_SEQUENCE,
+    start_row: int = 1,
+    target_num: int = 0,
+    **extra,
+):
+    return build_reverse_fill_spec(
+        source_path=_write_xlsx(tmp_path, rows),
+        survey_provider="wjx",
+        questions_info=questions_info if questions_info is not None else _SINGLE_Q,
+        question_entries=question_entries or [],
+        selected_format=selected_format,
+        start_row=start_row,
+        target_num=target_num,
+        **extra,
+    )
 
-    def _track(self, path: str) -> str:
-        if not hasattr(self, "_temp_paths"):
-            self._temp_paths = []
-        self._temp_paths.append(path)
-        return path
 
-    def test_build_reverse_fill_spec_reports_progress_phases(self) -> None:
-        workbook_path = self._track(_write_workbook([["序号", "1、单选题"], [1, 1], [2, 2]]))
-        progress: list[tuple[str, int, int]] = []
+def test_build_reverse_fill_spec_reports_progress_phases(tmp_path: Path) -> None:
+    progress: list[tuple[str, int, int]] = []
+    _build(
+        tmp_path,
+        [["序号", "1、单选题"], [1, 1], [2, 2]],
+        target_num=2,
+        progress_callback=lambda s, c, t: progress.append((s, c, t)),
+    )
+    assert progress[0] == ("reading", 0, 0)
+    assert ("preparing", 2, 2) in progress
+    assert ("questions", 1, 1) in progress
+    assert ("samples", 2, 2) in progress
+    assert progress[-1] == ("complete", 1, 1)
 
-        build_reverse_fill_spec(
-            source_path=workbook_path,
-            survey_provider="wjx",
-            questions_info=[
-                {"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}
-            ],
-            question_entries=[],
-            selected_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
+
+def test_build_reverse_fill_spec_can_cancel_during_sample_validation(tmp_path: Path) -> None:
+    cancel_event = threading.Event()
+    with pytest.raises(ReverseFillValidationCancelled, match="反填预检已取消"):
+        _build(
+            tmp_path,
+            [["序号", "1、单选题"], [1, 1], [2, 2]],
             target_num=2,
-            progress_callback=lambda stage, current, total: progress.append(
-                (stage, current, total)
+            progress_callback=lambda stage, _c, _t: (
+                cancel_event.set() if stage == "samples" else None
             ),
+            cancellation_check=cancel_event.is_set,
         )
 
-        assert progress[0] == ("reading", 0, 0)
-        assert ("preparing", 2, 2) in progress
-        assert ("questions", 1, 1) in progress
-        assert ("samples", 2, 2) in progress
-        assert progress[-1] == ("complete", 1, 1)
 
-    def test_build_reverse_fill_spec_can_cancel_during_sample_validation(self) -> None:
-        workbook_path = self._track(_write_workbook([["序号", "1、单选题"], [1, 1], [2, 2]]))
-        cancel_event = threading.Event()
-
-        def cancel_when_sample_validation_starts(stage: str, _current: int, _total: int) -> None:
-            if stage == "samples":
-                cancel_event.set()
-
-        with pytest.raises(ReverseFillValidationCancelled, match="反填预检已取消"):
-            build_reverse_fill_spec(
-                source_path=workbook_path,
-                survey_provider="wjx",
-                questions_info=[
-                    {
-                        "num": 1,
-                        "title": "单选题",
-                        "type_code": "3",
-                        "option_texts": ["选项1", "选项2"],
-                    }
-                ],
-                question_entries=[],
-                selected_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
-                target_num=2,
-                progress_callback=cancel_when_sample_validation_starts,
-                cancellation_check=cancel_event.is_set,
-            )
-
-    def test_build_reverse_fill_spec_parses_supported_answers(self) -> None:
-        workbook_path = self._track(
-            _write_workbook(
-                [
-                    ["序号", "1、单选题", "2、姓名", "3、字段A", "3、字段B", "4、外观", "4、功能"],
-                    [1, 2, "张三", "甲", "乙", 1, 2],
-                ]
-            )
-        )
-        questions_info = [
+def test_build_reverse_fill_spec_parses_supported_answers(tmp_path: Path) -> None:
+    spec = _build(
+        tmp_path,
+        [
+            ["序号", "1、单选题", "2、姓名", "3、字段A", "3、字段B", "4、外观", "4、功能"],
+            [1, 2, "张三", "甲", "乙", 1, 2],
+        ],
+        questions_info=[
             {
                 "num": 1,
                 "title": "单选题",
@@ -130,237 +117,150 @@ class WjxReverseFillTests:
                 "row_texts": ["外观", "功能"],
                 "option_texts": ["差", "中", "好"],
             },
-        ]
-        spec = build_reverse_fill_spec(
-            source_path=workbook_path,
-            survey_provider="wjx",
-            questions_info=questions_info,
-            question_entries=[],
-            selected_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
-            start_row=1,
-            target_num=1,
-        )
-        assert spec.selected_format == REVERSE_FILL_FORMAT_WJX_SEQUENCE
-        assert spec.blocking_issue_count == 0
-        assert [plan.status for plan in spec.question_plans] == [REVERSE_FILL_STATUS_REVERSE] * 4
-        assert spec.samples[0].answers[1].choice_index == 1
-        assert spec.samples[0].answers[2].text_value == "张三"
-        assert spec.samples[0].answers[3].text_values == ["甲", "乙"]
-        assert spec.samples[0].answers[4].matrix_choice_indexes == [0, 1]
+        ],
+        target_num=1,
+    )
+    assert spec.selected_format == REVERSE_FILL_FORMAT_WJX_SEQUENCE
+    assert spec.blocking_issue_count == 0
+    assert [plan.status for plan in spec.question_plans] == [REVERSE_FILL_STATUS_REVERSE] * 4
+    ans = spec.samples[0].answers
+    assert (
+        ans[1].choice_index,
+        ans[2].text_value,
+        ans[3].text_values,
+        ans[4].matrix_choice_indexes,
+    ) == (1, "张三", ["甲", "乙"], [0, 1])
 
-    def test_build_reverse_fill_spec_blocks_unsupported_composite_value(self) -> None:
-        workbook_path = self._track(_write_workbook([["序号", "1、单选题"], [1, "其他〖无〗"]]))
-        questions_info = [
-            {"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}
-        ]
-        spec = build_reverse_fill_spec(
-            source_path=workbook_path,
-            survey_provider="wjx",
-            questions_info=questions_info,
-            question_entries=[],
-            selected_format=REVERSE_FILL_FORMAT_WJX_TEXT,
-            start_row=1,
-            target_num=1,
-        )
-        assert spec.blocking_issue_count == 1
-        assert spec.question_plans[0].status == REVERSE_FILL_STATUS_BLOCKED
-        assert spec.issues[0].category == "unsupported_value"
 
-    def test_build_reverse_fill_spec_uses_available_samples_as_target_when_not_provided(
-        self,
-    ) -> None:
-        workbook_path = self._track(
-            _write_workbook([["序号", "1、单选题"], [1, 1], [2, 2], [3, 1]])
-        )
-        spec = build_reverse_fill_spec(
-            source_path=workbook_path,
-            survey_provider="wjx",
-            questions_info=[
-                {"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}
-            ],
-            question_entries=[],
-            selected_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
-            start_row=2,
-            target_num=0,
-        )
-        assert spec.available_samples == 2
-        assert spec.target_num == 2
+def test_build_reverse_fill_spec_blocks_unsupported_composite_value(tmp_path: Path) -> None:
+    spec = _build(
+        tmp_path,
+        [["序号", "1、单选题"], [1, "其他〖无〗"]],
+        selected_format=REVERSE_FILL_FORMAT_WJX_TEXT,
+        target_num=1,
+    )
+    assert spec.blocking_issue_count == 1
+    assert spec.question_plans[0].status == REVERSE_FILL_STATUS_BLOCKED
+    assert spec.issues[0].category == "unsupported_value"
 
-    def test_build_reverse_fill_spec_blocks_when_start_row_has_no_remaining_samples(self) -> None:
-        workbook_path = self._track(_write_workbook([["序号", "1、单选题"], [1, 1]]))
-        spec = build_reverse_fill_spec(
-            source_path=workbook_path,
-            survey_provider="wjx",
-            questions_info=[
-                {"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}
-            ],
-            question_entries=[],
-            selected_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
-            start_row=2,
-            target_num=0,
-        )
-        assert spec.blocking_issue_count == 1
-        assert spec.issues[0].category == "sample_empty"
 
-    def test_build_reverse_fill_spec_marks_custom_fallback_as_resolved(self) -> None:
-        workbook_path = self._track(
-            _write_workbook([["序号", "1、姓名", "1、姓名补列"], [1, "张三", "李四"]])
-        )
-        spec = build_reverse_fill_spec(
-            source_path=workbook_path,
-            survey_provider="wjx",
-            questions_info=[{"num": 1, "title": "姓名", "type_code": "1"}],
-            question_entries=[
-                QuestionEntry(
-                    question_type="text",
-                    probabilities=[1.0],
-                    texts=["手动配置值"],
-                    question_num=1,
-                    question_title="姓名",
-                )
-            ],
-            selected_format=REVERSE_FILL_FORMAT_WJX_TEXT,
-            start_row=1,
-            target_num=0,
-        )
-        assert spec.question_plans[0].status == "fallback_config"
-        assert spec.question_plans[0].fallback_ready
-        assert spec.question_plans[0].fallback_resolved
+def test_build_reverse_fill_spec_uses_available_samples_as_target_when_not_provided(
+    tmp_path: Path,
+) -> None:
+    spec = _build(tmp_path, [["序号", "1、单选题"], [1, 1], [2, 2], [3, 1]], start_row=2)
+    assert (spec.available_samples, spec.target_num) == (2, 2)
 
-    def test_build_reverse_fill_spec_keeps_default_fallback_unresolved(self) -> None:
-        workbook_path = self._track(
-            _write_workbook([["序号", "1、姓名", "1、姓名补列"], [1, "张三", "李四"]])
-        )
-        spec = build_reverse_fill_spec(
-            source_path=workbook_path,
-            survey_provider="wjx",
-            questions_info=[{"num": 1, "title": "姓名", "type_code": "1"}],
-            question_entries=[
-                QuestionEntry(
-                    question_type="text",
-                    probabilities=[1.0],
-                    texts=[DEFAULT_FILL_TEXT],
-                    question_num=1,
-                    question_title="姓名",
-                )
-            ],
-            selected_format=REVERSE_FILL_FORMAT_WJX_TEXT,
-            start_row=1,
-            target_num=0,
-        )
-        assert spec.question_plans[0].status == "fallback_config"
-        assert spec.question_plans[0].fallback_ready
-        assert not spec.question_plans[0].fallback_resolved
 
-    def test_build_reverse_fill_spec_marks_order_as_auto_handled_unsupported(self) -> None:
-        workbook_path = self._track(_write_workbook([["序号", "1、排序题"], [1, "1→2→3"]]))
-        spec = build_reverse_fill_spec(
-            source_path=workbook_path,
-            survey_provider="wjx",
-            questions_info=[
-                {"num": 1, "title": "排序题", "type_code": "11", "option_texts": ["A", "B", "C"]}
-            ],
-            question_entries=[],
-            selected_format=REVERSE_FILL_FORMAT_WJX_TEXT,
-            start_row=1,
-            target_num=0,
-        )
-        assert spec.blocking_issue_count == 0
-        assert spec.question_plans[0].status == REVERSE_FILL_STATUS_BLOCKED
-        assert spec.issues[0].category == "auto_handled"
-        assert spec.issues[0].severity == "warn"
-        assert "自动按常规逻辑处理" in spec.issues[0].suggestion
+def test_build_reverse_fill_spec_blocks_when_start_row_has_no_remaining_samples(
+    tmp_path: Path,
+) -> None:
+    spec = _build(tmp_path, [["序号", "1、单选题"], [1, 1]], start_row=2)
+    assert spec.blocking_issue_count == 1
+    assert spec.issues[0].category == "sample_empty"
 
-    def test_build_enabled_reverse_fill_spec_raises_human_readable_blocking_message(self) -> None:
-        workbook_path = self._track(_write_workbook([["序号", "1、单选题"], [1, "其他〖无〗"]]))
-        config = RuntimeConfig(
+
+@pytest.mark.parametrize(
+    ("text", "expected_resolved"), [("手动配置值", True), (DEFAULT_FILL_TEXT, False)]
+)
+def test_build_reverse_fill_spec_fallback_resolution_state(
+    tmp_path: Path, text: str, expected_resolved: bool
+) -> None:
+    spec = _build(
+        tmp_path,
+        [["序号", "1、姓名", "1、姓名补列"], [1, "张三", "李四"]],
+        questions_info=[{"num": 1, "title": "姓名", "type_code": "1"}],
+        question_entries=[
+            QuestionEntry(
+                question_type="text",
+                probabilities=[1.0],
+                texts=[text],
+                question_num=1,
+                question_title="姓名",
+            )
+        ],
+        selected_format=REVERSE_FILL_FORMAT_WJX_TEXT,
+    )
+    plan = spec.question_plans[0]
+    assert plan.status == "fallback_config"
+    assert plan.fallback_ready
+    assert bool(plan.fallback_resolved) is expected_resolved
+
+
+def test_build_reverse_fill_spec_marks_order_as_auto_handled_unsupported(tmp_path: Path) -> None:
+    spec = _build(
+        tmp_path,
+        [["序号", "1、排序题"], [1, "1→2→3"]],
+        questions_info=[
+            {"num": 1, "title": "排序题", "type_code": "11", "option_texts": ["A", "B", "C"]}
+        ],
+        selected_format=REVERSE_FILL_FORMAT_WJX_TEXT,
+    )
+    assert spec.blocking_issue_count == 0
+    assert spec.question_plans[0].status == REVERSE_FILL_STATUS_BLOCKED
+    assert (spec.issues[0].category, spec.issues[0].severity) == ("auto_handled", "warn")
+    assert "自动按常规逻辑处理" in spec.issues[0].suggestion
+
+
+def test_build_enabled_reverse_fill_spec_raises_human_readable_blocking_message(
+    tmp_path: Path,
+) -> None:
+    cfg = RuntimeConfig(
+        survey_provider="wjx",
+        reverse_fill_enabled=True,
+        reverse_fill_source_path=_write_xlsx(tmp_path, [["序号", "1、单选题"], [1, "其他〖无〗"]]),
+        reverse_fill_format=REVERSE_FILL_FORMAT_WJX_TEXT,
+        reverse_fill_start_row=1,
+    )
+    with pytest.raises(ValueError, match="反填配置校验失败") as ctx:
+        build_enabled_reverse_fill_spec(cfg, questions_info=_SINGLE_Q, question_entries=[])
+    assert "第 1 题" in str(ctx.value) and "无法匹配选项" in str(ctx.value)
+
+
+def test_build_enabled_reverse_fill_spec_allows_warn_only_fallback_plan(tmp_path: Path) -> None:
+    spec = build_enabled_reverse_fill_spec(
+        RuntimeConfig(
             survey_provider="wjx",
             reverse_fill_enabled=True,
-            reverse_fill_source_path=workbook_path,
+            reverse_fill_source_path=_write_xlsx(tmp_path, [["序号", "1、所在地区"], [1, "上海"]]),
             reverse_fill_format=REVERSE_FILL_FORMAT_WJX_TEXT,
             reverse_fill_start_row=1,
-        )
-        with pytest.raises(ValueError, match="反填配置校验失败") as context:
-            build_enabled_reverse_fill_spec(
-                config,
-                questions_info=[
-                    {
-                        "num": 1,
-                        "title": "单选题",
-                        "type_code": "3",
-                        "option_texts": ["选项1", "选项2"],
-                    }
-                ],
-                question_entries=[],
+        ),
+        questions_info=[{"num": 1, "title": "所在地区", "type_code": "1", "is_location": True}],
+        question_entries=[
+            QuestionEntry(
+                question_type="text",
+                probabilities=[1.0],
+                texts=["上海"],
+                question_num=1,
+                question_title="所在地区",
+                is_location=True,
             )
-        assert "第 1 题" in str(context.value)
-        assert "无法匹配选项" in str(context.value)
+        ],
+    )
+    assert spec.blocking_issue_count == 0
+    assert spec.question_plans[0].status == REVERSE_FILL_STATUS_FALLBACK
+    assert spec.question_plans[0].fallback_ready
 
-    def test_build_enabled_reverse_fill_spec_allows_warn_only_fallback_plan(self) -> None:
-        workbook_path = self._track(_write_workbook([["序号", "1、所在地区"], [1, "上海"]]))
-        spec = build_enabled_reverse_fill_spec(
-            RuntimeConfig(
-                survey_provider="wjx",
-                reverse_fill_enabled=True,
-                reverse_fill_source_path=workbook_path,
-                reverse_fill_format=REVERSE_FILL_FORMAT_WJX_TEXT,
-                reverse_fill_start_row=1,
-            ),
-            questions_info=[{"num": 1, "title": "所在地区", "type_code": "1", "is_location": True}],
-            question_entries=[
-                QuestionEntry(
-                    question_type="text",
-                    probabilities=[1.0],
-                    texts=["上海"],
-                    question_num=1,
-                    question_title="所在地区",
-                    is_location=True,
-                )
-            ],
-        )
-        assert spec.blocking_issue_count == 0
-        assert spec.question_plans[0].status == REVERSE_FILL_STATUS_FALLBACK
-        assert spec.question_plans[0].fallback_ready
 
-    def test_build_enabled_reverse_fill_spec_returns_none_when_entry_not_started_from_reverse_fill(
-        self,
-    ) -> None:
-        workbook_path = self._track(
-            _write_workbook([["序号", "1、单选题"], [1, 1], [2, 2], [3, 1]])
-        )
-        spec = build_enabled_reverse_fill_spec(
-            RuntimeConfig(
-                survey_provider="wjx",
-                reverse_fill_enabled=False,
-                reverse_fill_source_path=workbook_path,
-                reverse_fill_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
-                reverse_fill_start_row=1,
-                target=2,
+@pytest.mark.parametrize("enabled", [False, True])
+def test_build_enabled_reverse_fill_spec_enabled_flag_and_target(
+    tmp_path: Path, enabled: bool
+) -> None:
+    spec = build_enabled_reverse_fill_spec(
+        RuntimeConfig(
+            survey_provider="wjx",
+            reverse_fill_enabled=enabled,
+            reverse_fill_source_path=_write_xlsx(
+                tmp_path, [["序号", "1、单选题"], [1, 1], [2, 2], [3, 1]]
             ),
-            questions_info=[
-                {"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}
-            ],
-            question_entries=[],
-        )
+            reverse_fill_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
+            reverse_fill_start_row=1,
+            target=2,
+        ),
+        questions_info=_SINGLE_Q,
+        question_entries=[],
+    )
+    if enabled:
+        assert spec is not None and spec.target_num == 2
+    else:
         assert spec is None
-
-    def test_build_enabled_reverse_fill_spec_respects_requested_target_num(self) -> None:
-        workbook_path = self._track(
-            _write_workbook([["序号", "1、单选题"], [1, 1], [2, 2], [3, 1]])
-        )
-        spec = build_enabled_reverse_fill_spec(
-            RuntimeConfig(
-                survey_provider="wjx",
-                reverse_fill_enabled=True,
-                reverse_fill_source_path=workbook_path,
-                reverse_fill_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
-                reverse_fill_start_row=1,
-                target=2,
-            ),
-            questions_info=[
-                {"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}
-            ],
-            question_entries=[],
-        )
-        assert spec is not None
-        assert spec.target_num == 2

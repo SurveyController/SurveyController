@@ -7,20 +7,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
-TARGET_DIRS = [
-    ROOT_DIR / "surveycontroller",
-    ROOT_DIR / "wjx",
-    ROOT_DIR / "software",
-    ROOT_DIR / "tencent",
-    ROOT_DIR / "credamo",
-]
+TARGET_DIRS = [ROOT_DIR / n for n in ("surveycontroller", "wjx", "software", "tencent", "credamo")]
 ENTRY_FILES = [ROOT_DIR / "SurveyController.py"]
 DEPENDENCY_IMPORT_MODULES = ("surveycore",)
-
 CHILD_RESULT_PREFIX = "__WJX_CHECK__"
 IMPORT_TIMEOUT_SECONDS = 12
 WINDOW_SMOKE_TIMEOUT_SECONDS = 25
@@ -29,199 +22,117 @@ UNIT_TEST_TIMEOUT_SECONDS = int(
 )
 TY_TIMEOUT_SECONDS = int(os.environ.get("SURVEY_CONTROLLER_TY_TIMEOUT_SECONDS", "90"))
 PYTEST_FAILURE_LOG_TAIL_LINES = 40
-UNICODE_ESCAPE_PATTERNS = (
-    "\\" + "u",
-    "\\" + "U",
-    "\\" + "N{",
-)
+UNICODE_ESCAPE_PATTERNS = ("\\" + "u", "\\" + "U", "\\" + "N{")
 UNICODE_ESCAPE_SCAN_ROOTS = (ROOT_DIR / "CI",)
 UNICODE_SPACE_TRANSLATION = str.maketrans(
-    {
-        chr(0x00A0): " ",
-        chr(0x2000): " ",
-        chr(0x2001): " ",
-        chr(0x2002): " ",
-        chr(0x2003): " ",
-        chr(0x2004): " ",
-        chr(0x2005): " ",
-        chr(0x2006): " ",
-        chr(0x2007): " ",
-        chr(0x2008): " ",
-        chr(0x2009): " ",
-        chr(0x200A): " ",
-        chr(0x202F): " ",
-        chr(0x205F): " ",
-        chr(0x3000): " ",
-    }
+    {chr(c): " " for c in (0x00A0, *range(0x2000, 0x200B), 0x202F, 0x205F, 0x3000)}
 )
 
-IMPORT_SMOKE_CODE = r"""
-import importlib
-import json
-import os
-import sys
-import traceback
-
-PREFIX = "__WJX_CHECK__"
+_SMOKE_TEMPLATE = """
+import json, os, sys, traceback
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("WJX_IMPORT_CHECK", "1")
-
-module_name = sys.argv[1]
-
+def _emit(p, c):
+    print("__WJX_CHECK__" + json.dumps(p, ensure_ascii=False))
+    sys.stdout.flush(); sys.stderr.flush(); os._exit(c)
 try:
-    importlib.import_module(module_name)
-    if module_name == "surveycore":
-        from importlib.resources import files
-
-        area_codes = files("surveycore").joinpath("data", "area_codes_2022.json")
-        data = json.loads(area_codes.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or not data.get("provinces"):
-            raise ValueError("surveycore 行政区数据缺失或格式错误")
+{body}
 except BaseException as exc:
-    payload = {
-        "ok": False,
-        "kind": "module_import",
-        "module": module_name,
-        "error_type": type(exc).__name__,
-        "message": str(exc),
-        "traceback": traceback.format_exc(),
-    }
-    print(PREFIX + json.dumps(payload, ensure_ascii=False))
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os._exit(1)
-
-print(PREFIX + json.dumps({"ok": True, "kind": "module_import", "module": module_name}, ensure_ascii=False))
-sys.stdout.flush()
-sys.stderr.flush()
-os._exit(0)
+    _emit({{"ok": False, "kind": {kind!r}, {extra}"error_type": type(exc).__name__, "message": str(exc), "traceback": traceback.format_exc()}}, 1)
+_emit({{"ok": True, "kind": {kind!r}{ok_extra}}}, 0)
 """
 
-WINDOW_SMOKE_CODE = r"""
-import json
-import os
-import sys
-import traceback
+IMPORT_SMOKE_CODE = _SMOKE_TEMPLATE.format(
+    kind="module_import",
+    extra='"module": sys.argv[1], ',
+    ok_extra=', "module": sys.argv[1]',
+    body=(
+        "    import importlib; m = sys.argv[1]; importlib.import_module(m)\n"
+        '    if m == "surveycore":\n'
+        "        from importlib.resources import files\n"
+        '        d = json.loads(files("surveycore").joinpath("data", "area_codes_2022.json").read_text(encoding="utf-8"))\n'
+        '        if not isinstance(d, dict) or not d.get("provinces"): raise ValueError("surveycore 行政区数据缺失或格式错误")'
+    ),
+)
 
-PREFIX = "__WJX_CHECK__"
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("WJX_IMPORT_CHECK", "1")
-
-try:
-    from PySide6.QtWidgets import QApplication
-
-    from software.ui.shell.main_window import create_window
-
-    app = QApplication.instance() or QApplication([])
-    create_window()
-except BaseException as exc:
-    payload = {
-        "ok": False,
-        "kind": "window_smoke",
-        "error_type": type(exc).__name__,
-        "message": str(exc),
-        "traceback": traceback.format_exc(),
-    }
-    print(PREFIX + json.dumps(payload, ensure_ascii=False))
-    sys.stdout.flush()
-    sys.stderr.flush()
-    os._exit(1)
-
-print(PREFIX + json.dumps({"ok": True, "kind": "window_smoke"}, ensure_ascii=False))
-sys.stdout.flush()
-sys.stderr.flush()
-os._exit(0)
-"""
+WINDOW_SMOKE_CODE = _SMOKE_TEMPLATE.format(
+    kind="window_smoke",
+    extra="",
+    ok_extra="",
+    body=(
+        "    from PySide6.QtWidgets import QApplication\n"
+        "    from software.ui.shell.main_window import create_window\n"
+        "    app = QApplication.instance() or QApplication([])\n"
+        "    create_window()"
+    ),
+)
 
 
 def configure_console_encoding() -> None:
-
-    for stream_name in ("stdout", "stderr"):
-        stream = getattr(sys, stream_name, None)
-        reconfigure = getattr(stream, "reconfigure", None)
-        if callable(reconfigure):
-            reconfigure(encoding="utf-8", errors="replace")
+    for name in ("stdout", "stderr"):
+        if callable(reconf := getattr(getattr(sys, name, None), "reconfigure", None)):
+            reconf(encoding="utf-8", errors="replace")
 
 
 def iter_target_dirs() -> list[Path]:
-    return [path for path in TARGET_DIRS if path.exists()]
+    return [p for p in TARGET_DIRS if p.exists()]
 
 
 def iter_python_files() -> list[Path]:
-    files: list[Path] = []
-    for target_dir in iter_target_dirs():
-        files.extend(path for path in target_dir.rglob("*.py") if "__pycache__" not in path.parts)
-    return sorted(set(files))
+    return sorted(
+        {p for d in iter_target_dirs() for p in d.rglob("*.py") if "__pycache__" not in p.parts}
+    )
 
 
 def iter_compile_targets() -> list[Path]:
-    files = iter_python_files()
-    for entry_file in ENTRY_FILES:
-        if entry_file.exists():
-            files.append(entry_file)
-    return sorted(files)
+    return sorted([*iter_python_files(), *(p for p in ENTRY_FILES if p.exists())])
 
 
 def iter_module_names(files: Iterable[Path]) -> list[str]:
-    modules: list[str] = list(DEPENDENCY_IMPORT_MODULES)
+    modules = set(DEPENDENCY_IMPORT_MODULES)
     for path in files:
-        rel = path.relative_to(ROOT_DIR).with_suffix("")
-        parts = list(rel.parts)
+        parts = list(path.relative_to(ROOT_DIR).with_suffix("").parts)
         if parts[-1] == "__init__":
-            parts = parts[:-1]
-        module_name = ".".join(parts)
-        if module_name:
-            modules.append(module_name)
-    return sorted(set(modules), key=lambda name: (name.count("."), name))
+            parts.pop()
+        if parts:
+            modules.add(".".join(parts))
+    return sorted(modules, key=lambda n: (n.count("."), n))
 
 
 def ensure_target_dirs() -> list[Path]:
-    target_dirs = iter_target_dirs()
-    if not target_dirs:
-        print(
-            "[ERROR] No scan targets found. Expected at least one of wjx/, software/, or tencent/."
-        )
-        raise SystemExit(2)
-    return target_dirs
+    if dirs := iter_target_dirs():
+        return dirs
+    print("[ERROR] No scan targets found. Expected at least one of wjx/, software/, or tencent/.")
+    raise SystemExit(2)
 
 
 def make_child_env() -> dict[str, str]:
     env = os.environ.copy()
-    current_python_path = env.get("PYTHONPATH", "")
-    root_path = str(ROOT_DIR)
-    env["PYTHONPATH"] = (
-        root_path if not current_python_path else os.pathsep.join([root_path, current_python_path])
-    )
+    cur = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT_DIR), cur]) if cur else str(ROOT_DIR)
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env.setdefault("WJX_IMPORT_CHECK", "1")
-
-    home_dir = (
+    home = (
         env.get("HOME")
         or env.get("USERPROFILE")
         or (
-            f"{env.get('HOMEDRIVE', '')}{env.get('HOMEPATH', '')}"
+            f"{env['HOMEDRIVE']}{env['HOMEPATH']}"
             if env.get("HOMEDRIVE") and env.get("HOMEPATH")
             else ""
         )
     )
-    if not home_dir:
-        username = getpass.getuser().strip()
-        if username:
-            guessed_home = Path(env.get("SystemDrive", "C:")) / "Users" / username
-            if guessed_home.exists():
-                home_dir = str(guessed_home)
-    if home_dir:
-        env.setdefault("HOME", home_dir)
-        env.setdefault("USERPROFILE", home_dir)
-
+    if not home and (user := getpass.getuser().strip()):
+        guessed = Path(env.get("SystemDrive", "C:")) / "Users" / user
+        if guessed.exists():
+            home = str(guessed)
+    if home:
+        env.setdefault("HOME", home)
+        env.setdefault("USERPROFILE", home)
     return env
 
 
 def make_window_smoke_env() -> dict[str, str]:
-
-    env = make_child_env()
-    env["QT_QPA_PLATFORM"] = "offscreen"
-    return env
+    return {**make_child_env(), "QT_QPA_PLATFORM": "offscreen"}
 
 
 def format_path(path_str: str | Path) -> Path:
@@ -232,35 +143,84 @@ def format_path(path_str: str | Path) -> Path:
         return path
 
 
+def list_git_python_files(root: Path = ROOT_DIR) -> tuple[list[Path], str | None]:
+    cmd = [
+        "git",
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "*.py",
+        "*.pyi",
+        "*.pyw",
+    ]
+    try:
+        res = subprocess.run(cmd, cwd=root, capture_output=True, check=True)
+    except subprocess.CalledProcessError as exc:
+        return [], f"Git 列出 Python 文件失败：{os.fsdecode(exc.stderr).strip()}"
+    except OSError as exc:
+        return [], f"无法运行 Git 列出 Python 文件：{exc}"
+    return [root / n for n in sorted(set(os.fsdecode(res.stdout).split("\0")) - {""})], None
+
+
+def run_check_cli(label: str, runner: Callable[[], tuple[list[dict], str | None]]) -> int:
+    configure_console_encoding()
+    issues, error = runner()
+    print(f"[INFO] {label}: {len(issues)}")
+    print_issues(f"[{label}]", issues)
+    if error:
+        print(f"[ERROR] {error}")
+        return 2
+    return 1 if issues else 0
+
+
+def _collect_target_args(target_dirs: Iterable[Path]) -> list[str]:
+    return [*(str(p) for p in target_dirs), *(str(p) for p in ENTRY_FILES if p.exists())]
+
+
+def _run_cmd(
+    args: list[str], *, env: dict[str, str] | None = None, timeout: int | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        args,
+        cwd=str(ROOT_DIR),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=timeout,
+    )
+
+
+def _err_msg(res: subprocess.CompletedProcess[str], fallback: str) -> str:
+    return (res.stderr or "").strip() or (res.stdout or "").strip() or fallback
+
+
 def extract_child_payload(stdout: str, stderr: str) -> dict | None:
-    lines = stdout.splitlines() + stderr.splitlines()
-    for line in reversed(lines):
+    for line in reversed(stdout.splitlines() + stderr.splitlines()):
         if line.startswith(CHILD_RESULT_PREFIX):
-            payload_raw = line[len(CHILD_RESULT_PREFIX) :]
+            raw = line[len(CHILD_RESULT_PREFIX) :]
             try:
-                return json.loads(payload_raw)
+                return json.loads(raw)
             except json.JSONDecodeError:
-                return {"ok": False, "message": payload_raw}
+                return {"ok": False, "message": raw}
     return None
 
 
 def summarize_child_output(stdout: str, stderr: str) -> str:
-    chunks: list[str] = []
-    stdout_text = stdout.strip()
-    stderr_text = stderr.strip()
-    if stdout_text:
-        chunks.append(f"stdout: {stdout_text.splitlines()[-1]}")
-    if stderr_text:
-        chunks.append(f"stderr: {stderr_text.splitlines()[-1]}")
-    return " | ".join(chunks)
+    return " | ".join(
+        f"{k}: {t.splitlines()[-1]}"
+        for k, raw in (("stdout", stdout), ("stderr", stderr))
+        if (t := raw.strip())
+    )
 
 
 def normalize_diagnostic_message(message: str) -> str:
-
-    normalized = message.translate(UNICODE_SPACE_TRANSLATION)
-    normalized = normalized.replace("\r\n", "\n").replace("\r", "\n")
-    lines = [line.rstrip() for line in normalized.split("\n")]
-    return "\n".join(lines).strip()
+    norm = message.translate(UNICODE_SPACE_TRANSLATION).replace("\r\n", "\n").replace("\r", "\n")
+    return "\n".join(line.rstrip() for line in norm.split("\n")).strip()
 
 
 def is_ci_environment() -> bool:
@@ -270,232 +230,141 @@ def is_ci_environment() -> bool:
 
 
 def build_pytest_args(test_target: str, *, verbose_in_ci: bool) -> list[str]:
-    args = [sys.executable, "-m", "pytest", test_target]
-    if verbose_in_ci and is_ci_environment():
-        args.extend(
-            [
-                "-ra",
-                "-vv",
-                "--tb=short",
-                "--durations=10",
-                "--color=yes",
-            ]
-        )
-    else:
-        args.append("-q")
-    return args
+    extra = (
+        ["-ra", "-vv", "--tb=short", "--durations=10", "--color=yes"]
+        if verbose_in_ci and is_ci_environment()
+        else ["-q"]
+    )
+    return [sys.executable, "-m", "pytest", test_target, *extra]
 
 
 def build_unit_test_pytest_args(*, verbose_in_ci: bool) -> list[str]:
-    args = build_pytest_args("CI/unit_tests", verbose_in_ci=verbose_in_ci)
-    args.extend(
-        [
-            "--cov=software",
-            "--cov=wjx",
-            "--cov=tencent",
-            "--cov=credamo",
-            "--cov-branch",
-            "--cov-fail-under=76",
-            "--cov-report=term-missing:skip-covered",
-            "--cov-report=xml:coverage.xml",
-            "--cov-report=json:coverage.json",
-        ]
-    )
-    return args
+    cov_pkgs = [f"--cov={p}" for p in ("software", "wjx", "tencent", "credamo")]
+    reports = [
+        "--cov-branch",
+        "--cov-fail-under=76",
+        "--cov-report=term-missing:skip-covered",
+        "--cov-report=xml:coverage.xml",
+        "--cov-report=json:coverage.json",
+    ]
+    return [*build_pytest_args("CI/unit_tests", verbose_in_ci=verbose_in_ci), *cov_pkgs, *reports]
 
 
 def run_compile_checks(files: Iterable[Path]) -> list[dict]:
     issues: list[dict] = []
     for path in files:
         try:
-            source = path.read_bytes()
-            compile(source, str(path), "exec")
+            compile(path.read_bytes(), str(path), "exec")
         except (SyntaxError, ValueError, TypeError, OSError) as exc:
             issues.append(
-                {
-                    "phase": "compile",
-                    "path": format_path(path),
-                    "message": str(exc).strip(),
-                }
+                {"phase": "compile", "path": format_path(path), "message": str(exc).strip()}
             )
     return issues
 
 
 def run_ruff_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str | None]:
-    target_args = [str(path) for path in target_dirs]
-    target_args.extend(str(path) for path in ENTRY_FILES if path.exists())
-    if not target_args:
+    if not (args := _collect_target_args(target_dirs)):
         return [], "No target directories found for Ruff checks."
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "ruff",
-            "check",
-            *target_args,
-            "--output-format",
-            "json",
-        ],
-        cwd=str(ROOT_DIR),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-
-    if result.returncode == 2:
-        message = result.stderr.strip() or result.stdout.strip() or "Ruff execution failed."
-        return [], message
-
-    raw = result.stdout.strip()
+    res = _run_cmd([sys.executable, "-m", "ruff", "check", *args, "--output-format", "json"])
+    if res.returncode == 2:
+        return [], _err_msg(res, "Ruff execution failed.")
+    raw = res.stdout.strip()
     try:
-        diagnostics: list[dict] = json.loads(raw) if raw else []
+        items: list[dict] = json.loads(raw) if raw else []
     except json.JSONDecodeError:
         return [], f"Failed to parse Ruff output: {raw}"
-
-    issues = [
+    return [
         {
             "phase": "ruff",
-            "path": format_path(item["filename"]),
-            "row": item["location"]["row"],
-            "column": item["location"]["column"],
-            "code": item.get("code", "?"),
-            "message": item.get("message", ""),
+            "path": format_path(i["filename"]),
+            "row": i["location"]["row"],
+            "column": i["location"]["column"],
+            "code": i.get("code", "?"),
+            "message": i.get("message", ""),
         }
-        for item in diagnostics
-    ]
-    return issues, None
+        for i in items
+    ], None
 
 
 def run_ruff_format_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str | None]:
-    target_args = [str(path) for path in target_dirs]
-    target_args.extend(str(path) for path in ENTRY_FILES if path.exists())
-    if not target_args:
+    if not (args := _collect_target_args(target_dirs)):
         return [], "No target paths found for Ruff format checks."
-
-    result = subprocess.run(
-        [sys.executable, "-m", "ruff", "format", "--check", *target_args],
-        cwd=str(ROOT_DIR),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if result.returncode == 0:
+    res = _run_cmd([sys.executable, "-m", "ruff", "format", "--check", *args])
+    if res.returncode == 0:
         return [], None
-    if result.returncode != 1:
-        message = result.stderr.strip() or result.stdout.strip() or "Ruff format execution failed."
-        return [], message
-
-    issues: list[dict] = []
-    for line in (result.stdout or "").splitlines():
-        stripped = line.strip()
-        if stripped.startswith("Would reformat:"):
-            path = stripped.partition(":")[2].strip()
-        elif stripped.startswith("Would reformat "):
-            path = stripped.removeprefix("Would reformat ").strip()
-        else:
-            continue
-        issues.append(
-            {
-                "phase": "ruff-format",
-                "path": format_path(path),
-                "message": "文件未符合 Ruff 格式；请运行 `uv run ruff format <文件>`。",
-            }
-        )
-    if not issues:
-        message = result.stderr.strip() or result.stdout.strip() or "Ruff format check failed."
-        return [], message
-    return issues, None
+    if res.returncode != 1:
+        return [], _err_msg(res, "Ruff format execution failed.")
+    msg = "文件未符合 Ruff 格式；请运行 `uv run ruff format <文件>`。"
+    issues = [
+        {
+            "phase": "ruff-format",
+            "path": format_path(
+                s.partition(":")[2].strip()
+                if s.startswith("Would reformat:")
+                else s.removeprefix("Would reformat ").strip()
+            ),
+            "message": msg,
+        }
+        for line in (res.stdout or "").splitlines()
+        if (s := line.strip()).startswith(("Would reformat:", "Would reformat "))
+    ]
+    return (issues, None) if issues else ([], _err_msg(res, "Ruff format check failed."))
 
 
 def run_ty_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str | None]:
-    target_args = [str(path) for path in target_dirs]
-    env = make_child_env()
-    target_args.extend(str(path) for path in ENTRY_FILES if path.exists())
-
-    if not target_args:
+    if not (args := _collect_target_args(target_dirs)):
         return [], "No target paths found for ty diagnostics."
-
-    ty_command = shutil.which("ty")
-    if not ty_command:
+    if not (ty_cmd := shutil.which("ty")):
         return [], "ty is not installed or not available on PATH."
-
     try:
-        result = subprocess.run(
-            [
-                ty_command,
-                "check",
-                "--output-format",
-                "gitlab",
-                "--python",
-                sys.executable,
-                *target_args,
-            ],
-            cwd=str(ROOT_DIR),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
+        res = _run_cmd(
+            [ty_cmd, "check", "--output-format", "gitlab", "--python", sys.executable, *args],
+            env=make_child_env(),
             timeout=TY_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
         return [], f"ty timed out (>{TY_TIMEOUT_SECONDS}s)."
-
-    stderr_text = (result.stderr or "").strip()
-    raw = (result.stdout or "").strip()
+    stderr_text, raw = (res.stderr or "").strip(), (res.stdout or "").strip()
     if not raw:
-        if result.returncode == 0:
-            return [], None
-        message = stderr_text or "ty failed without producing parseable output."
-        return [], message
-
+        return (
+            ([], None)
+            if res.returncode == 0
+            else ([], stderr_text or "ty failed without producing parseable output.")
+        )
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
         return [], f"Failed to parse ty output: {raw}"
-
     if not isinstance(payload, list):
         return [], f"Unexpected ty output format: {raw}"
-    issues: list[dict] = []
-    for item in payload:
-        location = item.get("location", {})
-        file_name = location.get("path", "")
-        position = location.get("positions", {}).get("begin", {})
-        line = position.get("line", 1)
-        severity = item.get("severity", "error")
-        rule = item.get("check_name") or "ty"
-        issues.append(
-            {
-                "phase": "ty",
-                "path": format_path(file_name) if file_name else Path("<unknown>"),
-                "row": int(line),
-                "column": int(position.get("column", 1)),
-                "severity": severity,
-                "code": rule,
-                "message": normalize_diagnostic_message(item.get("description", "")),
-            }
-        )
-
-    if result.returncode not in (0, 1):
-        message = stderr_text or f"ty exited with status {result.returncode}."
-        return [], message
-
-    return issues, None
+    if res.returncode not in (0, 1):
+        return [], stderr_text or f"ty exited with status {res.returncode}."
+    return [
+        {
+            "phase": "ty",
+            "path": format_path(fn)
+            if (fn := item.get("location", {}).get("path", ""))
+            else Path("<unknown>"),
+            "row": int(pos.get("line", 1)),
+            "column": int(pos.get("column", 1)),
+            "severity": item.get("severity", "error"),
+            "code": item.get("check_name") or "ty",
+            "message": normalize_diagnostic_message(item.get("description", "")),
+        }
+        for item in payload
+        for pos in (item.get("location", {}).get("positions", {}).get("begin", {}),)
+    ], None
 
 
 def run_unicode_escape_check(target_dirs: Iterable[Path]) -> list[dict]:
-
-    allowed_roots = {path.resolve() for path in UNICODE_ESCAPE_SCAN_ROOTS if path.exists()}
+    allowed = {p.resolve() for p in UNICODE_ESCAPE_SCAN_ROOTS if p.exists()}
     issues: list[dict] = []
+    msg = "CI 代码禁止 Unicode 转义序列，请直接写字符，或用 chr(0xXXXX) 这类形式表达。"
     for target_dir in target_dirs:
         try:
-            resolved_target = target_dir.resolve()
+            if target_dir.resolve() not in allowed:
+                continue
         except OSError:
-            continue
-        if resolved_target not in allowed_roots:
             continue
         for path in sorted(target_dir.rglob("*.py")):
             if "__pycache__" in path.parts:
@@ -505,84 +374,64 @@ def run_unicode_escape_check(target_dirs: Iterable[Path]) -> list[dict]:
             except UnicodeDecodeError:
                 lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
             for row, line in enumerate(lines, start=1):
-                for pattern in UNICODE_ESCAPE_PATTERNS:
-                    column = line.find(pattern)
-                    if column < 0:
-                        continue
-                    issues.append(
-                        {
-                            "phase": "unicode-escape",
-                            "path": format_path(path),
-                            "row": row,
-                            "column": column + 1,
-                            "message": "CI 代码禁止 Unicode 转义序列，请直接写字符，或用 chr(0xXXXX) 这类形式表达。",
-                        }
-                    )
+                issues.extend(
+                    {
+                        "phase": "unicode-escape",
+                        "path": format_path(path),
+                        "row": row,
+                        "column": col + 1,
+                        "message": msg,
+                    }
+                    for pat in UNICODE_ESCAPE_PATTERNS
+                    if (col := line.find(pat)) >= 0
+                )
     return issues
 
 
 def run_module_import_checks(modules: Iterable[str]) -> list[dict]:
-    issues_by_signature: dict[tuple[str, str, str], dict] = {}
+    by_sig: dict[tuple[str, str, str], dict] = {}
     env = make_child_env()
-
-    for module_name in modules:
+    for mod in modules:
         try:
-            result = subprocess.run(
-                [sys.executable, "-c", IMPORT_SMOKE_CODE, module_name],
-                cwd=str(ROOT_DIR),
-                capture_output=True,
-                text=True,
+            res = _run_cmd(
+                [sys.executable, "-c", IMPORT_SMOKE_CODE, mod],
                 env=env,
                 timeout=IMPORT_TIMEOUT_SECONDS,
             )
-        except subprocess.TimeoutExpired:
-            signature = ("TimeoutError", f"Import timed out (>{IMPORT_TIMEOUT_SECONDS}s).", "")
-            issue = issues_by_signature.setdefault(
-                signature,
-                {
-                    "phase": "import",
-                    "modules": [],
-                    "message": signature[1],
-                    "error_type": signature[0],
-                    "traceback": signature[2],
-                },
+            payload = extract_child_payload(res.stdout, res.stderr) or {}
+            if res.returncode == 0 and payload.get("ok"):
+                continue
+            err_type = payload.get("error_type", "ImportError")
+            msg = (
+                payload.get("message")
+                or summarize_child_output(res.stdout, res.stderr)
+                or "Module import failed."
             )
-            issue["modules"].append(module_name)
-            continue
-
-        payload = extract_child_payload(result.stdout, result.stderr) or {}
-        if result.returncode == 0 and payload.get("ok"):
-            continue
-
-        error_type = payload.get("error_type", "ImportError")
-        fallback_message = summarize_child_output(result.stdout, result.stderr)
-        message = payload.get("message") or fallback_message or "Module import failed."
-        traceback_text = payload.get("traceback", "").strip()
-        signature = (error_type, message, traceback_text)
-        issue = issues_by_signature.setdefault(
-            signature,
+            tb = payload.get("traceback", "").strip()
+        except subprocess.TimeoutExpired:
+            err_type, msg, tb = (
+                "TimeoutError",
+                f"Import timed out (>{IMPORT_TIMEOUT_SECONDS}s).",
+                "",
+            )
+        by_sig.setdefault(
+            (err_type, msg, tb),
             {
                 "phase": "import",
                 "modules": [],
-                "message": message,
-                "error_type": error_type,
-                "traceback": traceback_text,
+                "message": msg,
+                "error_type": err_type,
+                "traceback": tb,
             },
-        )
-        issue["modules"].append(module_name)
-
-    return list(issues_by_signature.values())
+        )["modules"].append(mod)
+    return list(by_sig.values())
 
 
 def run_window_smoke_check() -> dict | None:
-    env = make_window_smoke_env()
     try:
-        result = subprocess.run(
+        res = _run_cmd(
             [sys.executable, "-c", WINDOW_SMOKE_CODE],
-            cwd=str(ROOT_DIR),
-            capture_output=True,
-            text=True,
-            env=env,
+            env=make_window_smoke_env(),
             timeout=WINDOW_SMOKE_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
@@ -590,15 +439,14 @@ def run_window_smoke_check() -> dict | None:
             "phase": "window",
             "message": f"Main window creation timed out (>{WINDOW_SMOKE_TIMEOUT_SECONDS}s).",
         }
-
-    payload = extract_child_payload(result.stdout, result.stderr) or {}
+    payload = extract_child_payload(res.stdout, res.stderr) or {}
     if payload.get("kind") == "window_smoke" and payload.get("ok") is True:
         return None
-
-    fallback_message = summarize_child_output(result.stdout, result.stderr)
     return {
         "phase": "window",
-        "message": payload.get("message") or fallback_message or "Main window creation failed.",
+        "message": payload.get("message")
+        or summarize_child_output(res.stdout, res.stderr)
+        or "Main window creation failed.",
         "error_type": payload.get("error_type", "RuntimeError"),
         "traceback": payload.get("traceback", "").strip(),
     }
@@ -606,150 +454,90 @@ def run_window_smoke_check() -> dict | None:
 
 def extract_coverage_summary(stdout: str) -> str | None:
     lines = stdout.splitlines()
-    start_index: int | None = None
-    for index, line in enumerate(lines):
-        if line.strip().startswith("Name") and "Cover" in line:
-            start_index = index
-            break
-
-    if start_index is None:
+    start = next(
+        (i for i, ln in enumerate(lines) if ln.strip().startswith("Name") and "Cover" in ln), None
+    )
+    if start is None:
         return None
-
-    summary_lines: list[str] = []
-    for line in lines[start_index:]:
-        stripped = line.rstrip()
-        if not stripped:
-            if summary_lines:
+    summary: list[str] = []
+    for ln in lines[start:]:
+        if not (s := ln.rstrip()):
+            if summary:
                 break
             continue
-        summary_lines.append(stripped)
-        if stripped.startswith("TOTAL"):
+        summary.append(s)
+        if s.startswith("TOTAL"):
             break
-
-    return "\n".join(summary_lines) if summary_lines else None
+    return "\n".join(summary) if summary else None
 
 
 def run_unit_tests() -> tuple[dict | None, str | None]:
-    env = make_child_env()
     try:
         with tempfile.TemporaryDirectory(prefix="survey-tests-") as root:
-            result = subprocess.run(
-                [
-                    *build_unit_test_pytest_args(verbose_in_ci=True),
-                    "--basetemp",
-                    str(Path(root) / "session"),
-                ],
-                cwd=str(ROOT_DIR),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env=env,
-                timeout=UNIT_TEST_TIMEOUT_SECONDS,
-            )
+            cmd = [
+                *build_unit_test_pytest_args(verbose_in_ci=True),
+                "--basetemp",
+                str(Path(root) / "session"),
+            ]
+            res = _run_cmd(cmd, env=make_child_env(), timeout=UNIT_TEST_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired as exc:
-        stdout_text = (exc.stdout or "").strip()
-        stderr_text = (exc.stderr or "").strip()
         return {
             "phase": "unit",
             "message": f"Unit tests timed out (>{UNIT_TEST_TIMEOUT_SECONDS}s).",
-            "stdout": stdout_text,
-            "stderr": stderr_text,
+            "stdout": (exc.stdout or "").strip(),
+            "stderr": (exc.stderr or "").strip(),
         }, None
-
-    coverage_summary = extract_coverage_summary(result.stdout or "")
-    if result.returncode == 0:
-        return None, coverage_summary
-
-    summary = summarize_child_output(result.stdout, result.stderr) or "Unit tests failed."
+    cov = extract_coverage_summary(res.stdout or "")
+    if res.returncode == 0:
+        return None, cov
     return {
         "phase": "unit",
-        "message": summary,
-        "stdout": (result.stdout or "").strip(),
-        "stderr": (result.stderr or "").strip(),
-    }, coverage_summary
+        "message": summarize_child_output(res.stdout, res.stderr) or "Unit tests failed.",
+        "stdout": (res.stdout or "").strip(),
+        "stderr": (res.stderr or "").strip(),
+    }, cov
 
 
 def print_issues(title: str, issues: Iterable[dict]) -> None:
-    issue_list = list(issues)
-    if not issue_list:
+    items = list(issues)
+    if not items:
         return
-
     print(title)
-    for index, item in enumerate(issue_list, start=1):
+    for idx, item in enumerate(items, start=1):
         phase = item["phase"]
         if phase == "ruff":
             print(
-                f"{index}. {item['path']}:{item['row']}:{item['column']}  [{item.get('code', '?')}]"
+                f"{idx}. {item['path']}:{item['row']}:{item['column']}  [{item.get('code', '?')}]"
             )
             print(f"   {item['message']}")
-            continue
-
-        if phase == "compile":
-            print(f"{index}. {item['path']}")
-            print(f"   {item['message']}")
-            continue
-
-        if phase == "import":
-            error_type = item.get("error_type", "ImportError")
-            modules_text = ", ".join(item.get("modules", []))
-            print(f"{index}. {modules_text}  [{error_type}]")
-            print(f"   {item['message']}")
-            traceback_text = item.get("traceback")
-            if traceback_text:
-                print("   Import traceback:")
-                for line in traceback_text.splitlines():
-                    print(f"   {line}")
-            continue
-
-        if phase == "window":
-            error_type = item.get("error_type", "RuntimeError")
-            print(f"{index}. Main window creation  [{error_type}]")
-            print(f"   {item['message']}")
-            traceback_text = item.get("traceback")
-            if traceback_text:
-                print("   Runtime traceback:")
-                for line in traceback_text.splitlines():
-                    print(f"   {line}")
-            continue
-
-        if phase == "unit":
-            print(f"{index}. Unit tests")
-            print(f"   {item['message']}")
-            stdout_text = item.get("stdout")
-            stderr_text = item.get("stderr")
-            if stdout_text:
-                print("   pytest stdout:")
-                for line in stdout_text.splitlines()[-PYTEST_FAILURE_LOG_TAIL_LINES:]:
-                    print(f"   {line}")
-            if stderr_text:
-                print("   pytest stderr:")
-                for line in stderr_text.splitlines()[-PYTEST_FAILURE_LOG_TAIL_LINES:]:
-                    print(f"   {line}")
-            continue
-
-        if phase == "ty":
+        elif phase in {"compile", "ruff-format"}:
+            print(f"{idx}. {item['path']}\n   {item['message']}")
+        elif phase in {"import", "window"}:
+            header = (
+                ", ".join(item.get("modules", [])) if phase == "import" else "Main window creation"
+            )
+            err = item.get("error_type", "ImportError" if phase == "import" else "RuntimeError")
+            print(f"{idx}. {header}  [{err}]\n   {item['message']}")
+            if tb := item.get("traceback"):
+                print(f"   {'Import' if phase == 'import' else 'Runtime'} traceback:")
+                for ln in tb.splitlines():
+                    print(f"   {ln}")
+        elif phase == "unit":
+            print(f"{idx}. Unit tests\n   {item['message']}")
+            for key, label in (("stdout", "pytest stdout:"), ("stderr", "pytest stderr:")):
+                if text := item.get(key):
+                    print(f"   {label}")
+                    for ln in text.splitlines()[-PYTEST_FAILURE_LOG_TAIL_LINES:]:
+                        print(f"   {ln}")
+        elif phase == "ty":
             print(
-                f"{index}. {item['path']}:{item['row']}:{item['column']}  "
-                f"[{item.get('severity', 'error')}/{item.get('code', 'ty')}]"
+                f"{idx}. {item['path']}:{item['row']}:{item['column']}  [{item.get('severity', 'error')}/{item.get('code', 'ty')}]"
             )
-            message_lines = str(item.get("message", "")).splitlines() or [""]
-            print(f"   {message_lines[0]}")
-            for line in message_lines[1:]:
-                print(f"   {line}")
-            continue
-
-        if phase == "ruff-format":
-            print(f"{index}. {item['path']}")
-            print(f"   {item['message']}")
-            continue
-
-        if phase in {"comment", "policy", "unicode-escape", "dead-code"}:
-            print(f"{index}. {item['path']}:{item['row']}:{item['column']}")
-            print(f"   {item['message']}")
+            for ln in str(item.get("message", "")).splitlines() or [""]:
+                print(f"   {ln}")
+        elif phase in {"comment", "policy", "unicode-escape", "dead-code"}:
+            print(f"{idx}. {item['path']}:{item['row']}:{item['column']}\n   {item['message']}")
 
 
 def print_scan_targets(target_dirs: Iterable[Path]) -> None:
-    print(
-        f"[INFO] Scan targets: {', '.join(str(path.relative_to(ROOT_DIR)) for path in target_dirs)}"
-    )
+    print(f"[INFO] Scan targets: {', '.join(str(p.relative_to(ROOT_DIR)) for p in target_dirs)}")

@@ -3,7 +3,7 @@ from html import escape
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, LineEdit, PushButton, SegmentedWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.utils import (
@@ -14,32 +14,50 @@ from surveycore.core.questions.utils import (
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.ui.helpers.theme_style import apply_font
+from software.ui.pages.workbench.shared.layout_helpers import hbox, make_button, vbox
 from software.ui.widgets.no_wheel import NoWheelSlider
 
-from .fill_mode_selector import (
-    FILL_MODE_INTEGER,
-    FILL_MODE_NONE,
-    FillModeSelector,
-)
+from .fill_mode_selector import FILL_MODE_INTEGER, FILL_MODE_NONE, FillModeSelector
 from .psycho_config import BIAS_PRESET_CHOICES, build_bias_weights
 from .question_media_preview import MediaFetcher, QuestionMediaThumbnail
 from .utils import _apply_label_color, _bind_slider_input, _shorten_text
 
 _TEXT_RANDOM_NONE = "none"
-
 _TEXT_RANDOM_NAME = "name"
-
 _TEXT_RANDOM_MOBILE = "mobile"
-
 _TEXT_RANDOM_ID_CARD = "id_card"
-
 _TEXT_RANDOM_INTEGER = "integer"
-
 _TEXT_RANDOM_NAME_TOKEN = "__RANDOM_NAME__"
-
 _TEXT_RANDOM_MOBILE_TOKEN = "__RANDOM_MOBILE__"
-
 _TEXT_RANDOM_ID_CARD_TOKEN = "__RANDOM_ID_CARD__"
+_VALID_RANDOM_MODES = {
+    _TEXT_RANDOM_NAME,
+    _TEXT_RANDOM_MOBILE,
+    _TEXT_RANDOM_ID_CARD,
+    _TEXT_RANDOM_INTEGER,
+}
+_TOKEN_TO_RANDOM_MODE = {
+    _TEXT_RANDOM_NAME_TOKEN: _TEXT_RANDOM_NAME,
+    _TEXT_RANDOM_MOBILE_TOKEN: _TEXT_RANDOM_MOBILE,
+    _TEXT_RANDOM_ID_CARD_TOKEN: _TEXT_RANDOM_ID_CARD,
+}
+
+
+def make_transparent_widget(parent: QWidget, *, expanding_max: bool = True) -> QWidget:
+    w = QWidget(parent)
+    w.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
+    w.setAutoFillBackground(False)
+    if expanding_max:
+        w.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+    return w
+
+
+def make_index_label(index: int, parent: QWidget) -> BodyLabel:
+    lbl = BodyLabel(f"{index}.", parent)
+    lbl.setFixedWidth(24)
+    apply_font(lbl, px=12)
+    _apply_label_color(lbl, "#888888", "#a6a6a6")
+    return lbl
 
 
 class WizardSectionsCommonMixin:
@@ -59,21 +77,17 @@ class WizardSectionsCommonMixin:
                 cleaned.append(max(0.0, float(value)))
             except Exception:
                 cleaned.append(0.0)
-        count = len(cleaned)
-        if count <= 0:
+        if not cleaned:
             return []
         total = sum(cleaned)
         if total <= 0:
-            return [100.0 / count] * count
+            return [100.0 / len(cleaned)] * len(cleaned)
         return [(item / total) * 100.0 for item in cleaned]
 
     @staticmethod
     def _format_ratio_percent(value: float) -> str:
-        rounded = round(float(value), 1)
-        text = f"{rounded:.1f}"
-        if text.endswith(".0"):
-            text = text[:-2]
-        return f"{text}%"
+        text = f"{round(float(value), 1):.1f}"
+        return f"{text[:-2] if text.endswith('.0') else text}%"
 
     @staticmethod
     def _pick_ratio_color(value: float) -> str:
@@ -90,17 +104,14 @@ class WizardSectionsCommonMixin:
     ) -> str:
         if not percentages:
             return f"{prefix}暂无"
-        normalized_names: list[str] = []
-        for idx in range(len(percentages)):
-            raw_name = str(option_names[idx] or "").strip() if idx < len(option_names) else ""
-            normalized_names.append(escape(_shorten_text(raw_name or f"选项{idx + 1}", 14)))
-
         chunks: list[str] = []
-        for idx in range(len(percentages)):
-            percent_text = self._format_ratio_percent(percentages[idx])
-            percent_color = self._pick_ratio_color(percentages[idx])
-            colored_percent = f"<span style='color:{percent_color};'>{percent_text}</span>"
-            chunks.append(f"{normalized_names[idx]} {colored_percent}")
+        for idx, pct in enumerate(percentages):
+            raw_name = str(option_names[idx] or "").strip() if idx < len(option_names) else ""
+            name = escape(_shorten_text(raw_name or f"选项{idx + 1}", 14))
+            color = self._pick_ratio_color(pct)
+            chunks.append(
+                f"{name} <span style='color:{color};'>{self._format_ratio_percent(pct)}</span>"
+            )
         return f"{prefix}{'｜'.join(chunks)}"
 
     def _refresh_ratio_preview_label(
@@ -147,15 +158,9 @@ class WizardSectionsCommonMixin:
         slider_value: int,
         show_percent: bool = False,
     ) -> NoWheelSlider:
-        header_row = QHBoxLayout()
-        header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(8)
-        for widget, stretch in header_widgets:
-            if stretch:
-                header_row.addWidget(widget, stretch)
-            else:
-                header_row.addWidget(widget)
-        header_row.addStretch(1)
+        header_items: list[Any] = [(w, s) if s else w for w, s in header_widgets]
+        header_items.append(None)
+        target_layout.addLayout(hbox(margins=0, spacing=8, items=header_items))
 
         slider = NoWheelSlider(Qt.Orientation.Horizontal, parent)
         slider.setRange(slider_min, slider_max)
@@ -163,25 +168,20 @@ class WizardSectionsCommonMixin:
         slider.setMinimumWidth(48)
         slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-        control_row = QHBoxLayout()
-        control_row.setContentsMargins(18, 0, 0, 2)
-        control_row.setSpacing(8)
         value_input = LineEdit(parent)
         value_input.setFixedWidth(52)
         value_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         value_input.setText(str(slider.value()))
         _bind_slider_input(slider, value_input)
 
-        target_layout.addLayout(header_row)
-        control_row.addWidget(slider, 1)
-        control_row.addWidget(value_input)
+        ctrl_items: list[Any] = [(slider, 1), value_input]
         if show_percent:
             percent_label = BodyLabel("%", parent)
             percent_label.setFixedWidth(12)
             percent_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             _apply_label_color(percent_label, "#666666", "#bfbfbf")
-            control_row.addWidget(percent_label)
-        target_layout.addLayout(control_row)
+            ctrl_items.append(percent_label)
+        target_layout.addLayout(hbox(margins=(18, 0, 0, 2), spacing=8, items=ctrl_items))
         return slider
 
     @staticmethod
@@ -196,9 +196,7 @@ class WizardSectionsCommonMixin:
     ) -> tuple[QWidget, NoWheelSlider]:
         row_widget = QWidget(parent)
         row_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        row_layout = QVBoxLayout(row_widget)
-        row_layout.setContentsMargins(0, 0, 0, 2)
-        row_layout.setSpacing(2)
+        row_layout = vbox(row_widget, margins=(0, 0, 0, 2), spacing=2)
         row_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
         slider = WizardSectionsCommonMixin._add_weight_slider_row(
             row_widget,
@@ -215,19 +213,14 @@ class WizardSectionsCommonMixin:
     def _build_bias_preset_row(
         parent: QWidget, target_layout: QVBoxLayout, current_bias: str
     ) -> SegmentedWidget:
-        preset_row = QHBoxLayout()
-        preset_row.setSpacing(8)
         preset_label = BodyLabel("倾向预设：", parent)
         apply_font(preset_label, px=12)
         _apply_label_color(preset_label, "#666666", "#bfbfbf")
-        preset_row.addWidget(preset_label)
         seg = SegmentedWidget(parent)
         for value, text in BIAS_PRESET_CHOICES:
             seg.addItem(routeKey=value, text=text)
         seg.setCurrentItem(current_bias or "custom")
-        preset_row.addWidget(seg)
-        preset_row.addStretch(1)
-        target_layout.addLayout(preset_row)
+        target_layout.addLayout(hbox(spacing=8, items=(preset_label, seg, None)))
         return seg
 
     @staticmethod
@@ -241,14 +234,12 @@ class WizardSectionsCommonMixin:
             applying[0] = True
             weights = build_bias_weights(len(sliders), route_key)
             for si, sl in enumerate(sliders):
-                old = anims.get(sl)
-                if old:
+                if old := anims.get(sl):
                     old.stop()
-                target = int(weights[si]) if si < len(weights) else 1
                 anim = QPropertyAnimation(sl, QByteArray(b"value"), sl)
                 anim.setDuration(300)
                 anim.setStartValue(sl.value())
-                anim.setEndValue(target)
+                anim.setEndValue(int(weights[si]) if si < len(weights) else 1)
                 anim.setEasingCurve(QEasingCurve.Type.OutCubic)
                 anim.start()
                 anims[sl] = anim
@@ -267,10 +258,8 @@ class WizardSectionsCommonMixin:
         for row_idx in range(layout.count()):
             item = layout.itemAt(row_idx)
             widget = item.widget() if item is not None else None
-            if widget is not None:
-                labels = widget.findChildren(BodyLabel)
-                if labels:
-                    labels[0].setText(f"{row_idx + 1}.")
+            if widget is not None and (labels := widget.findChildren(BodyLabel)):
+                labels[0].setText(f"{row_idx + 1}.")
 
     @staticmethod
     def _build_single_fill_list_editor(
@@ -288,47 +277,25 @@ class WizardSectionsCommonMixin:
         on_mode_changed: Callable[[str], None] | None = None,
     ) -> tuple[FillModeSelector, PushButton, QWidget, LineEdit, list[LineEdit]]:
         selector = FillModeSelector(
-            parent,
-            list_label=list_label,
-            min_value=min_value,
-            max_value=max_value,
+            parent, list_label=list_label, min_value=min_value, max_value=max_value
         )
         selector.set_mode(initial_mode, emit=False)
 
-        add_btn = PushButton("+ 添加答案", selector)
-        add_btn.setFixedWidth(100)
+        add_btn = make_button("+ 添加答案", selector, fixed_width=100)
         selector.add_inline_widget(add_btn)
-
         symbolic_edit = LineEdit(selector)
         symbolic_edit.setEnabled(False)
         selector.add_inline_widget(symbolic_edit, 1)
         target_layout.addWidget(selector)
 
-        rows_container = QWidget(parent)
-        rows_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        rows_container.setAutoFillBackground(False)
-        rows_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        rows_layout = QVBoxLayout(rows_container)
-        rows_layout.setContentsMargins(0, 2, 0, 0)
-        rows_layout.setSpacing(4)
+        rows_container = make_transparent_widget(parent)
+        rows_layout = vbox(rows_container, margins=(0, 2, 0, 0), spacing=4)
         target_layout.addWidget(rows_container)
 
         edits: list[LineEdit] = []
 
         def add_row(initial_text: str = "") -> None:
-            row_widget = QWidget(rows_container)
-            row_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-            row_widget.setAutoFillBackground(False)
-            row_layout = QHBoxLayout(row_widget)
-            row_layout.setContentsMargins(0, 2, 0, 2)
-            row_layout.setSpacing(8)
-
-            num_lbl = BodyLabel(f"{len(edits) + 1}.", row_widget)
-            num_lbl.setFixedWidth(24)
-            apply_font(num_lbl, px=12)
-            _apply_label_color(num_lbl, "#888888", "#a6a6a6")
-            row_layout.addWidget(num_lbl)
-
+            row_widget = make_transparent_widget(rows_container, expanding_max=False)
             edit = LineEdit(row_widget)
             if strip_default_text is not None:
                 normalized = str(initial_text or "").strip()
@@ -336,12 +303,13 @@ class WizardSectionsCommonMixin:
             else:
                 edit.setText(str(initial_text or ""))
             edit.setPlaceholderText(placeholder_text)
-            row_layout.addWidget(edit, 1)
-
-            del_btn = PushButton("×", row_widget)
-            del_btn.setFixedWidth(32)
-            row_layout.addWidget(del_btn)
-
+            del_btn = make_button("×", row_widget, fixed_width=32)
+            hbox(
+                row_widget,
+                margins=(0, 2, 0, 2),
+                spacing=8,
+                items=(make_index_label(len(edits) + 1, row_widget), (edit, 1), del_btn),
+            )
             rows_layout.addWidget(row_widget)
             edits.append(edit)
 
@@ -388,44 +356,8 @@ class WizardSectionsCommonMixin:
         font_style: str,
     ) -> QWidget:
         media_items = self._media_items_for(idx, scope, media_index)
-        if not media_items:
-            label = BodyLabel(text, parent)
-            label.setWordWrap(True)
-            if text_width > 0:
-                label.setMinimumWidth(min(96, text_width))
-                label.setMaximumWidth(text_width)
-                label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            else:
-                label.setMinimumWidth(0)
-                label.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
-            label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-            if font_style == "font-size: 13px;":
-                apply_font(label, px=13)
-            elif font_style:
-                label.setStyleSheet(font_style)
-            return label
-
-        container = QWidget(parent)
-        layout = QHBoxLayout(container)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-
-        media_column = QVBoxLayout()
-        media_column.setContentsMargins(0, 0, 0, 0)
-        media_column.setSpacing(6)
-        for item in media_items:
-            media_column.addWidget(
-                QuestionMediaThumbnail(
-                    item,
-                    fixed_size=48,
-                    media_fetcher=self.media_fetcher,
-                    parent=container,
-                )
-            )
-        media_column.addStretch(1)
-        layout.addLayout(media_column)
-
-        label = BodyLabel(text, container)
+        host = parent if not media_items else QWidget(parent)
+        label = BodyLabel(text, host)
         label.setWordWrap(True)
         if text_width > 0:
             label.setMinimumWidth(min(96, text_width))
@@ -433,28 +365,37 @@ class WizardSectionsCommonMixin:
             label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         else:
             label.setMinimumWidth(0)
-            label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-            container.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+            policy = QSizePolicy.Policy.Preferred if media_items else QSizePolicy.Policy.Maximum
+            label.setSizePolicy(policy, QSizePolicy.Policy.Preferred)
+            if media_items:
+                host.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         if font_style == "font-size: 13px;":
             apply_font(label, px=13)
         elif font_style:
             label.setStyleSheet(font_style)
-        layout.addWidget(label, 1)
-        return container
+        if not media_items:
+            return label
+
+        thumbs: list[Any] = [
+            QuestionMediaThumbnail(
+                item, fixed_size=48, media_fetcher=self.media_fetcher, parent=host
+            )
+            for item in media_items
+        ]
+        thumbs.append(None)
+        hbox(
+            host, margins=0, spacing=8, items=(vbox(margins=0, spacing=6, items=thumbs), (label, 1))
+        )
+        return host
 
     @staticmethod
-    def _resolve_text_random_int_range(
-        entry: QuestionEntry,
-    ) -> tuple[int | None, int | None]:
+    def _resolve_text_random_int_range(entry: QuestionEntry) -> tuple[int | None, int | None]:
         raw_range = getattr(entry, "text_random_int_range", []) or []
-        if raw_range:
-            parsed = try_parse_random_int_range(raw_range)
-            if parsed is not None:
-                return parsed
+        if raw_range and (parsed := try_parse_random_int_range(raw_range)) is not None:
+            return parsed
         for raw in entry.texts or []:
-            parsed = parse_random_int_token(raw)
-            if parsed is not None:
+            if (parsed := parse_random_int_token(raw)) is not None:
                 return parsed
         return None, None
 
@@ -464,16 +405,15 @@ class WizardSectionsCommonMixin:
             return []
         total = max(0, int(option_count or 0))
         normalized: list[int] = []
-        seen = set()
+        seen: set[int] = set()
         for raw in raw_indices:
             try:
                 index = int(raw)
             except Exception:
                 continue
-            if index < 0 or index >= total or index in seen:
-                continue
-            seen.add(index)
-            normalized.append(index)
+            if 0 <= index < total and index not in seen:
+                seen.add(index)
+                normalized.append(index)
         return normalized
 
     @staticmethod
@@ -483,24 +423,15 @@ class WizardSectionsCommonMixin:
             return _TEXT_RANDOM_NONE, False
         if text == OPTION_FILL_AI_TOKEN:
             return _TEXT_RANDOM_NONE, True
-        if text == _TEXT_RANDOM_NAME_TOKEN:
-            return _TEXT_RANDOM_NAME, False
-        if text == _TEXT_RANDOM_MOBILE_TOKEN:
-            return _TEXT_RANDOM_MOBILE, False
-        if text == _TEXT_RANDOM_ID_CARD_TOKEN:
-            return _TEXT_RANDOM_ID_CARD, False
+        if text in _TOKEN_TO_RANDOM_MODE:
+            return _TOKEN_TO_RANDOM_MODE[text], False
         if parse_random_int_token(text) is not None:
             return _TEXT_RANDOM_INTEGER, False
         return _TEXT_RANDOM_NONE, False
 
     @staticmethod
-    def _resolve_option_fill_int_range(
-        raw_value: Any,
-    ) -> tuple[int | None, int | None]:
-        parsed = parse_random_int_token(raw_value)
-        if parsed is None:
-            return None, None
-        return parsed
+    def _resolve_option_fill_int_range(raw_value: Any) -> tuple[int | None, int | None]:
+        return parse_random_int_token(raw_value) or (None, None)
 
     @staticmethod
     def _resolve_text_random_mode(entry: QuestionEntry) -> str:
@@ -509,21 +440,12 @@ class WizardSectionsCommonMixin:
             .strip()
             .lower()
         )
-        if mode in (
-            _TEXT_RANDOM_NAME,
-            _TEXT_RANDOM_MOBILE,
-            _TEXT_RANDOM_ID_CARD,
-            _TEXT_RANDOM_INTEGER,
-        ):
+        if mode in _VALID_RANDOM_MODES:
             return mode
         for raw in entry.texts or []:
             token = str(raw or "").strip()
-            if token == _TEXT_RANDOM_NAME_TOKEN:
-                return _TEXT_RANDOM_NAME
-            if token == _TEXT_RANDOM_MOBILE_TOKEN:
-                return _TEXT_RANDOM_MOBILE
-            if token == _TEXT_RANDOM_ID_CARD_TOKEN:
-                return _TEXT_RANDOM_ID_CARD
+            if token in _TOKEN_TO_RANDOM_MODE:
+                return _TOKEN_TO_RANDOM_MODE[token]
             if parse_random_int_token(token) is not None:
                 return _TEXT_RANDOM_INTEGER
         return _TEXT_RANDOM_NONE

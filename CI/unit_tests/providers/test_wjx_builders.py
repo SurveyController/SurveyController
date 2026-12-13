@@ -12,14 +12,21 @@ from wjx.provider import answering_builders as wjx_builders
 from wjx.provider import http_runtime as wjx_http
 
 
+def _make_state(**attrs) -> tuple[ExecutionConfig, ExecutionState]:
+    config = ExecutionConfig(survey_provider="wjx")
+    for k, v in attrs.items():
+        setattr(config, k, v)
+    return config, ExecutionState(config=config)
+
+
 @pytest.mark.asyncio
 async def test_wjx_builder_allows_logic_question_for_http(monkeypatch) -> None:
-    config = ExecutionConfig(survey_provider="wjx")
-    config.question_config_index_map = {1: ("single", 0)}
-    config.single_prob = [[0.0, 1.0]]
-    config.single_option_fill_texts = [None]
-    state = ExecutionState(config=config)
-    question = SurveyQuestionMeta(
+    _, state = _make_state(
+        question_config_index_map={1: ("single", 0)},
+        single_prob=[[0.0, 1.0]],
+        single_option_fill_texts=[None],
+    )
+    q = SurveyQuestionMeta(
         num=1,
         title="Q1",
         type_code="3",
@@ -29,14 +36,10 @@ async def test_wjx_builder_allows_logic_question_for_http(monkeypatch) -> None:
         option_texts=["A", "B"],
         options=2,
     )
-
-    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _probs: 1)
+    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _p: 1)
     monkeypatch.setattr(wjx_builders, "resolve_option_fill_text_from_config", _async_result(None))
-
-    action = await wjx_builders.build_answer_action(None, question, state, psycho_plan=None)
-
-    assert action is not None
-    assert action.selected_indices == (1,)
+    action = await wjx_builders.build_answer_action(None, q, state, psycho_plan=None)
+    assert action is not None and action.selected_indices == (1,)
 
 
 @pytest.mark.asyncio
@@ -55,52 +58,48 @@ async def test_wjx_action_plan_records_previous_choice_before_consistency_rule(m
             }
         ]
     )
-    config = ExecutionConfig(survey_provider="wjx")
-    config.question_config_index_map = {1: ("single", 0), 2: ("single", 1)}
-    config.single_prob = [[1.0, 0.0], [1.0, 1.0]]
-    state = ExecutionState(config=config)
-    q1 = SurveyQuestionMeta(num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"])
-    q2 = SurveyQuestionMeta(num=2, title="Q2", type_code="3", options=2, option_texts=["A", "B"])
-    config.questions_metadata = {1: q1, 2: q2}
-    monkeypatch.setattr(
-        wjx_builders,
-        "weighted_index",
-        lambda probabilities: probabilities.index(max(probabilities)),
+    config, state = _make_state(
+        question_config_index_map={1: ("single", 0), 2: ("single", 1)},
+        single_prob=[[1.0, 0.0], [1.0, 1.0]],
+        questions_metadata={
+            1: SurveyQuestionMeta(
+                num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"]
+            ),
+            2: SurveyQuestionMeta(
+                num=2, title="Q2", type_code="3", options=2, option_texts=["A", "B"]
+            ),
+        },
     )
+    monkeypatch.setattr(wjx_builders, "weighted_index", lambda probs: probs.index(max(probs)))
     plan = await wjx_http._build_action_plan(
         config, state, psycho_plan=None, stop_signal=None, thread_name="worker-1"
     )
-    assert [action.selected_indices for action in plan.actions] == [(0,), (1,)]
+    assert [a.selected_indices for a in plan.actions] == [(0,), (1,)]
     assert get_answered()[1].selected_indices == [0]
 
 
 @pytest.mark.asyncio
 async def test_wjx_action_plan_records_prefilled_ai_text_and_pending_once(monkeypatch) -> None:
     reset_context()
-    config = ExecutionConfig(survey_provider="wjx")
-    config.question_config_index_map = {1: ("single", 0), 2: ("text", 0)}
-    config.single_prob = [[1.0, 0.0]]
-    config.single_option_fill_texts = [["__AI_FILL__", None]]
-    config.text_ai_flags = [True]
-    config.question_dimension_map = {1: "dimension"}
-    state = ExecutionState(config=config)
-    q1 = SurveyQuestionMeta(num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"])
-    q2 = SurveyQuestionMeta(num=2, title="职业", type_code="1", text_inputs=1)
-    config.questions_metadata = {1: q1, 2: q2}
-
-    async def resolve_texts(*_args):
-        return ["A", "B"]
-
-    async def generate_answer(_prompt, *, question_type="fill_blank", blank_count=None, ctx=None):
-        return "真实职业"
-
-    monkeypatch.setattr(wjx_builders, "_resolve_runtime_option_texts", resolve_texts)
-    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _probabilities: 0)
-    monkeypatch.setattr(batch_runtime, "agenerate_answer", generate_answer)
+    config, state = _make_state(
+        question_config_index_map={1: ("single", 0), 2: ("text", 0)},
+        single_prob=[[1.0, 0.0]],
+        single_option_fill_texts=[["__AI_FILL__", None]],
+        text_ai_flags=[True],
+        question_dimension_map={1: "dimension"},
+        questions_metadata={
+            1: SurveyQuestionMeta(
+                num=1, title="Q1", type_code="3", options=2, option_texts=["A", "B"]
+            ),
+            2: SurveyQuestionMeta(num=2, title="职业", type_code="1", text_inputs=1),
+        },
+    )
+    monkeypatch.setattr(wjx_builders, "_resolve_runtime_option_texts", _async_result(["A", "B"]))
+    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _p: 0)
+    monkeypatch.setattr(batch_runtime, "agenerate_answer", _async_result("真实职业"))
     plan = await wjx_http._build_action_plan(
         config, state, psycho_plan=None, stop_signal=None, thread_name="worker-ai"
     )
-
     assert get_answered()[2].text_answer == "真实职业"
     assert "__AI_" not in get_answered()[2].text_answer
     assert plan.actions[1].text_values == ("真实职业",)
@@ -109,12 +108,12 @@ async def test_wjx_action_plan_records_prefilled_ai_text_and_pending_once(monkey
 
 @pytest.mark.asyncio
 async def test_wjx_builder_defaults_selected_fillable_option_text() -> None:
-    config = ExecutionConfig(survey_provider="wjx")
-    config.question_config_index_map = {9: ("single", 0)}
-    config.single_prob = [[0.0, 1.0, 0.0]]
-    config.single_option_fill_texts = [None]
-    state = ExecutionState(config=config)
-    question = SurveyQuestionMeta(
+    _, state = _make_state(
+        question_config_index_map={9: ("single", 0)},
+        single_prob=[[0.0, 1.0, 0.0]],
+        single_option_fill_texts=[None],
+    )
+    q = SurveyQuestionMeta(
         num=9,
         title="您对乌江寨整体的满意度如何？",
         type_code="3",
@@ -122,76 +121,43 @@ async def test_wjx_builder_defaults_selected_fillable_option_text() -> None:
         options=3,
         fillable_options=[1, 2],
     )
-
-    action = await wjx_builders.build_answer_action(None, question, state, psycho_plan=None)
-
-    assert action is not None
-    assert action.selected_indices == (1,)
-    assert action.option_fill_texts == ((1, "无"),)
-    assert wjx_http._submitdata_from_actions([action], questions=[question]) == "9$2^无"
+    action = await wjx_builders.build_answer_action(None, q, state, psycho_plan=None)
+    assert (
+        action is not None
+        and action.selected_indices == (1,)
+        and action.option_fill_texts == ((1, "无"),)
+    )
+    assert wjx_http._submitdata_from_actions([action], questions=[q]) == "9$2^无"
 
 
 @pytest.mark.asyncio
-async def test_wjx_builder_uses_prefilled_ai_text_answer(monkeypatch) -> None:
-    config = ExecutionConfig(survey_provider="wjx")
-    config.question_config_index_map = {1: ("text", 0)}
-    config.text_ai_flags = [True]
-    state = ExecutionState(config=config)
-    state.set_ai_prefill_answers("slot-1", {1: ("预填答案",)})
-    question = SurveyQuestionMeta(
-        num=1,
-        title="请填写职业",
-        type_code="1",
-        text_inputs=1,
-    )
-
-    async def fail_generate(*_args, **_kwargs):
+async def test_wjx_builder_uses_prefilled_ai_text_and_option_fill(monkeypatch) -> None:
+    async def fail_ai(*_a, **_kw):
         raise AssertionError("命中预取答案后不该再调用单题 AI")
 
-    monkeypatch.setattr(wjx_builders, "agenerate_ai_answer", fail_generate)
+    monkeypatch.setattr(wjx_builders, "agenerate_ai_answer", fail_ai)
+    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _p: 0)
 
-    action = await wjx_builders.build_answer_action(
-        None,
-        question,
-        state,
-        psycho_plan=None,
-        thread_name="slot-1",
+    _, state_text = _make_state(question_config_index_map={1: ("text", 0)}, text_ai_flags=[True])
+    state_text.set_ai_prefill_answers("slot-1", {1: ("预填答案",)})
+    q_text = SurveyQuestionMeta(num=1, title="请填写职业", type_code="1", text_inputs=1)
+    act_text = await wjx_builders.build_answer_action(
+        None, q_text, state_text, psycho_plan=None, thread_name="slot-1"
+    )
+    assert (
+        act_text is not None and act_text.kind == "text" and act_text.text_values == ("预填答案",)
     )
 
-    assert action is not None
-    assert action.kind == "text"
-    assert action.text_values == ("预填答案",)
-
-
-@pytest.mark.asyncio
-async def test_wjx_builder_uses_prefilled_ai_option_fill_answer(monkeypatch) -> None:
-    config = ExecutionConfig(survey_provider="wjx")
-    config.question_config_index_map = {1: ("single", 0)}
-    config.single_prob = [[1.0, 0.0]]
-    config.single_option_fill_texts = [["__AI_FILL__", None]]
-    state = ExecutionState(config=config)
-    state.set_ai_option_fill_prefill_answers("slot-opt-1", {(1, 0): "补充说明"})
-    question = SurveyQuestionMeta(
-        num=1,
-        title="请选择水果",
-        type_code="3",
-        option_texts=["苹果", "香蕉"],
-        options=2,
+    _, state_opt = _make_state(
+        question_config_index_map={1: ("single", 0)},
+        single_prob=[[1.0, 0.0]],
+        single_option_fill_texts=[["__AI_FILL__", None]],
     )
-
-    async def fail_option_fill(*_args, **_kwargs):
-        raise AssertionError("命中附加填空预取后不该再调用单题 AI")
-
-    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _probs: 0)
-    monkeypatch.setattr(wjx_builders, "agenerate_ai_answer", fail_option_fill)
-
-    action = await wjx_builders.build_answer_action(
-        None,
-        question,
-        state,
-        psycho_plan=None,
-        thread_name="slot-opt-1",
+    state_opt.set_ai_option_fill_prefill_answers("slot-opt-1", {(1, 0): "补充说明"})
+    q_opt = SurveyQuestionMeta(
+        num=1, title="请选择水果", type_code="3", option_texts=["苹果", "香蕉"], options=2
     )
-
-    assert action is not None
-    assert action.option_fill_texts == ((0, "补充说明"),)
+    act_opt = await wjx_builders.build_answer_action(
+        None, q_opt, state_opt, psycho_plan=None, thread_name="slot-opt-1"
+    )
+    assert act_opt is not None and act_opt.option_fill_texts == ((0, "补充说明"),)

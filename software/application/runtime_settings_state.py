@@ -11,6 +11,16 @@ from software.core.config.codec import (
 )
 from software.core.config.schema import RuntimeConfig
 
+_SYNC_CONFIG_FIELDS = (
+    "target",
+    "random_ip_enabled",
+    "survey_provider",
+    "proxy_source",
+    "submit_interval",
+    "answer_duration",
+    "answer_datetime_window",
+)
+
 
 class RuntimeSettingsState:
     DEFAULTS: ClassVar[dict[str, object]] = {
@@ -31,7 +41,7 @@ class RuntimeSettingsState:
     def normalize_value(key: str, value: Any) -> Any:
         if key in {"target", "threads"}:
             return max(1, int(value or 1))
-        if key in {"random_ip_enabled"}:
+        if key == "random_ip_enabled":
             return normalize_bool(value)
         if key == "proxy_source":
             normalized = str(value or "default").strip().lower()
@@ -48,41 +58,20 @@ class RuntimeSettingsState:
         return dict(self._state)
 
     def update(
-        self,
-        *,
-        lock_threads: bool = False,
-        **updates: object,
+        self, *, lock_threads: bool = False, **updates: object
     ) -> tuple[dict[str, object], bool]:
         if lock_threads and "threads" in updates:
-            updates = dict(updates)
-            updates.pop("threads", None)
-        normalized: dict[str, object] = {}
-        changed = False
-        for key, value in updates.items():
-            normalized_value = self.normalize_value(key, value)
-            normalized[key] = normalized_value
-            if self._state.get(key) != normalized_value:
-                changed = True
+            updates = {k: v for k, v in updates.items() if k != "threads"}
+        normalized = {k: self.normalize_value(k, v) for k, v in updates.items()}
+        changed = any(self._state.get(k) != v for k, v in normalized.items())
         if normalized:
             self._state.update(normalized)
         return dict(self._state), changed
 
     def sync_from_config(
-        self,
-        config: RuntimeConfig,
-        *,
-        preserve_threads: bool = False,
-        lock_threads: bool = False,
+        self, config: RuntimeConfig, *, preserve_threads: bool = False, lock_threads: bool = False
     ) -> tuple[dict[str, object], bool]:
-        updates: dict[str, object] = {
-            "target": config.target,
-            "random_ip_enabled": config.random_ip_enabled,
-            "survey_provider": config.survey_provider,
-            "proxy_source": config.proxy_source,
-            "submit_interval": config.submit_interval,
-            "answer_duration": config.answer_duration,
-            "answer_datetime_window": config.answer_datetime_window,
-        }
+        updates: dict[str, object] = {k: getattr(config, k) for k in _SYNC_CONFIG_FIELDS}
         if not (preserve_threads or lock_threads):
             updates["threads"] = config.threads
         return self.update(lock_threads=lock_threads, **updates)

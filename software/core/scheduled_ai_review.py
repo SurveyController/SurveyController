@@ -14,12 +14,13 @@ from software.core.config.schema import RuntimeConfig
 from software.core.scheduled_prefill import (
     _LOCATION_SPLIT_RE,
     _MULTI_VALUE_SPLIT_RE,
+    _SINGLE_CHOICE_TYPES,
     ScheduledPrefillMatchItem,
     ScheduledPrefillMatchReport,
+    _apply_single_choice_answer,
     _parse_option_answer_with_fill,
     _resolve_option_match,
     _set_option_fill_text,
-    _set_single_choice_weight,
 )
 from software.integrations.ai.client import acall_ai_completion
 from software.integrations.ai.settings import get_ai_settings
@@ -75,46 +76,28 @@ def get_default_scheduled_ai_review_system_prompt() -> str:
 
 
 def resolve_scheduled_ai_review_prompt(base_config: RuntimeConfig) -> str:
-    custom = str(getattr(base_config, "scheduled_ai_review_system_prompt", "") or "").strip()
-    return custom or DEFAULT_SCHEDULED_AI_REVIEW_SYSTEM_PROMPT
+    return (
+        str(getattr(base_config, "scheduled_ai_review_system_prompt", "") or "").strip()
+        or DEFAULT_SCHEDULED_AI_REVIEW_SYSTEM_PROMPT
+    )
 
 
 def resolve_scheduled_ai_config(base_config: RuntimeConfig) -> dict[str, Any]:
     stored = get_ai_settings()
     use_override = getattr(base_config, "ai_config_mode", "inherit") == "override"
-    provider = str(
-        (base_config.ai_provider if use_override else "") or stored.get("provider") or "custom"
-    ).strip()
-    api_key = str(
-        (base_config.ai_api_key if use_override else "")
-        or base_config.ai_api_key
-        or stored.get("api_key")
-        or ""
-    ).strip()
-    base_url = str(
-        (base_config.ai_base_url if use_override else "")
-        or base_config.ai_base_url
-        or stored.get("base_url")
-        or ""
-    ).strip()
-    api_protocol = str(
-        (base_config.ai_api_protocol if use_override else "")
-        or stored.get("api_protocol")
-        or "auto"
-    ).strip()
-    model = str(
-        (base_config.ai_model if use_override else "")
-        or base_config.ai_model
-        or stored.get("model")
-        or ""
-    ).strip()
+
+    def _pick(attr: str, stored_key: str, default: str = "", fallback_base: bool = False) -> str:
+        base_val = getattr(base_config, attr, "")
+        val = (base_val if use_override else "") or (base_val if fallback_base else "")
+        return str(val or stored.get(stored_key) or default).strip() or default
+
     return {
         "ai_mode": "provider",
-        "provider": provider or "custom",
-        "api_key": api_key,
-        "base_url": base_url,
-        "api_protocol": api_protocol or "auto",
-        "model": model,
+        "provider": _pick("ai_provider", "provider", "custom"),
+        "api_key": _pick("ai_api_key", "api_key", fallback_base=True),
+        "base_url": _pick("ai_base_url", "base_url", fallback_base=True),
+        "api_protocol": _pick("ai_api_protocol", "api_protocol", "auto"),
+        "model": _pick("ai_model", "model", fallback_base=True),
     }
 
 
@@ -129,19 +112,18 @@ def _describe_entry_answer(
     if (bool(question.is_location) or bool(entry.is_location)) and entry.location_parts:
         return "-".join(str(part) for part in entry.location_parts)
     if q_type in {"text", "multi_text"}:
-        texts = [str(text).strip() for text in list(entry.texts or []) if str(text).strip()]
+        texts = [t for text in (entry.texts or ()) if (t := str(text).strip())]
         return " / ".join(texts) if texts else "（未预填）"
-    option_texts = [str(item or "") for item in list(question.option_texts or [])]
-    if q_type in {"single", "dropdown", "scale", "multilevel_dropdown", "multiple"}:
+    option_texts = [str(item or "") for item in (question.option_texts or ())]
+    if q_type in (*_SINGLE_CHOICE_TYPES, "multiple"):
         raw_weights = (
             entry.custom_weights if isinstance(entry.custom_weights, list) else entry.probabilities
         )
-        weights = list(raw_weights) if isinstance(raw_weights, list) else []
-        selected: list[str] = []
-        for idx, weight in enumerate(weights):
-            if isinstance(weight, (int, float)) and float(weight) > 0:
-                label = option_texts[idx] if idx < len(option_texts) else f"选项{idx + 1}"
-                selected.append(label)
+        selected = [
+            option_texts[idx] if idx < len(option_texts) else f"选项{idx + 1}"
+            for idx, weight in enumerate(raw_weights if isinstance(raw_weights, list) else ())
+            if isinstance(weight, (int, float)) and float(weight) > 0
+        ]
         return "、".join(selected) if selected else "（未预填）"
     return "（默认填充）"
 
@@ -156,12 +138,12 @@ def build_scheduled_ai_review_payload(
 ) -> str:
     question_by_num = {int(q.num or 0): q for q in questions_info}
     item_by_num = {int(item.question_num): item for item in report.items}
-
     lines: list[str] = [f"问卷标题：{survey_title or '未命名问卷'}"]
     valid_rules = [
-        f"{str(rule.get('keyword') or '').strip()} => {str(rule.get('answer') or '').strip()}"
+        f"{kw} => {ans}"
         for rule in rules
-        if str(rule.get("keyword") or "").strip() and str(rule.get("answer") or "").strip()
+        if (kw := str(rule.get("keyword") or "").strip())
+        and (ans := str(rule.get("answer") or "").strip())
     ]
     if valid_rules:
         lines.append("用户预填上下文规则：")
@@ -170,9 +152,9 @@ def build_scheduled_ai_review_payload(
     lines.append("问卷题目与当前预填状态：")
     for idx, entry in enumerate(entries):
         q_num = int(entry.question_num or 0)
-        question = question_by_num.get(q_num)
-        if question is None and idx < len(questions_info):
-            question = questions_info[idx]
+        question = question_by_num.get(q_num) or (
+            questions_info[idx] if idx < len(questions_info) else None
+        )
         if question is None:
             continue
         match_item = item_by_num.get(q_num)
@@ -183,33 +165,33 @@ def build_scheduled_ai_review_payload(
             else str(entry.question_type or "unknown")
         )
         required_tag = "必填" if bool(getattr(question, "required", False)) else "选填"
-        option_texts = [str(opt or "").strip() for opt in list(question.option_texts or [])]
-        answer_desc = _describe_entry_answer(question, entry, match_item)
-        if match_item is not None and match_item.matched:
-            status_desc = f"已命中规则（{match_item.rule_keyword}）"
-        elif match_item is not None and match_item.error_detail:
-            status_desc = f"规则匹配异常（{match_item.error_detail}）"
-        else:
-            status_desc = "未命中规则（需 AI 补全）"
+        status_desc = (
+            f"已命中规则（{match_item.rule_keyword}）"
+            if match_item is not None and match_item.matched
+            else f"规则匹配异常（{match_item.error_detail}）"
+            if match_item is not None and match_item.error_detail
+            else "未命中规则（需 AI 补全）"
+        )
         detail = (
             f"第{q_num}题 [{q_type}/{required_tag}] {q_title} | "
-            f"状态：{status_desc} | 当前预填：{answer_desc}"
+            f"状态：{status_desc} | 当前预填：{_describe_entry_answer(question, entry, match_item)}"
         )
-        if option_texts:
-            numbered_options = [f"{i + 1}.{opt}" for i, opt in enumerate(option_texts)]
-            detail += f" | 可选项：{', '.join(numbered_options)}"
+        if option_texts := [str(opt or "").strip() for opt in (question.option_texts or ())]:
+            detail += (
+                f" | 可选项：{', '.join(f'{i + 1}.{opt}' for i, opt in enumerate(option_texts))}"
+            )
         if q_type == "multi_text":
-            labels = [str(lbl or "").strip() for lbl in list(question.text_input_labels or [])]
+            labels = [str(lbl or "").strip() for lbl in (question.text_input_labels or ())]
             blank_count = max(
                 len(labels), int(question.text_inputs or 0), len(entry.texts or []), 1
             )
             detail += f" | 空位数：{blank_count}"
             if any(labels):
                 detail += f" | 空位标签：{', '.join(labels)}"
-        if q_type == "matrix":
-            row_texts = [str(row or "").strip() for row in list(question.row_texts or [])]
-            if row_texts:
-                detail += f" | 矩阵行：{', '.join(row_texts)}"
+        if q_type == "matrix" and (
+            row_texts := [str(row or "").strip() for row in (question.row_texts or ())]
+        ):
+            detail += f" | 矩阵行：{', '.join(row_texts)}"
         lines.append(detail)
     return "\n".join(lines)
 
@@ -218,14 +200,12 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     text = str(raw_text or "").strip()
     if not text:
         raise ValueError("AI 复核返回内容为空")
-    fenced = _CODE_FENCE_RE.match(text)
-    if fenced:
+    if fenced := _CODE_FENCE_RE.match(text):
         text = fenced.group(1).strip()
     try:
         parsed = json.loads(text)
     except json.JSONDecodeError:
-        start = text.find("{")
-        end = text.rfind("}")
+        start, end = text.find("{"), text.rfind("}")
         if start < 0 or end <= start:
             raise ValueError(f"AI 复核返回不是合法 JSON：{text[:120]}") from None
         try:
@@ -237,47 +217,40 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     return parsed
 
 
+def _parse_question_num(item: Mapping[str, Any]) -> int:
+    try:
+        return int(item.get("question_num") or 0)
+    except TypeError, ValueError:
+        return 0
+
+
 def parse_scheduled_ai_review_response(raw_text: str) -> ScheduledAIReviewResult:
     data = _extract_json_object(raw_text)
     raw_approved = data.get("approved")
-    if isinstance(raw_approved, bool):
-        approved = raw_approved
-    elif isinstance(raw_approved, str):
-        approved = raw_approved.strip().lower() in {"true", "yes", "1", "ok", "pass"}
-    else:
-        approved = False
-
+    approved = (
+        raw_approved
+        if isinstance(raw_approved, bool)
+        else raw_approved.strip().lower() in {"true", "yes", "1", "ok", "pass"}
+        if isinstance(raw_approved, str)
+        else False
+    )
     summary = str(data.get("summary") or "").strip()
-
-    answers: list[ScheduledAIReviewAnswer] = []
     raw_answers = data.get("answers")
-    if isinstance(raw_answers, list):
-        for raw_answer in raw_answers:
-            if not isinstance(raw_answer, Mapping):
-                continue
-            try:
-                q_num = int(raw_answer.get("question_num") or 0)
-            except TypeError, ValueError:
-                q_num = 0
-            if q_num > 0 and "answer" in raw_answer and raw_answer.get("answer") is not None:
-                answers.append(
-                    ScheduledAIReviewAnswer(question_num=q_num, answer=raw_answer.get("answer"))
-                )
-
+    answers = [
+        ScheduledAIReviewAnswer(question_num=q_num, answer=raw_answer.get("answer"))
+        for raw_answer in (raw_answers if isinstance(raw_answers, list) else ())
+        if isinstance(raw_answer, Mapping)
+        and (q_num := _parse_question_num(raw_answer)) > 0
+        and raw_answer.get("answer") is not None
+    ]
     raw_issues = data.get("issues")
-    issues: list[ScheduledAIReviewIssue] = []
-    if isinstance(raw_issues, list):
-        for raw_issue in raw_issues:
-            if not isinstance(raw_issue, Mapping):
-                continue
-            try:
-                q_num = int(raw_issue.get("question_num") or 0)
-            except TypeError, ValueError:
-                q_num = 0
-            reason = str(raw_issue.get("reason") or raw_issue.get("message") or "").strip()
-            if q_num > 0 and reason:
-                issues.append(ScheduledAIReviewIssue(question_num=q_num, reason=reason))
-
+    issues = [
+        ScheduledAIReviewIssue(question_num=q_num, reason=reason)
+        for raw_issue in (raw_issues if isinstance(raw_issues, list) else ())
+        if isinstance(raw_issue, Mapping)
+        and (q_num := _parse_question_num(raw_issue)) > 0
+        and (reason := str(raw_issue.get("reason") or raw_issue.get("message") or "").strip())
+    ]
     if issues:
         approved = False
     if not approved and not summary:
@@ -294,17 +267,15 @@ def parse_scheduled_ai_review_response(raw_text: str) -> ScheduledAIReviewResult
 
 
 def _apply_single_ai_answer(
-    question: SurveyQuestionMeta,
-    entry: QuestionEntry,
-    raw_answer: Any,
+    question: SurveyQuestionMeta, entry: QuestionEntry, raw_answer: Any
 ) -> tuple[bool, str, str]:
     q_type = str(entry.question_type or "")
-    option_texts = [str(item or "") for item in list(question.option_texts or [])]
+    option_texts = [str(item or "") for item in (question.option_texts or ())]
     option_count = max(len(option_texts), int(entry.option_count or question.options or 0))
 
     if bool(question.is_location) or bool(entry.is_location):
         if isinstance(raw_answer, list):
-            parts = [str(item or "").strip() for item in raw_answer if str(item or "").strip()][:3]
+            parts = [s for item in raw_answer if (s := str(item or "").strip())][:3]
             raw_text = "/".join(parts)
         else:
             raw_text = str(raw_answer or "").strip()
@@ -325,16 +296,23 @@ def _apply_single_ai_answer(
         return True, text, ""
 
     if q_type == "multi_text":
-        labels = [str(lbl or "") for lbl in list(question.text_input_labels or [])]
-        blank_count = max(len(labels), int(question.text_inputs or 0), len(entry.texts or []), 1)
-        if isinstance(raw_answer, list):
-            parts = [str(item or "").strip() for item in raw_answer]
-        else:
-            raw_str = str(raw_answer or "").strip()
-            parts = [p.strip() for p in _MULTI_VALUE_SPLIT_RE.split(raw_str) if p.strip()]
+        blank_count = max(
+            len(question.text_input_labels or ()),
+            int(question.text_inputs or 0),
+            len(entry.texts or ()),
+            1,
+        )
+        parts = (
+            [str(item or "").strip() for item in raw_answer]
+            if isinstance(raw_answer, list)
+            else [
+                p.strip()
+                for p in _MULTI_VALUE_SPLIT_RE.split(str(raw_answer or "").strip())
+                if p.strip()
+            ]
+        )
         filled = list(entry.texts or [""] * blank_count)
-        if len(filled) < blank_count:
-            filled.extend([""] * (blank_count - len(filled)))
+        filled.extend([""] * max(0, blank_count - len(filled)))
         for idx in range(min(blank_count, len(parts))):
             if parts[idx]:
                 filled[idx] = parts[idx]
@@ -346,28 +324,20 @@ def _apply_single_ai_answer(
         entry.multi_text_blank_ai_flags = [False] * blank_count
         return True, " / ".join(filled), ""
 
-    if q_type in {"single", "dropdown", "scale", "multilevel_dropdown"}:
-        option_target, fill_text = _parse_option_answer_with_fill(str(raw_answer or ""))
-        selected_idx, err = _resolve_option_match(option_texts, option_target)
-        if selected_idx is None:
-            return False, "", err or "无法匹配单选选项"
-        _set_single_choice_weight(entry, option_count, selected_idx)
-        if fill_text:
-            _set_option_fill_text(entry, option_count, selected_idx, fill_text)
-        chosen = (
-            option_texts[selected_idx]
-            if selected_idx < len(option_texts)
-            else str(selected_idx + 1)
+    if q_type in _SINGLE_CHOICE_TYPES:
+        ok, chosen, err = _apply_single_choice_answer(
+            entry, option_texts, option_count, str(raw_answer or "")
         )
-        return True, chosen, ""
+        return (True, chosen, "") if ok else (False, "", err or "无法匹配单选选项")
 
     if q_type == "multiple":
-        if isinstance(raw_answer, list):
-            targets = [str(item or "").strip() for item in raw_answer if str(item or "").strip()]
-        else:
-            targets = [
+        targets = (
+            [s for item in raw_answer if (s := str(item or "").strip())]
+            if isinstance(raw_answer, list)
+            else [
                 p.strip() for p in _MULTI_VALUE_SPLIT_RE.split(str(raw_answer or "")) if p.strip()
             ]
+        )
         selected_indices: list[int] = []
         for target in targets:
             option_target, fill_text = _parse_option_answer_with_fill(target)
@@ -391,11 +361,10 @@ def _apply_single_ai_answer(
         return True, "、".join(labels_out), ""
 
     if q_type == "matrix":
-        row_texts = [str(r or "") for r in list(question.row_texts or [])]
+        row_texts = [str(r or "") for r in (question.row_texts or ())]
         row_count = max(len(row_texts), int(entry.rows or question.rows or 0))
         if row_count <= 0 or option_count <= 0:
             return False, "", "矩阵题结构无效"
-        row_targets: list[str] = []
         if isinstance(raw_answer, list):
             row_targets = [str(item or "").strip() for item in raw_answer]
         elif isinstance(raw_answer, Mapping):
@@ -406,8 +375,7 @@ def _apply_single_ai_answer(
                 for idx in range(row_count)
             ]
         else:
-            single_val = str(raw_answer or "").strip()
-            row_targets = [single_val] * row_count
+            row_targets = [str(raw_answer or "").strip()] * row_count
         if len(row_targets) < row_count:
             return False, "", "AI 返回的矩阵行答案数量不足"
         matrix_weights: list[list[float]] = []
@@ -440,57 +408,39 @@ def apply_ai_review_to_entries_and_report(
         issues_by_num.setdefault(issue.question_num, []).append(issue.reason)
 
     updated_items: list[ScheduledPrefillMatchItem] = []
-    unmatched_nums: list[int] = []
-    matched_count = 0
-
     for item in report.items:
         q_num = item.question_num
         next_item = item
         if q_num in answer_by_num:
-            question = question_by_num.get(q_num)
-            entry = entry_by_num.get(q_num)
+            question, entry = question_by_num.get(q_num), entry_by_num.get(q_num)
             if question is not None and entry is not None:
                 ok, summary_text, err_detail = _apply_single_ai_answer(
                     question, entry, answer_by_num[q_num]
                 )
-                if ok:
-                    next_item = replace(
+                next_item = (
+                    replace(
                         next_item,
                         matched=True,
                         rule_keyword=next_item.rule_keyword or "AI 预填",
                         applied_summary=summary_text,
                         error_detail="",
                     )
-                else:
-                    next_item = replace(
-                        next_item,
-                        matched=False,
-                        error_detail=f"AI 答案回写失败：{err_detail}",
+                    if ok
+                    else replace(
+                        next_item, matched=False, error_detail=f"AI 答案回写失败：{err_detail}"
                     )
-        issue_reasons = issues_by_num.get(q_num)
-        if issue_reasons:
+                )
+        if issue_reasons := issues_by_num.get(q_num):
             review_detail = f"AI 复核未通过：{'；'.join(issue_reasons)}"
-            combined_detail = (
-                f"{next_item.error_detail}；{review_detail}"
+            next_item = replace(
+                next_item,
+                matched=False,
+                error_detail=f"{next_item.error_detail}；{review_detail}"
                 if next_item.error_detail
-                else review_detail
+                else review_detail,
             )
-            next_item = replace(next_item, matched=False, error_detail=combined_detail)
-
         updated_items.append(next_item)
-        if next_item.matched:
-            matched_count += 1
-        else:
-            unmatched_nums.append(q_num)
-
-    failed_items = tuple(item for item in updated_items if item.error_detail)
-    return ScheduledPrefillMatchReport(
-        total_questions=len(updated_items),
-        matched_questions=matched_count,
-        unmatched_question_nums=tuple(unmatched_nums),
-        items=tuple(updated_items),
-        failed_items=failed_items,
-    )
+    return ScheduledPrefillMatchReport.from_items(updated_items)
 
 
 async def areview_scheduled_prefill(
@@ -502,19 +452,16 @@ async def areview_scheduled_prefill(
     rules: Sequence[Mapping[str, Any]],
     base_config: RuntimeConfig,
 ) -> ScheduledAIReviewResult:
-    ai_config = resolve_scheduled_ai_config(base_config)
-    system_prompt = resolve_scheduled_ai_review_prompt(base_config)
-    user_prompt = build_scheduled_ai_review_payload(
-        survey_title=survey_title,
-        questions_info=questions_info,
-        entries=entries,
-        report=report,
-        rules=rules,
-    )
     raw_text = await acall_ai_completion(
-        user_prompt,
-        system_prompt=system_prompt,
-        config=ai_config,
+        build_scheduled_ai_review_payload(
+            survey_title=survey_title,
+            questions_info=questions_info,
+            entries=entries,
+            report=report,
+            rules=rules,
+        ),
+        system_prompt=resolve_scheduled_ai_review_prompt(base_config),
+        config=resolve_scheduled_ai_config(base_config),
         max_tokens=1200,
         temperature=0.1,
     )

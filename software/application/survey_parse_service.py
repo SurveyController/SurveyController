@@ -109,6 +109,11 @@ class SurveyParseService:
             logging.exception("解析问卷流程失败")
             self._failure(url, str(exc))
 
+    def _apply_patch_and_provider(self, patch: dict[str, Any], provider: str = "") -> None:
+        self._state_store.apply_survey_patch(patch)
+        if provider:
+            self._state_store.update_runtime_settings(emit=True, survey_provider=provider)
+
     def _failure(
         self, url: str, message: str, error_code: str = "parse_failed", provider: str = ""
     ) -> None:
@@ -120,9 +125,7 @@ class SurveyParseService:
         }
         if provider:
             patch["survey_provider"] = provider
-        self._state_store.apply_survey_patch(patch)
-        if provider:
-            self._state_store.update_runtime_settings(survey_provider=provider)
+        self._apply_patch_and_provider(patch, provider)
 
     def _success(
         self,
@@ -131,17 +134,11 @@ class SurveyParseService:
         definition: SurveyDefinition,
     ) -> None:
         info = [q for q in definition.questions if not q.is_description]
-        title = definition.title
-        provider = definition.provider
         entries = build_default_question_entries(
-            info,
-            survey_url=normalized_url,
-            existing_entries=current_entries,
+            info, survey_url=normalized_url, existing_entries=current_entries
         )
         multilevel_nums = {
-            int(question.num or 0)
-            for question in info
-            if question.provider_type == "multilevel_dropdown"
+            int(q.num or 0) for q in info if q.provider_type == "multilevel_dropdown"
         }
         entries = [
             replace(entry, question_type="multilevel_dropdown")
@@ -149,51 +146,43 @@ class SurveyParseService:
             else entry
             for entry in entries
         ]
-        self._state_store.apply_survey_patch(
+        self._apply_patch_and_provider(
             {
                 "phase": "ready",
                 "url": normalized_url,
-                "survey_provider": provider,
+                "survey_provider": definition.provider,
                 "allow_weixin": definition.allow_weixin,
-                "survey_title": title or "",
-                "questions_info": list(info or []),
-                "question_entries": list(entries or []),
+                "survey_title": definition.title or "",
+                "questions_info": info,
+                "question_entries": entries,
                 "parse_error": "",
                 "error_code": "",
                 "scheduled_opens_at": "",
                 "scheduled_server_offset_seconds": 0.0,
-            }
-        )
-        self._state_store.update_runtime_settings(
-            emit=True,
-            survey_provider=provider,
+            },
+            definition.provider,
         )
 
     def _scheduled(self, normalized_url: str, exc: SurveyNotOpenError, provider: str) -> None:
         opens_at = getattr(exc, "opens_at", None)
-        opens_at_iso = opens_at.isoformat() if opens_at is not None else ""
-        server_offset = float(getattr(exc, "server_time_offset_seconds", 0.0) or 0.0)
-        title = str(getattr(exc, "survey_title", "") or "")
         raw_allow_weixin = getattr(exc, "allow_weixin", None)
-        allow_weixin = True if raw_allow_weixin is None else bool(raw_allow_weixin)
-        self._state_store.apply_survey_patch(
+        self._apply_patch_and_provider(
             {
                 "phase": "scheduled",
                 "url": normalized_url,
                 "survey_provider": provider,
-                "allow_weixin": allow_weixin,
-                "survey_title": title,
+                "allow_weixin": True if raw_allow_weixin is None else bool(raw_allow_weixin),
+                "survey_title": str(getattr(exc, "survey_title", "") or ""),
                 "questions_info": [],
                 "question_entries": [],
                 "parse_error": str(exc),
                 "error_code": "survey_not_open",
-                "scheduled_opens_at": opens_at_iso,
-                "scheduled_server_offset_seconds": server_offset,
-            }
-        )
-        self._state_store.update_runtime_settings(
-            emit=True,
-            survey_provider=provider,
+                "scheduled_opens_at": opens_at.isoformat() if opens_at is not None else "",
+                "scheduled_server_offset_seconds": float(
+                    getattr(exc, "server_time_offset_seconds", 0.0) or 0.0
+                ),
+            },
+            provider,
         )
 
     def hydrate_from_config(self, cfg: RuntimeConfig) -> None:

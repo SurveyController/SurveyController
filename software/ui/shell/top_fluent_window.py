@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QStackedWidget, QWidget
 from qfluentwidgets import (
     FluentIcon,
     FluentStyleSheet,
@@ -17,6 +17,7 @@ from qfluentwidgets.window.fluent_window import FluentWidget, FluentWidgetTitleB
 from qframelesswindow import TitleBarButton
 
 from software.ui.helpers.fluent_tooltip import install_tooltip_filter
+from software.ui.helpers.layout_helpers import make_hbox, make_vbox
 from software.ui.helpers.theme_style import (
     apply_transparent_stacked_widget,
     apply_transparent_surface,
@@ -25,6 +26,10 @@ from software.ui.shell.wizard_step_bar import STEP_BAR_HEIGHT, WizardStepBar
 
 
 class TopFluentTitleBar(FluentWidgetTitleBar):
+    settings_btn: TransparentToolButton
+    community_btn: TransparentToolButton
+    more_btn: TransparentToolButton
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         if sys.platform != "darwin":
@@ -34,39 +39,27 @@ class TopFluentTitleBar(FluentWidgetTitleBar):
 
         self.toolbar_widget = QWidget(self)
         apply_transparent_surface(self.toolbar_widget)
-        self.toolbar_layout = QHBoxLayout(self.toolbar_widget)
-        self.toolbar_layout.setContentsMargins(0, 0, 8, 0)
-        self.toolbar_layout.setSpacing(4)
+        self.toolbar_layout = make_hbox(self.toolbar_widget, margins=(0, 0, 8, 0), spacing=4)
 
-        self.settings_btn = TransparentToolButton(FluentIcon.SETTING, self.toolbar_widget)
-        self.settings_btn.setFixedSize(32, 30)
-        self.settings_btn.setIconSize(QSize(14, 14))
-        self.settings_btn.setToolTip("设置")
-        install_tooltip_filter(self.settings_btn)
-        self.toolbar_layout.addWidget(self.settings_btn)
+        for attr, icon, tip in (
+            ("settings_btn", FluentIcon.SETTING, "设置"),
+            ("community_btn", FluentIcon.CHAT, "社区"),
+            ("more_btn", FluentIcon.MORE, "更多"),
+        ):
+            btn = TransparentToolButton(icon, self.toolbar_widget)
+            btn.setFixedSize(32, 30)
+            btn.setIconSize(QSize(14, 14))
+            btn.setToolTip(tip)
+            install_tooltip_filter(btn)
+            setattr(self, attr, btn)
+            self.toolbar_layout.addWidget(btn)
 
-        self.community_btn = TransparentToolButton(FluentIcon.CHAT, self.toolbar_widget)
-        self.community_btn.setFixedSize(32, 30)
-        self.community_btn.setIconSize(QSize(14, 14))
-        self.community_btn.setToolTip("社区")
-        install_tooltip_filter(self.community_btn)
-        self.toolbar_layout.addWidget(self.community_btn)
-
-        self.more_btn = TransparentToolButton(FluentIcon.MORE, self.toolbar_widget)
-        self.more_btn.setFixedSize(32, 30)
-        self.more_btn.setIconSize(QSize(14, 14))
-        self.more_btn.setToolTip("更多")
-        install_tooltip_filter(self.more_btn)
-        self.toolbar_layout.addWidget(self.more_btn)
-
-        insert_pos = max(self.hBoxLayout.count() - 1, 0)
         self.hBoxLayout.insertWidget(
-            insert_pos,
+            max(self.hBoxLayout.count() - 1, 0),
             self.toolbar_widget,
             0,
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
         )
-
         self._apply_title_button_theme()
         qconfig.themeChanged.connect(self._apply_title_button_theme)
 
@@ -83,9 +76,7 @@ class AuxiliaryPageHeader(QWidget):
         super().__init__(parent)
         apply_transparent_surface(self)
         self.setFixedHeight(STEP_BAR_HEIGHT)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 8, 20, 8)
-        layout.setSpacing(10)
+        layout = make_hbox(self, margins=(20, 8, 20, 8), spacing=10)
 
         self.back_btn = TransparentToolButton(FluentIcon.RETURN, self)
         self.back_btn.setFixedSize(34, 34)
@@ -108,10 +99,7 @@ class TopFluentWindow(FluentWidget):
         self.top_title_bar = TopFluentTitleBar(self)
         self.setTitleBar(self.top_title_bar)
 
-        self.root_layout = QVBoxLayout(self)
-        self.root_layout.setContentsMargins(0, self.top_title_bar.height(), 0, 0)
-        self.root_layout.setSpacing(0)
-
+        self.root_layout = make_vbox(self, margins=(0, self.top_title_bar.height(), 0, 0))
         self.header_stack = QStackedWidget(self)
         apply_transparent_stacked_widget(self.header_stack)
         self.header_stack.setFixedHeight(STEP_BAR_HEIGHT)
@@ -134,27 +122,27 @@ class TopFluentWindow(FluentWidget):
         self._page_titles: dict[QWidget, str] = {}
         self.aux_header.backRequested.connect(self.return_to_workbench)
 
-    def set_workbench_widget(self, widget: QWidget) -> None:
-        self._workbench_widget = widget
+    def _ensure_in_stack(self, widget: QWidget) -> None:
         if self.stackedWidget.indexOf(widget) == -1:
             self.stackedWidget.addWidget(widget, deltaX=0, deltaY=36)
+
+    def set_workbench_widget(self, widget: QWidget) -> None:
+        self._workbench_widget = widget
+        self._ensure_in_stack(widget)
         self.stackedWidget.setCurrentWidget(widget, needPopOut=False)
         self.header_stack.setCurrentWidget(self.step_bar)
 
     def register_auxiliary_page(self, widget: QWidget, title: str) -> None:
         self._page_titles[widget] = title
-        if self.stackedWidget.indexOf(widget) == -1:
-            self.stackedWidget.addWidget(widget, deltaX=0, deltaY=36)
+        self._ensure_in_stack(widget)
 
     def switchTo(self, interface: QWidget) -> None:
-        if self.stackedWidget.indexOf(interface) == -1:
-            self.stackedWidget.addWidget(interface, deltaX=0, deltaY=36)
+        self._ensure_in_stack(interface)
         self.stackedWidget.setCurrentWidget(interface, needPopOut=False)
         if interface is self._workbench_widget:
             self.header_stack.setCurrentWidget(self.step_bar)
         else:
-            title = self._page_titles.get(interface, "")
-            self.aux_header.set_title(title)
+            self.aux_header.set_title(self._page_titles.get(interface, ""))
             self.header_stack.setCurrentWidget(self.aux_header)
 
     def return_to_workbench(self) -> None:

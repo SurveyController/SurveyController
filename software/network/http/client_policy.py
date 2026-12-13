@@ -24,13 +24,25 @@ def resolve_ssl_verify(verify: bool | str | ssl.SSLContext) -> bool | str | ssl.
     global _DEFAULT_SSL_CONTEXT
     if verify is not True:
         return verify
-    ctx = _DEFAULT_SSL_CONTEXT
-    if ctx is not None:
-        return ctx
+    if _DEFAULT_SSL_CONTEXT is not None:
+        return _DEFAULT_SSL_CONTEXT
     with _DEFAULT_SSL_CONTEXT_LOCK:
         if _DEFAULT_SSL_CONTEXT is None:
             _DEFAULT_SSL_CONTEXT = ssl.create_default_context()
         return _DEFAULT_SSL_CONTEXT
+
+
+def build_httpx_client_kwargs(
+    *, proxy: str | None, verify: bool | str, follow_redirects: bool, trust_env: bool
+) -> dict[str, Any]:
+    return {
+        "timeout": None,
+        "verify": resolve_ssl_verify(verify),
+        "proxy": proxy,
+        "follow_redirects": follow_redirects,
+        "trust_env": trust_env,
+        "limits": CLIENT_LIMITS,
+    }
 
 
 @dataclass(frozen=True)
@@ -84,6 +96,9 @@ class BaseClientPool[KeyT, ClientT]:
         self._clients: OrderedDict[KeyT, ClientEntry[ClientT]] = OrderedDict()
         self._last_cleanup_at: float = 0.0
 
+    def _should_cleanup_stale(self, now: float, ttl_seconds: float) -> bool:
+        return (now - self._last_cleanup_at) >= min(_STALE_CLEANUP_INTERVAL_SECONDS, ttl_seconds)
+
     def _select_stale_clients_locked(
         self, ttl_seconds: float = CLIENT_TTL_SECONDS, *, now: float | None = None
     ) -> list[ClientT]:
@@ -93,11 +108,11 @@ class BaseClientPool[KeyT, ClientT]:
             for key, entry in self._clients.items()
             if entry.active_requests <= 0 and (current - entry.last_used) > ttl_seconds
         ]
-        stale: list[ClientT] = []
-        for key in stale_keys:
-            entry = self._clients.pop(key, None)
-            if entry is not None:
-                stale.append(entry.client)
+        stale = [
+            entry.client
+            for key in stale_keys
+            if (entry := self._clients.pop(key, None)) is not None
+        ]
         self._last_cleanup_at = current
         return stale
 
@@ -124,18 +139,17 @@ class BaseClientPool[KeyT, ClientT]:
                 entry.last_used = now
                 entry.active_requests += 1
                 self._clients.move_to_end(storage_key)
-                if (now - self._last_cleanup_at) >= min(
-                    _STALE_CLEANUP_INTERVAL_SECONDS, ttl_seconds
-                ):
+                if self._should_cleanup_stale(now, ttl_seconds):
                     clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds, now=now))
                 return entry, clients_to_close
             if len(self._clients) >= max_clients:
                 clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds, now=now))
-                if len(self._clients) >= max_clients:
-                    evicted = self._evict_oldest_idle_client_locked()
-                    if evicted is not None:
-                        clients_to_close.append(evicted)
-            elif (now - self._last_cleanup_at) >= min(_STALE_CLEANUP_INTERVAL_SECONDS, ttl_seconds):
+                if (
+                    len(self._clients) >= max_clients
+                    and (evicted := self._evict_oldest_idle_client_locked()) is not None
+                ):
+                    clients_to_close.append(evicted)
+            elif self._should_cleanup_stale(now, ttl_seconds):
                 clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds, now=now))
             entry = ClientEntry(client=factory(), last_used=now, active_requests=1)
             self._clients[storage_key] = entry
@@ -148,20 +162,17 @@ class BaseClientPool[KeyT, ClientT]:
         cleanup_stale: bool = False,
         ttl_seconds: float = CLIENT_TTL_SECONDS,
     ) -> list[ClientT]:
-        clients_to_close: list[ClientT] = []
         now = time.monotonic()
         with self._lock:
             entry = self._clients.get(storage_key)
             if entry is None:
-                return clients_to_close
+                return []
             entry.active_requests = max(0, entry.active_requests - 1)
             entry.last_used = now
             self._clients.move_to_end(storage_key)
-            if cleanup_stale and (now - self._last_cleanup_at) >= min(
-                _STALE_CLEANUP_INTERVAL_SECONDS, ttl_seconds
-            ):
-                clients_to_close.extend(self._select_stale_clients_locked(ttl_seconds, now=now))
-        return clients_to_close
+            if cleanup_stale and self._should_cleanup_stale(now, ttl_seconds):
+                return self._select_stale_clients_locked(ttl_seconds, now=now)
+        return []
 
 
 def resolve_proxy(proxies: Any, url: str) -> tuple[str | None, bool]:
@@ -172,38 +183,29 @@ def resolve_proxy(proxies: Any, url: str) -> tuple[str | None, bool]:
     if isinstance(proxies, str):
         return proxies, False
     if isinstance(proxies, dict):
-        scheme = urlsplit(url).scheme.lower()
         http_proxy = proxies.get("http") or proxies.get("http://")
         https_proxy = proxies.get("https") or proxies.get("https://")
         if not http_proxy and not https_proxy:
             return None, False
-        if scheme == "https":
-            return str(https_proxy or http_proxy), False
-        return str(http_proxy or https_proxy), False
+        chosen = (
+            (https_proxy or http_proxy)
+            if urlsplit(url).scheme.lower() == "https"
+            else (http_proxy or https_proxy)
+        )
+        return str(chosen), False
     return None, False
 
 
 def normalize_timeout(timeout: Any) -> Any:
-    if timeout is None:
-        return None
-    if isinstance(timeout, (int, float)):
+    if timeout is None or isinstance(timeout, float):
+        return timeout
+    if isinstance(timeout, int):
         return float(timeout)
-    if isinstance(timeout, tuple):
-        if len(timeout) == 2:
-            connect, read = timeout
-            connect_val = float(connect) if connect is not None else None
-            read_val = float(read) if read is not None else None
-            return httpx.Timeout(
-                connect=connect_val, read=read_val, write=read_val, pool=connect_val
-            )
-        if len(timeout) == 4:
-            connect, read, write, pool = timeout
-            return httpx.Timeout(
-                connect=float(connect) if connect is not None else None,
-                read=float(read) if read is not None else None,
-                write=float(write) if write is not None else None,
-                pool=float(pool) if pool is not None else None,
-            )
+    if isinstance(timeout, tuple) and len(timeout) in (2, 4):
+        vals = [float(v) if v is not None else None for v in timeout]
+        if len(vals) == 2:
+            return httpx.Timeout(connect=vals[0], read=vals[1], write=vals[1], pool=vals[0])
+        return httpx.Timeout(connect=vals[0], read=vals[1], write=vals[2], pool=vals[3])
     return timeout
 
 
@@ -215,6 +217,7 @@ __all__ = [
     "BaseStreamResponse",
     "ClientEntry",
     "ClientKey",
+    "build_httpx_client_kwargs",
     "normalize_timeout",
     "resolve_proxy",
     "resolve_ssl_verify",

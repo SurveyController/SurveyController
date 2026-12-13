@@ -4,14 +4,8 @@ import os
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSignalBlocker, Signal
-from PySide6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
-from qfluentwidgets import (
-    CaptionLabel,
-    FluentIcon,
-    IconInfoBadge,
-    PrimaryPushButton,
-    PushButton,
-)
+from PySide6.QtWidgets import QStackedWidget, QWidget
+from qfluentwidgets import CaptionLabel, FluentIcon, IconInfoBadge, PrimaryPushButton, PushButton
 from shiboken6 import isValid
 from surveycore.core.reverse_fill.schema import ReverseFillSpec, reverse_fill_format_label
 
@@ -33,8 +27,10 @@ from software.ui.pages.workbench.reverse_fill.workspace_views import (
     build_result_view,
     make_status_badge,
 )
+from software.ui.pages.workbench.shared.layout_helpers import hbox, make_button, vbox
 
 if TYPE_CHECKING:
+    from PySide6.QtWidgets import QHBoxLayout
     from qfluentwidgets import (
         BodyLabel,
         CardWidget,
@@ -52,6 +48,13 @@ if TYPE_CHECKING:
     )
 
     from software.ui.widgets.no_wheel import NoWheelSpinBox
+
+_LOADING_STAGE_LABELS = {
+    "preparing": "正在准备样本",
+    "questions": "正在检查题目映射",
+    "samples": "正在校验样本",
+    "assembling": "正在整理校验结果",
+}
 
 
 class ReverseFillWorkspacePanel(QWidget):
@@ -102,50 +105,43 @@ class ReverseFillWorkspacePanel(QWidget):
         self._bind_events()
 
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 12, 20, 16)
-        root.setSpacing(12)
-
-        header_row = QHBoxLayout()
-        header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(10)
-
-        header_row.addStretch(1)
-
-        self.change_file_btn = PushButton(FluentIcon.FOLDER_ADD, "更换文件", self)
+        self.change_file_btn = make_button("更换文件", self, icon=FluentIcon.FOLDER_ADD)
         self.change_file_btn.hide()
-        header_row.addWidget(self.change_file_btn)
-        root.addLayout(header_row)
 
         self.body_stack = QStackedWidget(self)
         apply_transparent_stacked_widget(self.body_stack)
-
         build_empty_view(self)
         build_loading_view(self)
         build_result_view(self)
-
-        self.body_stack.addWidget(self.empty_view)
-        self.body_stack.addWidget(self.loading_view)
-        self.body_stack.addWidget(self.result_scroll)
+        for view in (self.empty_view, self.loading_view, self.result_scroll):
+            self.body_stack.addWidget(view)
         self.body_stack.setCurrentWidget(self.empty_view)
-        root.addWidget(self.body_stack, 1)
 
-        footer_row = QHBoxLayout()
-        footer_row.setContentsMargins(0, 4, 0, 0)
-        footer_row.setSpacing(12)
         self.footer_hint_label = CaptionLabel("", self)
-        footer_row.addWidget(self.footer_hint_label)
-        footer_row.addStretch(1)
-        self.start_btn = PrimaryPushButton(FluentIcon.RIGHT_ARROW, "下一步", self)
+        self.start_btn = make_button(
+            "下一步", self, icon=FluentIcon.RIGHT_ARROW, cls=PrimaryPushButton
+        )
         self.start_btn.setFixedHeight(38)
         self.start_btn.setEnabled(False)
-        footer_row.addWidget(self.start_btn)
-        root.addLayout(footer_row)
+
+        vbox(
+            self,
+            margins=(20, 12, 20, 16),
+            spacing=12,
+            items=(
+                hbox(margins=0, spacing=10, items=(None, self.change_file_btn)),
+                (self.body_stack, 1),
+                hbox(
+                    margins=(0, 4, 0, 0),
+                    spacing=12,
+                    items=(self.footer_hint_label, None, self.start_btn),
+                ),
+            ),
+        )
 
     def _bind_events(self) -> None:
-        self.change_file_btn.clicked.connect(self.browseFileRequested.emit)
-        self.select_file_btn.clicked.connect(self.browseFileRequested.emit)
-        self.retry_file_btn.clicked.connect(self.browseFileRequested.emit)
+        for btn in (self.change_file_btn, self.select_file_btn, self.retry_file_btn):
+            btn.clicked.connect(self.browseFileRequested.emit)
         self.cancel_preview_btn.clicked.connect(self.cancelPreviewRequested.emit)
         self.open_wizard_btn.clicked.connect(self.openWizardRequested.emit)
         self.start_btn.clicked.connect(self.proceedRequested.emit)
@@ -163,8 +159,7 @@ class ReverseFillWorkspacePanel(QWidget):
         self._render_table_rows()
 
     def _sync_options_subtitle(self) -> None:
-        fmt = str(self.format_combo.currentData() or "auto")
-        label = reverse_fill_format_label(fmt)
+        label = reverse_fill_format_label(str(self.format_combo.currentData() or "auto"))
         row = max(1, int(self.start_row_spin.value() or 1))
         self.options_card.card.setContent(f"{label}，从第 {row} 行开始")
 
@@ -178,24 +173,26 @@ class ReverseFillWorkspacePanel(QWidget):
             except Exception:
                 pass
             self._hero_badge = None
-        badge = make_status_badge(level, self.hero_badge_slot)
-        self._hero_badge = badge
-        self.hero_badge_layout.addWidget(badge)
+        self._hero_badge = make_status_badge(level, self.hero_badge_slot)
+        self.hero_badge_layout.addWidget(self._hero_badge)
+
+    def _set_error_detail(self, text: str) -> None:
+        clean = str(text or "").strip()
+        self.error_detail_label.setText(clean)
+        self.error_detail_label.setVisible(bool(clean))
 
     def show_empty_state(self) -> None:
         QFluentCompat.set_indeterminate_progress_active(self.loading_ring, False)
-        self.change_file_btn.hide()
-        self.open_wizard_btn.hide()
-        self.retry_file_btn.hide()
+        for btn in (self.change_file_btn, self.open_wizard_btn, self.retry_file_btn):
+            btn.hide()
         self._plan_items = []
         self.mapping_table.setRowCount(0)
         self.footer_hint_label.setText("请选择问卷星导出的 Excel 文件")
         self.body_stack.setCurrentWidget(self.empty_view)
 
     def show_loading_state(self, source_path: str) -> None:
-        self.change_file_btn.hide()
-        self.open_wizard_btn.hide()
-        self.retry_file_btn.hide()
+        for btn in (self.change_file_btn, self.open_wizard_btn, self.retry_file_btn):
+            btn.hide()
         self.cancel_preview_btn.setEnabled(True)
         self.cancel_preview_btn.setText("取消预检")
         self.loading_stage_label.setText("正在读取 Excel 文件")
@@ -211,14 +208,8 @@ class ReverseFillWorkspacePanel(QWidget):
             self.loading_stage_label.setText("正在读取 Excel 文件")
             self.loading_progress_bar.hide()
             return
-        if stage == "preparing":
-            self.loading_stage_label.setText(f"正在准备样本 ({current}/{total})")
-        elif stage == "questions":
-            self.loading_stage_label.setText(f"正在检查题目映射 ({current}/{total})")
-        elif stage == "samples":
-            self.loading_stage_label.setText(f"正在校验样本 ({current}/{total})")
-        elif stage == "assembling":
-            self.loading_stage_label.setText(f"正在整理校验结果 ({current}/{total})")
+        if label := _LOADING_STAGE_LABELS.get(stage):
+            self.loading_stage_label.setText(f"{label} ({current}/{total})")
         if int(total or 0) > 0:
             pct = max(0, min(100, int((int(current or 0) / max(int(total or 0), 1)) * 100)))
             self.loading_progress_bar.setValue(pct)
@@ -229,16 +220,11 @@ class ReverseFillWorkspacePanel(QWidget):
     def set_cancelling_state(self, stage: str) -> None:
         self.cancel_preview_btn.setEnabled(False)
         self.cancel_preview_btn.setText("正在取消...")
-        if stage == "reading":
-            self.loading_stage_label.setText("正在等待当前文件读取结束")
-        else:
-            self.loading_stage_label.setText("正在停止预检")
+        self.loading_stage_label.setText(
+            "正在等待当前文件读取结束" if stage == "reading" else "正在停止预检"
+        )
 
-    def show_result_state(
-        self,
-        spec: ReverseFillSpec,
-        source_path: str,
-    ) -> ReverseFillSummary:
+    def show_result_state(self, spec: ReverseFillSpec, source_path: str) -> ReverseFillSummary:
         QFluentCompat.set_indeterminate_progress_active(self.loading_ring, False)
         items = build_plan_items(spec)
         summary = build_spec_summary(spec, items)
@@ -247,44 +233,33 @@ class ReverseFillWorkspacePanel(QWidget):
         self.change_file_btn.show()
         self.settings_group.show()
         self.retry_file_btn.hide()
-
         self.hero_metric_label.setText(f"{summary.target_num} 份")
         self._set_hero_badge(summary.status_level)
         self.hero_status_label.setText(summary.status_title)
 
-        file_name = os.path.basename(str(source_path or spec.source_path or "").strip())
-        self.file_meta_label.setText(file_name or "未命名文件")
-        self.file_meta_label.setToolTip(str(source_path or spec.source_path or "").strip())
+        full_path = str(source_path or spec.source_path or "").strip()
+        self.file_meta_label.setText(os.path.basename(full_path) or "未命名文件")
+        self.file_meta_label.setToolTip(full_path)
         self.format_meta_label.setText(summary.format_label)
 
-        match_parts = [f"正常 {summary.normal_count} 题"]
+        parts = [f"正常 {summary.normal_count} 题"]
         if summary.fallback_count > 0:
-            match_parts.append(f"回退 {summary.fallback_count} 题")
+            parts.append(f"回退 {summary.fallback_count} 题")
         if summary.blocked_count > 0:
-            match_parts.append(f"阻塞 {summary.blocked_count} 题")
-        self.match_meta_label.setText("，".join(match_parts))
-        self.meta_sep_1.show()
-        self.meta_sep_2.show()
-        self.format_meta_label.show()
-        self.match_meta_label.show()
+            parts.append(f"阻塞 {summary.blocked_count} 题")
+        self.match_meta_label.setText("，".join(parts))
+        for w in (self.meta_sep_1, self.meta_sep_2, self.format_meta_label, self.match_meta_label):
+            w.show()
 
-        if summary.status_detail:
-            self.error_detail_label.setText(summary.status_detail)
-            self.error_detail_label.show()
-        else:
-            self.error_detail_label.setText("")
-            self.error_detail_label.hide()
-
+        self._set_error_detail(summary.status_detail)
         self.open_wizard_btn.setVisible(bool(summary.actionable_issue_nums))
 
         if items:
             self.mapping_section.show()
             if summary.issue_count > 0:
-                all_item = self.filter_segmented.widget("all")
-                issue_item = self.filter_segmented.widget("issues")
-                if all_item is not None:
+                if (all_item := self.filter_segmented.widget("all")) is not None:
                     all_item.setText(f"全部 ({len(items)})")
-                if issue_item is not None:
+                if (issue_item := self.filter_segmented.widget("issues")) is not None:
                     issue_item.setText(f"仅异常 ({summary.issue_count})")
                 self.filter_segmented.show()
             else:
@@ -300,12 +275,7 @@ class ReverseFillWorkspacePanel(QWidget):
         return summary
 
     def show_error_state(
-        self,
-        title: str,
-        detail: str,
-        source_path: str = "",
-        *,
-        cancelled: bool = False,
+        self, title: str, detail: str, source_path: str = "", *, cancelled: bool = False
     ) -> None:
         QFluentCompat.set_indeterminate_progress_active(self.loading_ring, False)
         self._plan_items = []
@@ -320,46 +290,32 @@ class ReverseFillWorkspacePanel(QWidget):
         self._set_hero_badge("warning" if cancelled else "error")
         self.hero_status_label.setText(title)
 
-        file_name = os.path.basename(str(source_path or "").strip())
-        self.file_meta_label.setText(file_name or "未选择文件")
-        self.file_meta_label.setToolTip(str(source_path or "").strip())
-        self.meta_sep_1.hide()
-        self.meta_sep_2.hide()
-        self.format_meta_label.hide()
-        self.match_meta_label.hide()
+        full_path = str(source_path or "").strip()
+        self.file_meta_label.setText(os.path.basename(full_path) or "未选择文件")
+        self.file_meta_label.setToolTip(full_path)
+        for w in (self.meta_sep_1, self.meta_sep_2, self.format_meta_label, self.match_meta_label):
+            w.hide()
 
-        clean_detail = str(detail or "").strip()
-        if clean_detail:
-            self.error_detail_label.setText(clean_detail)
-            self.error_detail_label.show()
-        else:
-            self.error_detail_label.setText("")
-            self.error_detail_label.hide()
-
+        self._set_error_detail(detail)
         self.footer_hint_label.setText(
-            "请重新选择有效的 Excel 文件" if not cancelled else "已取消当前预检"
+            "已取消当前预检" if cancelled else "请重新选择有效的 Excel 文件"
         )
         self.body_stack.setCurrentWidget(self.result_scroll)
 
     def _render_table_rows(self) -> None:
         render_mapping_table_rows(
-            self.mapping_table,
-            self._plan_items,
-            filter_mode=self._filter_mode,
+            self.mapping_table, self._plan_items, filter_mode=self._filter_mode
         )
 
     def set_format_value(self, fmt: str) -> None:
-        index = self.format_combo.findData(str(fmt or "auto"))
-        if index < 0:
-            index = 0
+        idx = self.format_combo.findData(str(fmt or "auto"))
         with QSignalBlocker(self.format_combo):
-            self.format_combo.setCurrentIndex(index)
+            self.format_combo.setCurrentIndex(idx if idx >= 0 else 0)
         self._sync_options_subtitle()
 
     def set_start_row_value(self, row: int) -> None:
-        normalized = max(1, int(row or 1))
         with QSignalBlocker(self.start_row_spin):
-            self.start_row_spin.setValue(normalized)
+            self.start_row_spin.setValue(max(1, int(row or 1)))
         self._sync_options_subtitle()
 
     def set_running_state(self, running: bool) -> None:
@@ -372,7 +328,6 @@ class ReverseFillWorkspacePanel(QWidget):
 
     def drop_widgets(self) -> tuple[QWidget, ...]:
         widgets: list[QWidget] = [self, self.empty_view, self.drop_card, self.result_scroll]
-        viewport = self.result_scroll.viewport()
-        if viewport is not None:
+        if (viewport := self.result_scroll.viewport()) is not None:
             widgets.append(viewport)
         return tuple(widgets)

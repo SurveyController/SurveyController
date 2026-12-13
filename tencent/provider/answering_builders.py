@@ -7,10 +7,8 @@ from surveycore.core.questions.utils import weighted_index
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.tencent.provider.answering_builders import (
-    _build_qq_matrix_action as _build_qq_matrix_action,
-)
-from surveycore.tencent.provider.answering_builders import (
-    _build_qq_score_like_action as _build_qq_score_like_action,
+    _build_qq_matrix_action,
+    _build_qq_score_like_action,
 )
 
 from software.core.ai.runtime import agenerate_ai_answer
@@ -44,10 +42,8 @@ async def build_answer_action(
     allow_ai_placeholder: bool = False,
 ) -> AnswerAction | None:
     question_id = str(getattr(question, "provider_question_id", "") or "").strip()
-    if not question_id:
-        return None
     config_entry = ctx.config.question_config_index_map.get(int(question.num or 0))
-    if not config_entry:
+    if not question_id or not config_entry:
         return None
     entry_type, config_index = config_entry
     required = _REQUIRED_CONFIG_FIELDS.get(entry_type)
@@ -58,39 +54,43 @@ async def build_answer_action(
     raw_option_count = len(option_texts) or int(question.options or 0)
 
     if entry_type in {"single", "dropdown"}:
-        if raw_option_count <= 0:
-            return None
-        return await build_single_like_action(
-            driver,
-            question,
-            config_index,
-            ctx,
-            is_dropdown=entry_type == "dropdown",
-            option_texts=option_texts,
-            option_count=max(1, raw_option_count),
-            question_id=question_id,
-            psycho_plan=psycho_plan,
-            thread_name=thread_name,
-            allow_ai_placeholder=allow_ai_placeholder,
-            weighted_index_fn=weighted_index,
-            tendency_index_fn=get_tendency_index,
-            resolve_fill_fn=resolve_option_fill_text_from_config,
+        return (
+            None
+            if raw_option_count <= 0
+            else await build_single_like_action(
+                driver,
+                question,
+                config_index,
+                ctx,
+                is_dropdown=entry_type == "dropdown",
+                option_texts=option_texts,
+                option_count=max(1, raw_option_count),
+                question_id=question_id,
+                psycho_plan=psycho_plan,
+                thread_name=thread_name,
+                allow_ai_placeholder=allow_ai_placeholder,
+                weighted_index_fn=weighted_index,
+                tendency_index_fn=get_tendency_index,
+                resolve_fill_fn=resolve_option_fill_text_from_config,
+            )
         )
     if entry_type == "multiple":
-        if raw_option_count <= 0:
-            return None
-        return await build_multiple_action(
-            driver,
-            question,
-            config_index,
-            ctx,
-            option_texts=option_texts,
-            option_count=max(1, raw_option_count),
-            question_id=question_id,
-            use_constraints_helper=True,
-            thread_name=thread_name,
-            allow_ai_placeholder=allow_ai_placeholder,
-            resolve_fill_fn=resolve_option_fill_text_from_config,
+        return (
+            None
+            if raw_option_count <= 0
+            else await build_multiple_action(
+                driver,
+                question,
+                config_index,
+                ctx,
+                option_texts=option_texts,
+                option_count=max(1, raw_option_count),
+                question_id=question_id,
+                use_constraints_helper=True,
+                thread_name=thread_name,
+                allow_ai_placeholder=allow_ai_placeholder,
+                resolve_fill_fn=resolve_option_fill_text_from_config,
+            )
         )
     if entry_type in {"text", "multi_text"}:
         return await build_text_action(

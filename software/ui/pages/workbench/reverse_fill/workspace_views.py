@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
@@ -18,7 +18,6 @@ from qfluentwidgets import (
     LargeTitleLabel,
     PrimaryPushButton,
     ProgressBar,
-    PushButton,
     ScrollArea,
     SegmentedWidget,
     SettingCardGroup,
@@ -33,125 +32,98 @@ from software.ui.helpers.theme_style import (
     apply_transparent_surface,
 )
 from software.ui.pages.workbench.reverse_fill.logic import FORMAT_CHOICES
+from software.ui.pages.workbench.shared.layout_helpers import (
+    hbox,
+    make_button,
+    populate_combo,
+    vbox,
+)
 from software.ui.widgets.no_wheel import NoWheelSpinBox
 
 
 def make_status_badge(level: str, parent: QWidget) -> IconInfoBadge:
-    normalized = str(level or "").strip().lower()
-    if normalized == "success":
+    norm = str(level or "").strip().lower()
+    if norm == "success":
         return IconInfoBadge.success(FluentIcon.ACCEPT_MEDIUM, parent=parent)
-    if normalized == "warning":
+    if norm == "warning":
         return IconInfoBadge.warning(FluentIcon.INFO, parent=parent)
-    if normalized == "error":
+    if norm == "error":
         return IconInfoBadge.error(FluentIcon.CANCEL_MEDIUM, parent=parent)
     return IconInfoBadge.info(FluentIcon.INFO, parent=parent)
 
 
+def _centered_view(parent: QWidget, content: QWidget) -> QWidget:
+    view = QWidget(parent)
+    apply_transparent_surface(view)
+    content.setParent(view)
+    vbox(view, margins=0, items=(None, hbox(margins=0, items=(None, (content, 8), None)), None))
+    return view
+
+
 def build_empty_view(panel: Any) -> None:
-    panel.empty_view = QWidget(panel.body_stack)
-    apply_transparent_surface(panel.empty_view)
-    outer = QVBoxLayout(panel.empty_view)
-    outer.setContentsMargins(0, 0, 0, 0)
-    outer.addStretch(1)
-
-    row = QHBoxLayout()
-    row.setContentsMargins(0, 0, 0, 0)
-    row.addStretch(1)
-
-    panel.drop_card = CardWidget(panel.empty_view)
+    panel.drop_card = CardWidget(panel.body_stack)
     panel.drop_card.setAcceptDrops(True)
     panel.drop_card.setMaximumWidth(560)
     panel.drop_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-    card_layout = QVBoxLayout(panel.drop_card)
-    card_layout.setContentsMargins(40, 44, 40, 44)
-    card_layout.setSpacing(16)
 
     icon = IconWidget(FluentIcon.DOCUMENT, panel.drop_card)
     icon.setFixedSize(44, 44)
-    icon_row = QHBoxLayout()
-    icon_row.addStretch(1)
-    icon_row.addWidget(icon)
-    icon_row.addStretch(1)
-    card_layout.addLayout(icon_row)
-
     drop_title = SubtitleLabel("拖入或选择 Excel 文件", panel.drop_card)
     drop_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    card_layout.addWidget(drop_title)
-
     drop_desc = CaptionLabel("仅支持问卷星导出的 .xlsx 数据文件", panel.drop_card)
     drop_desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    card_layout.addWidget(drop_desc)
-
-    btn_row = QHBoxLayout()
-    btn_row.addStretch(1)
-    panel.select_file_btn = PrimaryPushButton(
-        FluentIcon.FOLDER_ADD, "选择 Excel 文件", panel.drop_card
+    panel.select_file_btn = make_button(
+        "选择 Excel 文件", panel.drop_card, icon=FluentIcon.FOLDER_ADD, cls=PrimaryPushButton
     )
     panel.select_file_btn.setFixedHeight(40)
-    btn_row.addWidget(panel.select_file_btn)
-    btn_row.addStretch(1)
-    card_layout.addLayout(btn_row)
 
-    row.addWidget(panel.drop_card, 8)
-    row.addStretch(1)
-    outer.addLayout(row)
-    outer.addStretch(1)
+    vbox(
+        panel.drop_card,
+        margins=(40, 44, 40, 44),
+        spacing=16,
+        items=(
+            hbox(items=(None, icon, None)),
+            drop_title,
+            drop_desc,
+            hbox(items=(None, panel.select_file_btn, None)),
+        ),
+    )
+    panel.empty_view = _centered_view(panel.body_stack, panel.drop_card)
 
 
 def build_loading_view(panel: Any) -> None:
-    panel.loading_view = QWidget(panel.body_stack)
-    apply_transparent_surface(panel.loading_view)
-    outer = QVBoxLayout(panel.loading_view)
-    outer.setContentsMargins(0, 0, 0, 0)
-    outer.addStretch(1)
-
-    row = QHBoxLayout()
-    row.setContentsMargins(0, 0, 0, 0)
-    row.addStretch(1)
-
-    box = QWidget(panel.loading_view)
+    box = QWidget(panel.body_stack)
     apply_transparent_surface(box)
     box.setMaximumWidth(480)
     box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-    box_layout = QVBoxLayout(box)
-    box_layout.setContentsMargins(0, 0, 0, 0)
-    box_layout.setSpacing(16)
 
-    ring_row = QHBoxLayout()
-    ring_row.addStretch(1)
     panel.loading_ring = IndeterminateProgressRing(box, start=False)
     panel.loading_ring.setFixedSize(48, 48)
     panel.loading_ring.setStrokeWidth(4)
-    ring_row.addWidget(panel.loading_ring)
-    ring_row.addStretch(1)
-    box_layout.addLayout(ring_row)
-
     panel.loading_stage_label = StrongBodyLabel("正在读取 Excel 文件", box)
     panel.loading_stage_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    box_layout.addWidget(panel.loading_stage_label)
-
     panel.loading_progress_bar = ProgressBar(box)
     panel.loading_progress_bar.setRange(0, 100)
     panel.loading_progress_bar.setValue(0)
     panel.loading_progress_bar.hide()
-    box_layout.addWidget(panel.loading_progress_bar)
-
     panel.loading_file_label = CaptionLabel("", box)
     panel.loading_file_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
     panel.loading_file_label.setWordWrap(True)
-    box_layout.addWidget(panel.loading_file_label)
+    panel.cancel_preview_btn = make_button("取消预检", box, icon=FluentIcon.CANCEL_MEDIUM)
 
-    cancel_row = QHBoxLayout()
-    cancel_row.addStretch(1)
-    panel.cancel_preview_btn = PushButton(FluentIcon.CANCEL_MEDIUM, "取消预检", box)
-    cancel_row.addWidget(panel.cancel_preview_btn)
-    cancel_row.addStretch(1)
-    box_layout.addLayout(cancel_row)
-
-    row.addWidget(box, 8)
-    row.addStretch(1)
-    outer.addLayout(row)
-    outer.addStretch(1)
+    vbox(
+        box,
+        margins=0,
+        spacing=16,
+        items=(
+            hbox(items=(None, panel.loading_ring, None)),
+            panel.loading_stage_label,
+            panel.loading_progress_bar,
+            panel.loading_file_label,
+            hbox(items=(None, panel.cancel_preview_btn, None)),
+        ),
+    )
+    panel.loading_view = _centered_view(panel.body_stack, box)
 
 
 def build_result_view(panel: Any) -> None:
@@ -163,133 +135,116 @@ def build_result_view(panel: Any) -> None:
     panel.result_scroll.setWidget(content_host)
     apply_transparent_scroll_area(panel.result_scroll)
 
-    host_layout = QHBoxLayout(content_host)
-    host_layout.setContentsMargins(0, 4, 0, 16)
-    host_layout.addStretch(1)
-
     container = QWidget(content_host)
     apply_transparent_surface(container)
     container.setMaximumWidth(860)
     container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-    container_layout = QVBoxLayout(container)
-    container_layout.setContentsMargins(0, 0, 0, 0)
-    container_layout.setSpacing(20)
+    container_layout = vbox(container, margins=0, spacing=20)
 
     _build_result_hero(panel, container, container_layout)
     _build_result_settings(panel, container, container_layout)
     _build_result_mapping(panel, container, container_layout)
 
     container_layout.addStretch(1)
-    host_layout.addWidget(container, 1000)
-    host_layout.addStretch(1)
+    hbox(content_host, margins=(0, 4, 0, 16), items=(None, (container, 1000), None))
 
 
 def _build_result_hero(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
-    hero_widget = QWidget(container)
-    apply_transparent_surface(hero_widget)
-    hero_layout = QHBoxLayout(hero_widget)
-    hero_layout.setContentsMargins(4, 6, 4, 6)
-    hero_layout.setSpacing(16)
-
-    hero_left = QVBoxLayout()
-    hero_left.setContentsMargins(0, 0, 0, 0)
-    hero_left.setSpacing(8)
-
-    hero_top = QHBoxLayout()
-    hero_top.setContentsMargins(0, 0, 0, 0)
-    hero_top.setSpacing(12)
-    panel.hero_metric_label = LargeTitleLabel("0 份", hero_widget)
-    hero_top.addWidget(panel.hero_metric_label)
-
-    panel.hero_badge_slot = QWidget(hero_widget)
+    hero = QWidget(container)
+    apply_transparent_surface(hero)
+    panel.hero_metric_label = LargeTitleLabel("0 份", hero)
+    panel.hero_badge_slot = QWidget(hero)
     apply_transparent_surface(panel.hero_badge_slot)
-    panel.hero_badge_layout = QHBoxLayout(panel.hero_badge_slot)
-    panel.hero_badge_layout.setContentsMargins(0, 0, 0, 0)
-    panel.hero_badge_layout.setSpacing(0)
-    hero_top.addWidget(panel.hero_badge_slot)
+    panel.hero_badge_layout = hbox(panel.hero_badge_slot, margins=0, spacing=0)
+    panel.hero_status_label = StrongBodyLabel("", hero)
 
-    panel.hero_status_label = StrongBodyLabel("", hero_widget)
-    hero_top.addWidget(panel.hero_status_label)
-    hero_top.addStretch(1)
-    hero_left.addLayout(hero_top)
+    panel.file_meta_label = CaptionLabel("", hero)
+    panel.format_meta_label = CaptionLabel("", hero)
+    panel.match_meta_label = CaptionLabel("", hero)
+    panel.meta_sep_1 = VerticalSeparator(hero)
+    panel.meta_sep_2 = VerticalSeparator(hero)
 
-    meta_row = QHBoxLayout()
-    meta_row.setContentsMargins(0, 0, 0, 0)
-    meta_row.setSpacing(10)
-    panel.file_meta_label = CaptionLabel("", hero_widget)
-    panel.format_meta_label = CaptionLabel("", hero_widget)
-    panel.match_meta_label = CaptionLabel("", hero_widget)
-    panel.meta_sep_1 = VerticalSeparator(hero_widget)
-    panel.meta_sep_2 = VerticalSeparator(hero_widget)
-    meta_row.addWidget(panel.file_meta_label)
-    meta_row.addWidget(panel.meta_sep_1)
-    meta_row.addWidget(panel.format_meta_label)
-    meta_row.addWidget(panel.meta_sep_2)
-    meta_row.addWidget(panel.match_meta_label)
-    meta_row.addStretch(1)
-    hero_left.addLayout(meta_row)
-
-    panel.error_detail_label = BodyLabel("", hero_widget)
+    panel.error_detail_label = BodyLabel("", hero)
     panel.error_detail_label.setWordWrap(True)
     panel.error_detail_label.hide()
-    hero_left.addWidget(panel.error_detail_label)
-    hero_layout.addLayout(hero_left, 1)
 
-    hero_actions = QVBoxLayout()
-    hero_actions.setContentsMargins(0, 0, 0, 0)
-    hero_actions.setSpacing(8)
-    hero_actions.addStretch(1)
-    panel.open_wizard_btn = PrimaryPushButton(FluentIcon.EDIT, "处理异常题目", hero_widget)
+    panel.open_wizard_btn = make_button(
+        "处理异常题目", hero, icon=FluentIcon.EDIT, cls=PrimaryPushButton
+    )
     panel.open_wizard_btn.hide()
-    panel.retry_file_btn = PrimaryPushButton(FluentIcon.FOLDER_ADD, "重新选择文件", hero_widget)
+    panel.retry_file_btn = make_button(
+        "重新选择文件", hero, icon=FluentIcon.FOLDER_ADD, cls=PrimaryPushButton
+    )
     panel.retry_file_btn.hide()
-    hero_actions.addWidget(panel.open_wizard_btn)
-    hero_actions.addWidget(panel.retry_file_btn)
-    hero_actions.addStretch(1)
-    hero_layout.addLayout(hero_actions)
 
-    container_layout.addWidget(hero_widget)
+    hero_left = vbox(
+        margins=0,
+        spacing=8,
+        items=(
+            hbox(
+                margins=0,
+                spacing=12,
+                items=(
+                    panel.hero_metric_label,
+                    panel.hero_badge_slot,
+                    panel.hero_status_label,
+                    None,
+                ),
+            ),
+            hbox(
+                margins=0,
+                spacing=10,
+                items=(
+                    panel.file_meta_label,
+                    panel.meta_sep_1,
+                    panel.format_meta_label,
+                    panel.meta_sep_2,
+                    panel.match_meta_label,
+                    None,
+                ),
+            ),
+            panel.error_detail_label,
+        ),
+    )
+    hero_actions = vbox(
+        margins=0, spacing=8, items=(None, panel.open_wizard_btn, panel.retry_file_btn, None)
+    )
+    hbox(hero, margins=(4, 6, 4, 6), spacing=16, items=((hero_left, 1), hero_actions))
+    container_layout.addWidget(hero)
     container_layout.addWidget(HorizontalSeparator(container))
 
 
 def _build_result_settings(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
     panel.settings_group = SettingCardGroup("运行设置", container)
     panel.options_card = ExpandGroupSettingCard(
-        FluentIcon.SETTING,
-        "Excel 读取选项",
-        "自动识别，从第 1 行开始",
-        panel.settings_group,
+        FluentIcon.SETTING, "Excel 读取选项", "自动识别，从第 1 行开始", panel.settings_group
     )
-    options_detail = QWidget(panel.options_card)
-    options_layout = QVBoxLayout(options_detail)
-    options_layout.setContentsMargins(48, 12, 48, 14)
-    options_layout.setSpacing(12)
-
-    format_row = QHBoxLayout()
-    format_row.setContentsMargins(0, 0, 0, 0)
-    format_row.setSpacing(10)
-    format_row.addWidget(BodyLabel("导出格式", options_detail))
-    format_row.addStretch(1)
-    panel.format_combo = ComboBox(options_detail)
-    for value, label in FORMAT_CHOICES:
-        panel.format_combo.addItem(label, userData=value)
-    panel.format_combo.setMinimumWidth(180)
-    format_row.addWidget(panel.format_combo)
-    options_layout.addLayout(format_row)
-
-    start_row = QHBoxLayout()
-    start_row.setContentsMargins(0, 0, 0, 0)
-    start_row.setSpacing(10)
-    start_row.addWidget(BodyLabel("起始数据行", options_detail))
-    start_row.addStretch(1)
-    panel.start_row_spin = NoWheelSpinBox(options_detail)
+    detail = QWidget(panel.options_card)
+    panel.format_combo = populate_combo(
+        ComboBox(detail), ((label, val) for val, label in FORMAT_CHOICES), min_width=180
+    )
+    panel.start_row_spin = NoWheelSpinBox(detail)
     panel.start_row_spin.setRange(1, 999999)
     panel.start_row_spin.setValue(1)
     panel.start_row_spin.setMinimumWidth(140)
-    start_row.addWidget(panel.start_row_spin)
-    options_layout.addLayout(start_row)
-
-    panel.options_card.addGroupWidget(options_detail)
+    vbox(
+        detail,
+        margins=(48, 12, 48, 14),
+        spacing=12,
+        items=(
+            hbox(
+                margins=0,
+                spacing=10,
+                items=(BodyLabel("导出格式", detail), None, panel.format_combo),
+            ),
+            hbox(
+                margins=0,
+                spacing=10,
+                items=(BodyLabel("起始数据行", detail), None, panel.start_row_spin),
+            ),
+        ),
+    )
+    panel.options_card.addGroupWidget(detail)
     panel.options_card.setExpand(False)
     panel.settings_group.addSettingCard(panel.options_card)
     container_layout.addWidget(panel.settings_group)
@@ -298,23 +253,11 @@ def _build_result_settings(panel: Any, container: QWidget, container_layout: QVB
 def _build_result_mapping(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
     panel.mapping_section = QWidget(container)
     apply_transparent_surface(panel.mapping_section)
-    mapping_layout = QVBoxLayout(panel.mapping_section)
-    mapping_layout.setContentsMargins(0, 0, 0, 0)
-    mapping_layout.setSpacing(14)
-    mapping_layout.addWidget(HorizontalSeparator(panel.mapping_section))
-
-    mapping_header = QHBoxLayout()
-    mapping_header.setContentsMargins(0, 0, 0, 0)
-    mapping_header.setSpacing(12)
-    mapping_header.addWidget(StrongBodyLabel("题目匹配详情", panel.mapping_section))
-    mapping_header.addStretch(1)
     panel.filter_segmented = SegmentedWidget(panel.mapping_section)
     panel.filter_segmented.addItem("all", "全部")
     panel.filter_segmented.addItem("issues", "仅异常")
     panel.filter_segmented.setCurrentItem("all")
     panel.filter_segmented.hide()
-    mapping_header.addWidget(panel.filter_segmented)
-    mapping_layout.addLayout(mapping_header)
 
     panel.mapping_table = TableWidget(panel.mapping_section)
     panel.mapping_table.setColumnCount(5)
@@ -325,11 +268,34 @@ def _build_result_mapping(panel: Any, container: QWidget, container_layout: QVBo
     panel.mapping_table.setAlternatingRowColors(True)
     panel.mapping_table.setWordWrap(True)
     panel.mapping_table.setMinimumHeight(280)
-    table_header = panel.mapping_table.horizontalHeader()
-    table_header.setSectionResizeMode(0, table_header.ResizeMode.ResizeToContents)
-    table_header.setSectionResizeMode(1, table_header.ResizeMode.ResizeToContents)
-    table_header.setSectionResizeMode(2, table_header.ResizeMode.ResizeToContents)
-    table_header.setSectionResizeMode(3, table_header.ResizeMode.Stretch)
-    table_header.setSectionResizeMode(4, table_header.ResizeMode.Stretch)
-    mapping_layout.addWidget(panel.mapping_table)
+    header = panel.mapping_table.horizontalHeader()
+    for col, mode in enumerate(
+        (
+            header.ResizeMode.ResizeToContents,
+            header.ResizeMode.ResizeToContents,
+            header.ResizeMode.ResizeToContents,
+            header.ResizeMode.Stretch,
+            header.ResizeMode.Stretch,
+        )
+    ):
+        header.setSectionResizeMode(col, mode)
+
+    vbox(
+        panel.mapping_section,
+        margins=0,
+        spacing=14,
+        items=(
+            HorizontalSeparator(panel.mapping_section),
+            hbox(
+                margins=0,
+                spacing=12,
+                items=(
+                    StrongBodyLabel("题目匹配详情", panel.mapping_section),
+                    None,
+                    panel.filter_segmented,
+                ),
+            ),
+            panel.mapping_table,
+        ),
+    )
     container_layout.addWidget(panel.mapping_section)

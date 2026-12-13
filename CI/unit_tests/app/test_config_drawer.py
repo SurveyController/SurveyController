@@ -19,7 +19,7 @@ def drawer(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(
         config_drawer, "get_legacy_runtime_config_path", lambda: str(tmp_path / "legacy.json")
     )
-    selected = []
+    selected: list[str] = []
     widget = config_drawer.ConfigDrawer(host, selected.append)
     widget._slide_anim.setDuration(0)
     host.show()
@@ -29,50 +29,40 @@ def drawer(qtbot, tmp_path, monkeypatch):
 
 def test_drawer_filters_sorts_and_loads_exact_file(drawer, tmp_path):
     widget, selected = drawer
-    assert widget.empty_label.isVisible()
-    assert not widget.list_widget.isVisible()
+    assert widget.empty_label.isVisible() and not widget.list_widget.isVisible()
     directory = tmp_path / "configs"
     (directory / "example.json").mkdir()
     (directory / "notes.txt").touch()
-    older = tmp_path / "legacy.json"
-    newest = directory / "saved.JSON"
+    older, newest = tmp_path / "legacy.json", directory / "saved.JSON"
     older.write_text("{}", encoding="utf-8")
     newest.write_text("{}", encoding="utf-8")
     os.utime(older, (1000000000, 1000000000))
     widget.refresh()
-    assert widget.list_widget.isVisible()
-    assert not widget.empty_label.isVisible()
-    assert widget.list_widget.count() == 2
-    first = widget.list_widget.item(0)
-    last = widget.list_widget.item(1)
-    assert first.data(Qt.ItemDataRole.UserRole) == str(newest)
-    assert "旧位置" in last.text()
+    assert (
+        widget.list_widget.isVisible(),
+        widget.empty_label.isVisible(),
+        widget.list_widget.count(),
+    ) == (True, False, 2)
+    first, last = widget.list_widget.item(0), widget.list_widget.item(1)
+    assert first.data(Qt.ItemDataRole.UserRole) == str(newest) and "旧位置" in last.text()
     older.unlink()
     widget.list_widget.itemDoubleClicked.emit(last)
-    assert selected == []
-    assert widget.isVisible()
+    assert selected == [] and widget.isVisible()
     widget.list_widget.itemDoubleClicked.emit(first)
-    assert selected == [str(newest)]
-    assert not widget.isVisible()
-    assert not widget._overlay.isVisible()
+    assert selected == [str(newest)] and not widget.isVisible() and not widget._overlay.isVisible()
 
 
-def test_drawer_tracks_parent_size_and_closes_on_overlay_click(drawer, qtbot):
+def test_drawer_tracks_parent_size_and_folder_error_dialog(drawer, qtbot, monkeypatch, tmp_path):
     widget, selected = drawer
     host = widget.parentWidget()
     host.resize(950, 720)
     widget.sync_to_parent()
-    assert widget.geometry().right() == host.rect().right()
-    assert widget.height() == host.height()
-    assert widget._overlay.geometry() == host.rect()
-    qtbot.mouseClick(widget._overlay, Qt.MouseButton.LeftButton)
-    assert not widget.isVisible()
-    assert not widget._overlay.isVisible()
-    assert selected == []
+    assert (
+        widget.geometry().right(),
+        widget.height(),
+        widget._overlay.geometry(),
+    ) == (host.rect().right(), host.height(), host.rect())
 
-
-def test_folder_open_failure_dialog_releases_reference(drawer, qtbot, monkeypatch, tmp_path):
-    widget, _ = drawer
     open_url = Mock(return_value=False)
     monkeypatch.setattr(config_drawer.QDesktopServices, "openUrl", open_url)
     widget.folder_btn.click()
@@ -82,3 +72,6 @@ def test_folder_open_failure_dialog_releases_reference(drawer, qtbot, monkeypatc
     assert dialog.isVisible()
     dialog.reject()
     qtbot.waitUntil(lambda: widget._folder_error_box is None)
+
+    qtbot.mouseClick(widget._overlay, Qt.MouseButton.LeftButton)
+    assert not widget.isVisible() and not widget._overlay.isVisible() and selected == []

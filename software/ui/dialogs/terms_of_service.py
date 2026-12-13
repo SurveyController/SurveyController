@@ -11,43 +11,37 @@ LEGAL_TEXT_FILES = (
 
 
 def _read_legal_text(relative_path: str) -> str:
-
-    full_path = get_resource_path(relative_path)
     try:
-        with open(full_path, encoding="utf-8") as file:
+        with open(get_resource_path(relative_path), encoding="utf-8") as file:
             return file.read().strip()
     except OSError:
         return f"【文件缺失】\n\n未找到条款文件：{relative_path}\n请检查安装包是否完整。"
 
 
 def _load_terms_content() -> str:
-    sections = []
-    for path in LEGAL_TEXT_FILES:
-        lines = _read_legal_text(path).splitlines()
-        sections.append(
-            "\n".join(line for line in lines if not (line.strip() and set(line.strip()) == {"─"}))
+    sections = [
+        "\n".join(
+            line
+            for line in _read_legal_text(path).splitlines()
+            if not (line.strip() and set(line.strip()) == {"─"})
         )
-    return "\n\n".join(section for section in sections if section).strip()
+        for path in LEGAL_TEXT_FILES
+    ]
+    return "\n\n".join(s for s in sections if s).strip()
 
 
 def _resolve_dialog_size(parent) -> QSize:
-
     if parent is not None and parent.width() > 0 and parent.height() > 0:
-        base_width = parent.width()
-        base_height = parent.height()
+        base_w, base_h = parent.width(), parent.height()
+    elif (screen := QGuiApplication.primaryScreen()) is not None:
+        geom = screen.availableGeometry()
+        base_w, base_h = geom.width(), geom.height()
     else:
-        screen = QGuiApplication.primaryScreen()
-        if screen is not None:
-            geometry = screen.availableGeometry()
-            base_width = geometry.width()
-            base_height = geometry.height()
-        else:
-            base_width = 1280
-            base_height = 800
-
-    width = min(920, max(680, int(base_width * 0.78)))
-    height = min(680, max(520, int(base_height * 0.78)))
-    return QSize(width, height)
+        base_w, base_h = 1280, 800
+    return QSize(
+        min(920, max(680, int(base_w * 0.78))),
+        min(680, max(520, int(base_h * 0.78))),
+    )
 
 
 class TermsOfServiceDialog(MessageBoxBase):

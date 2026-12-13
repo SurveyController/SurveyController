@@ -83,9 +83,7 @@ class AsyncSlotRunner:
             update_status=self._update_status,
         )
         self.http_submitter = AsyncHttpSubmitter(
-            config=config,
-            state=state,
-            slot_label=self.slot_label,
+            config=config, state=state, slot_label=self.slot_label
         )
 
     def _update_status(self, status_text: str, *, running: bool = True) -> None:
@@ -155,10 +153,12 @@ class AsyncSlotRunner:
                         task.cancel()
                 await asyncio.gather(acquire_task, stop_task, return_exceptions=True)
         except asyncio.CancelledError:
-            if not acquire_task.cancelled() and acquire_task.exception() is None:
-                token_id = acquire_task.result()
-                if token_id is not None:
-                    await self.scheduler.release(token_id, requeue=False)
+            if (
+                not acquire_task.cancelled()
+                and acquire_task.exception() is None
+                and (token_id := acquire_task.result()) is not None
+            ):
+                await self.scheduler.release(token_id, requeue=False)
             raise
         if acquire_task.cancelled():
             return None
@@ -173,18 +173,20 @@ class AsyncSlotRunner:
         min_wait, max_wait = self.config.submit_interval_range_seconds
         if max_wait <= 0:
             return 0.0
-        if max_wait == min_wait:
-            return float(min_wait)
-        return float(random.uniform(min_wait, max_wait))
+        return (
+            float(min_wait) if max_wait == min_wait else float(random.uniform(min_wait, max_wait))
+        )
 
     def _resolve_finished_status_text(self) -> str:
         if self.run_context.stop_requested():
             try:
-                terminal_category = str(self.state.get_terminal_stop_snapshot()[0] or "").strip()
+                if (
+                    str(self.state.get_terminal_stop_snapshot()[0] or "").strip()
+                    == "target_reached"
+                ):
+                    return "已完成"
             except Exception:
-                terminal_category = ""
-            if terminal_category == "target_reached":
-                return "已完成"
+                pass
         return "已停止"
 
     def _requires_joint_sample(self) -> bool:
@@ -252,20 +254,14 @@ class AsyncSlotRunner:
                 self.run_context.stop_event.set()
             return bool(stopped)
         return handle_submission_verification_error(
-            exc,
-            self.stop_proxy,
-            thread_name=self.slot_label,
-            state=self.state,
+            exc, self.stop_proxy, thread_name=self.slot_label, state=self.state
         )
 
     async def _handle_survey_provider_unavailable_error(
         self, exc: SurveyProviderUnavailableAtRuntimeError
     ) -> bool:
         return handle_survey_provider_unavailable_error(
-            exc,
-            self.stop_proxy,
-            thread_name=self.slot_label,
-            state=self.state,
+            exc, self.stop_proxy, thread_name=self.slot_label, state=self.state
         )
 
     def _block_http_runtime(self, reason: str) -> None:
@@ -283,9 +279,7 @@ class AsyncSlotRunner:
             consume_reverse_fill_attempt=False,
         )
         self.state.mark_terminal_stop(
-            "http_runtime_only",
-            failure_reason=FailureReason.FILL_FAILED.value,
-            message=message,
+            "http_runtime_only", failure_reason=FailureReason.FILL_FAILED.value, message=message
         )
         self.run_context.stop_event.set()
 
@@ -336,9 +330,7 @@ class AsyncSlotRunner:
 
     async def _run_http_runtime(self) -> None:
         self._update_status("HTTP 会话启动", running=True)
-        while True:
-            if await self._should_stop_loop():
-                break
+        while not await self._should_stop_loop():
             token_id = await self._acquire_dispatch_token()
             if token_id is None:
                 break
@@ -350,10 +342,8 @@ class AsyncSlotRunner:
                 if not await self._prepare_round_context():
                     should_requeue_dispatch = False
                     break
-
                 ua_result = await self._run_pre_answer_step_with_joint_lease(
-                    "准备会话",
-                    self._select_session_proxy_and_ua,
+                    "准备会话", self._select_session_proxy_and_ua
                 )
                 if ua_result is JOINT_PRE_ANSWER_TIMEOUT:
                     dispatch_delay_seconds = JOINT_PRE_ANSWER_ATTEMPT_REQUEUE_DELAY_SECONDS
@@ -417,8 +407,7 @@ class AsyncSlotRunner:
                     attempt.begin_submission()
                 attempt.resolve(AttemptState.COMMITTED)
                 self._set_progress_kind(ProgressKind.SUCCEEDED)
-                should_stop = self._mark_http_submit_success()
-                if should_stop or self.run_context.stop_requested():
+                if self._mark_http_submit_success() or self.run_context.stop_requested():
                     should_requeue_dispatch = False
                     break
                 with self.state.lock:
@@ -448,18 +437,19 @@ class AsyncSlotRunner:
                 ):
                     should_requeue_dispatch = False
                     break
-            except AIRuntimeError as exc:
-                if await self._handle_ai_runtime_error(exc):
-                    should_requeue_dispatch = False
-                    break
-                self._release_round_resources(requeue_reverse_fill=True)
-            except SubmissionVerificationRequiredError as exc:
-                if await self._handle_submission_verification_error(exc):
-                    should_requeue_dispatch = False
-                    break
-                self._release_round_resources(requeue_reverse_fill=True)
-            except SurveyProviderUnavailableAtRuntimeError as exc:
-                if await self._handle_survey_provider_unavailable_error(exc):
+            except (
+                AIRuntimeError,
+                SubmissionVerificationRequiredError,
+                SurveyProviderUnavailableAtRuntimeError,
+            ) as exc:
+                stopped = (
+                    await self._handle_ai_runtime_error(exc)
+                    if isinstance(exc, AIRuntimeError)
+                    else await self._handle_submission_verification_error(exc)
+                    if isinstance(exc, SubmissionVerificationRequiredError)
+                    else await self._handle_survey_provider_unavailable_error(exc)
+                )
+                if stopped:
                     should_requeue_dispatch = False
                     break
                 self._release_round_resources(requeue_reverse_fill=True)

@@ -45,6 +45,17 @@ if TYPE_CHECKING:
     from software.ui.widgets.ratio_slider import RatioSlider
     from software.ui.widgets.setting_cards import SliderSettingCard
 
+_UA_SYNC_FIELDS = frozenset(
+    {
+        "allow_weixin",
+        "survey_provider",
+        "random_ua_enabled",
+        "random_ua_ratios",
+        "weixin_random_ua_enabled",
+        "weixin_random_ua_ratios",
+    }
+)
+
 
 class DashboardRunSetupPanel(QWidget):
     backRequested = Signal()
@@ -89,9 +100,8 @@ class DashboardRunSetupPanel(QWidget):
         self.dashboard = dashboard
         self._reverse_fill_mode = False
         self._scheduled_mode = False
-        self.ai_section: RuntimeAISection
         apply_transparent_surface(self)
-        self._build_ui()
+        build_run_setup_ui(self)
         self._bind_events()
         self.dashboard.workbench_state.configChanged.connect(self._on_draft_config_changed)
         self.apply_config(self.dashboard.workbench_state.snapshot())
@@ -108,10 +118,8 @@ class DashboardRunSetupPanel(QWidget):
             ai_system_prompt=ai_config.ai_system_prompt,
         )
 
-    def _build_ui(self) -> None:
-        build_run_setup_ui(self)
-
     def _bind_events(self) -> None:
+        state = self.dashboard.workbench_state
         self.back_btn.clicked.connect(self.backRequested.emit)
         self.save_cfg_btn.clicked.connect(self.saveConfigRequested.emit)
         self.start_btn.clicked.connect(self.startRequested.emit)
@@ -121,54 +129,58 @@ class DashboardRunSetupPanel(QWidget):
         self.random_ip_card.proxyCombo.currentIndexChanged.connect(self._on_proxy_source_changed)
         self.random_ip_card.provinceCombo.currentIndexChanged.connect(self._on_area_changed)
         self.random_ip_card.cityCombo.currentIndexChanged.connect(self._on_area_changed)
-        self.random_ip_card.customApiEdit.editingFinished.connect(self._on_custom_api_finished)
+        self.random_ip_card.customApiEdit.editingFinished.connect(
+            lambda: state.update_settings(
+                custom_proxy_api=self.random_ip_card.customApiEdit.text().strip()
+            )
+        )
 
-        self.target_spin.valueChanged.connect(self._on_target_changed)
-        self.thread_card.slider.valueChanged.connect(self._on_threads_changed)
+        self.target_spin.valueChanged.connect(lambda v: state.update_settings(target=int(v)))
+        self.thread_card.slider.valueChanged.connect(
+            lambda v: state.update_settings(threads=int(v), reverse_fill_threads=int(v))
+        )
         self.interval_start_picker.timeChanged.connect(self._on_interval_changed)
         self.interval_end_picker.timeChanged.connect(self._on_interval_changed)
         self.duration_start_picker.timeChanged.connect(self._on_duration_changed)
         self.duration_end_picker.timeChanged.connect(self._on_duration_changed)
         self.scheduled_ai_review_card.modeChanged.connect(
-            self._on_scheduled_completion_mode_changed
+            lambda m: state.update_settings(
+                scheduled_ai_review_enabled=(m == "ai"),
+                scheduled_wait_manual_completion=(m != "ai"),
+            )
         )
-        self.answer_datetime_card.datetimeWindowChanged.connect(self._on_answer_datetime_changed)
-
+        self.answer_datetime_card.datetimeWindowChanged.connect(
+            lambda w: state.update_settings(answer_datetime_window=tuple(w))
+        )
         self.ua_switch.checkedChanged.connect(self._on_ua_switch_changed)
         self.ua_ratio_slider.valueChanged.connect(self._on_ua_ratio_changed)
         self.reliability_switch.checkedChanged.connect(self._on_reliability_toggled)
         self.alpha_edit.editingFinished.connect(self._on_alpha_finished)
-        self.ai_section.configurationChanged.connect(
-            lambda changes: self.dashboard.workbench_state.update_settings(**changes)
-        )
+        self.ai_section.configurationChanged.connect(lambda c: state.update_settings(**c))
         self.scheduled_ai_review_card.configurationChanged.connect(
-            lambda changes: self.dashboard.workbench_state.update_settings(**changes)
+            lambda c: state.update_settings(**c)
         )
 
     def set_survey_summary(self, title: str, question_count: int) -> None:
         _ = title
-        if self._scheduled_mode:
-            self.summary_label.setText(
-                f"定时抢填模式，已配置 {max(0, int(question_count or 0))} 条预填规则"
-            )
-            return
-        self.summary_label.setText(f"共 {max(0, int(question_count or 0))} 题")
+        count = max(0, int(question_count or 0))
+        self.summary_label.setText(
+            f"定时抢填模式，已配置 {count} 条预填规则" if self._scheduled_mode else f"共 {count} 题"
+        )
 
     def _refresh_conditional_sections(self) -> None:
         refresh_conditional_sections(self)
 
     def apply_runtime_snapshot(self, snapshot: dict[str, Any]) -> None:
-        settings = dict((snapshot or {}).get("settings") or {})
-        random_ip = (snapshot or {}).get("random_ip") or {}
+        data = snapshot or {}
+        settings = dict(data.get("settings") or {})
+        random_ip = data.get("random_ip") or {}
         if "random_ip_enabled" in settings:
             enabled = bool(settings["random_ip_enabled"])
             with QSignalBlocker(self.random_ip_switch):
                 self.random_ip_switch.setChecked(enabled)
             self.random_ip_card._sync_ip_enabled(enabled)
-        running = bool(
-            (snapshot or {}).get("running")
-            or (snapshot or {}).get("initialization", {}).get("active")
-        )
+        running = bool(data.get("running") or data.get("initialization", {}).get("active"))
         self.thread_card.setEnabled(not running)
         self._refresh_quota_subtitle()
         loading = bool(random_ip.get("loading"))
@@ -183,8 +195,9 @@ class DashboardRunSetupPanel(QWidget):
         refresh_quota_subtitle(self)
 
     def _on_get_quota_clicked(self) -> None:
-        future = cast(Any, self.window())._open_quota_redeem_dialog_async()
-        future.add_done_callback(lambda _future: self._refresh_quota_subtitle())
+        cast(Any, self.window())._open_quota_redeem_dialog_async().add_done_callback(
+            lambda _f: self._refresh_quota_subtitle()
+        )
 
     def _on_random_ip_toggled(self, checked: bool) -> None:
         controller = self.dashboard.controller
@@ -209,50 +222,31 @@ class DashboardRunSetupPanel(QWidget):
 
     def _on_area_changed(self) -> None:
         self.dashboard.workbench_state.update_settings(
-            proxy_area_code=self.random_ip_card.get_area_code(),
+            proxy_area_code=self.random_ip_card.get_area_code()
         )
-
-    def _on_custom_api_finished(self) -> None:
-        self.dashboard.workbench_state.update_settings(
-            custom_proxy_api=self.random_ip_card.customApiEdit.text().strip(),
-        )
-
-    def _on_target_changed(self, value: int) -> None:
-        self.dashboard.workbench_state.update_settings(target=int(value))
 
     def set_scheduled_mode(self, enabled: bool) -> None:
         self._scheduled_mode = bool(enabled)
-        if self._scheduled_mode:
+        sched = self._scheduled_mode
+        if sched:
             self._reverse_fill_mode = False
-            self.target_card.setVisible(False)
-            self.thread_card.setVisible(False)
-            self.interval_row_widget.setVisible(False)
-            self.timing_card.card.setContent("配置单份问卷的作答时长（可设为 0 秒立即提交）")
+        for w in (self.target_card, self.thread_card, self.interval_row_widget, self.quality_group):
+            w.setVisible(not sched)
+        self.scheduled_ai_review_card.setVisible(sched)
+        self.timing_card.card.setContent(
+            "配置单份问卷的作答时长（可设为 0 秒立即提交）"
+            if sched
+            else "配置提交间隔与单份问卷作答时长"
+        )
+        self.back_btn.setToolTip("返回修改定时预填规则" if sched else "返回修改题目配置")
+        self.start_btn.setText("开始定时等待并自动提交" if sched else "开始执行")
+        if sched:
             self.timing_card.setExpand(True)
-            self.scheduled_ai_review_card.setVisible(True)
             self.scheduled_ai_review_card.apply_config(self.dashboard.workbench_state.snapshot())
             self.answer_datetime_card.setVisible(False)
-            self.quality_group.setVisible(False)
             self.ai_section_container.setVisible(False)
-            self.back_btn.setToolTip("返回修改定时预填规则")
-            self.start_btn.setText("开始定时等待并自动提交")
         else:
-            self.target_card.setVisible(True)
-            self.thread_card.setVisible(True)
-            self.interval_row_widget.setVisible(True)
-            self.timing_card.card.setContent("配置提交间隔与单份问卷作答时长")
-            self.scheduled_ai_review_card.setVisible(False)
-            self.quality_group.setVisible(True)
-            self.back_btn.setToolTip("返回修改题目配置")
-            self.start_btn.setText("开始执行")
             self._refresh_conditional_sections()
-
-    def _on_scheduled_completion_mode_changed(self, mode: str) -> None:
-        is_ai = mode == "ai"
-        self.dashboard.workbench_state.update_settings(
-            scheduled_ai_review_enabled=is_ai,
-            scheduled_wait_manual_completion=not is_ai,
-        )
 
     def set_reverse_fill_mode(self, enabled: bool, target_num: int = 0) -> None:
         if self._scheduled_mode:
@@ -260,72 +254,52 @@ class DashboardRunSetupPanel(QWidget):
             return
         self._reverse_fill_mode = bool(enabled)
         if self._reverse_fill_mode:
-            effective = max(1, int(target_num or 1))
             with QSignalBlocker(self.target_spin):
-                self.target_spin.setValue(effective)
-            self.target_spin.setEnabled(False)
-            self.target_card.setContent("由 Excel 有效样本数自动决定")
-            self.reliability_card.setVisible(False)
-        else:
-            self.target_spin.setEnabled(True)
-            self.target_card.setContent("设置本次要提交的问卷数量")
-            self.reliability_card.setVisible(True)
-
-    def _on_threads_changed(self, value: int) -> None:
-        threads_val = int(value)
-        self.dashboard.workbench_state.update_settings(
-            threads=threads_val,
-            reverse_fill_threads=threads_val,
+                self.target_spin.setValue(max(1, int(target_num or 1)))
+        self.target_spin.setEnabled(not self._reverse_fill_mode)
+        self.target_card.setContent(
+            "由 Excel 有效样本数自动决定" if self._reverse_fill_mode else "设置本次要提交的问卷数量"
         )
+        self.reliability_card.setVisible(not self._reverse_fill_mode)
+
+    def _sync_duration_range(self, start_picker: Any, end_picker: Any, field: str) -> None:
+        low, high = start_picker.getDurationSeconds(), end_picker.getDurationSeconds()
+        if high < low:
+            high = low
+            with QSignalBlocker(end_picker):
+                end_picker.setDurationSeconds(high)
+        self.dashboard.workbench_state.update_settings(**{field: (low, high)})
 
     def _on_interval_changed(self, _time: QTime) -> None:
-        low = self.interval_start_picker.getDurationSeconds()
-        high = self.interval_end_picker.getDurationSeconds()
-        if high < low:
-            high = low
-            with QSignalBlocker(self.interval_end_picker):
-                self.interval_end_picker.setDurationSeconds(high)
-        self.dashboard.workbench_state.update_settings(submit_interval=(low, high))
+        self._sync_duration_range(
+            self.interval_start_picker, self.interval_end_picker, "submit_interval"
+        )
 
     def _on_duration_changed(self, _time: QTime) -> None:
-        low = self.duration_start_picker.getDurationSeconds()
-        high = self.duration_end_picker.getDurationSeconds()
-        if high < low:
-            high = low
-            with QSignalBlocker(self.duration_end_picker):
-                self.duration_end_picker.setDurationSeconds(high)
-        self.dashboard.workbench_state.update_settings(answer_duration=(low, high))
-
-    def _on_answer_datetime_changed(self, window: tuple[str, str]) -> None:
-        self.dashboard.workbench_state.update_settings(answer_datetime_window=tuple(window))
+        self._sync_duration_range(
+            self.duration_start_picker, self.duration_end_picker, "answer_duration"
+        )
 
     def _on_ua_switch_changed(self, checked: bool) -> None:
         state = self.dashboard.workbench_state
-        if state.weixin_only:
-            state.update_settings(weixin_random_ua_enabled=checked)
-        else:
-            state.update_settings(random_ua_enabled=checked)
+        key = "weixin_random_ua_enabled" if state.weixin_only else "random_ua_enabled"
+        state.update_settings(**{key: checked})
 
     def _on_ua_ratio_changed(self, ratios: dict[str, int]) -> None:
         state = self.dashboard.workbench_state
-        if state.weixin_only:
-            state.update_settings(weixin_random_ua_ratios=ratios)
-        else:
-            state.update_settings(random_ua_ratios=ratios)
+        key = "weixin_random_ua_ratios" if state.weixin_only else "random_ua_ratios"
+        state.update_settings(**{key: ratios})
 
     def _on_reliability_toggled(self, checked: bool) -> None:
         set_widget_enabled_with_opacity(self.reliability_container, bool(checked))
         self.dashboard.workbench_state.update_settings(reliability_mode_enabled=bool(checked))
 
-    def _current_alpha_value(self) -> float:
+    def _on_alpha_finished(self) -> None:
         try:
             val = float(self.alpha_edit.text().strip() or "0.85")
         except ValueError:
             val = 0.85
-        return max(0.50, min(0.99, val))
-
-    def _on_alpha_finished(self) -> None:
-        alpha = self._current_alpha_value()
+        alpha = max(0.50, min(0.99, val))
         self.alpha_edit.setText(f"{alpha:.2f}")
         self.dashboard.workbench_state.update_settings(psycho_target_alpha=alpha)
 
@@ -361,14 +335,7 @@ class DashboardRunSetupPanel(QWidget):
         apply_config_to_panel(self, cfg)
 
     def _on_draft_config_changed(self, cfg: RuntimeConfig, changed_fields: frozenset[str]) -> None:
-        if changed_fields & {
-            "allow_weixin",
-            "survey_provider",
-            "random_ua_enabled",
-            "random_ua_ratios",
-            "weixin_random_ua_enabled",
-            "weixin_random_ua_ratios",
-        }:
+        if changed_fields & _UA_SYNC_FIELDS:
             apply_user_agent_config(self, cfg)
 
     def get_reliability_mode_enabled(self) -> bool:

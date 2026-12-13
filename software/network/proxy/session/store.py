@@ -29,10 +29,6 @@ def _token_store_supported() -> bool:
     return sys.platform == "win32"
 
 
-def load_access_token() -> str:
-    return _load_token(_TOKEN_KEY)
-
-
 def _load_token(key: str) -> str:
     if not _token_store_supported():
         return ""
@@ -42,6 +38,18 @@ def _load_token(key: str) -> str:
     if result.status != "ok":
         raise RandomIPAuthError("session_store_unavailable")
     return result.value
+
+
+def _persist_token(key: str, token: str) -> None:
+    if not _token_store_supported():
+        return
+    set_secret(key, token) if token else delete_secret(key)
+    if _load_token(key) != token:
+        raise RandomIPAuthError(f"session_persist_failed:{key.rsplit('/', 1)[-1]}")
+
+
+def load_access_token() -> str:
+    return _load_token(_TOKEN_KEY)
 
 
 def persist_access_token(token: str) -> None:
@@ -56,17 +64,6 @@ def persist_activation_token(token: str) -> None:
     if token and not _token_store_supported():
         raise RandomIPAuthError("session_store_unavailable")
     _persist_token(_ACTIVATION_TOKEN_KEY, token)
-
-
-def _persist_token(key: str, token: str) -> None:
-    if not _token_store_supported():
-        return
-    if token:
-        set_secret(key, token)
-    else:
-        delete_secret(key)
-    if _load_token(key) != token:
-        raise RandomIPAuthError(f"session_persist_failed:{key.rsplit('/', 1)[-1]}")
 
 
 def load_session(settings: Any, build_device_id: Callable[[], str]) -> RandomIPSession:
@@ -84,11 +81,10 @@ def load_session(settings: Any, build_device_id: Callable[[], str]) -> RandomIPS
     remaining, total, used = _normalize_quota_state(
         remaining_quota=remaining, total_quota=total, used_quota=used
     )
-    access_token = load_access_token() if user_id > 0 else ""
     return RandomIPSession(
         device_id=device_id,
         user_id=user_id,
-        access_token=access_token,
+        access_token=load_access_token() if user_id > 0 else "",
         remaining_quota=remaining,
         total_quota=total,
         used_quota=used,
@@ -116,10 +112,11 @@ def persist_session(settings: Any, session: RandomIPSession, *, verify: bool = F
     if verify:
         for key, value in values.items():
             actual = settings.value(settings_key(key))
-            if key == "quota_known":
-                matches = _to_optional_bool(actual) == value
-            else:
-                matches = str(actual) == str(value)
+            matches = (
+                _to_optional_bool(actual) == value
+                if key == "quota_known"
+                else str(actual) == str(value)
+            )
             if not matches:
                 raise RandomIPAuthError(f"session_persist_failed:settings.{key}")
 

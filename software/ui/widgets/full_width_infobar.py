@@ -16,14 +16,14 @@ class FullWidthInfoBar(InfoBar):
         parent=None,
     ):
         super().__init__(
-            icon=icon,
-            title=str(title or ""),
-            content=str(content or ""),
-            orient=orient,
-            isClosable=isClosable,
-            duration=duration,
-            position=position,
-            parent=parent,
+            icon,
+            str(title or ""),
+            str(content or ""),
+            orient,
+            isClosable,
+            duration,
+            position,
+            parent,
         )
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         self.setMinimumWidth(0)
@@ -38,10 +38,9 @@ class FullWidthInfoBar(InfoBar):
         self._adjustText()
 
     def _adjustText(self):
-        self.titleLabel.setText(str(self.title or ""))
-        self.titleLabel.setVisible(bool(self.title))
-        self.contentLabel.setText(str(self.content or ""))
-        self.contentLabel.setVisible(bool(self.content))
+        for label, value in ((self.titleLabel, self.title), (self.contentLabel, self.content)):
+            label.setText(str(value or ""))
+            label.setVisible(bool(value))
         self.updateGeometry()
 
     def setContent(self, content):

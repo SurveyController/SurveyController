@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 import os
-import tempfile
+from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 import software.logging.log_utils as log_utils
 from software.logging.log_utils import (
@@ -15,122 +17,83 @@ from software.logging.log_utils import (
 )
 
 
-class LogUtilsTests:
-    def teardown_method(self, _method) -> None:
-        reset_deduped_log_message("test_random_ip_sync_failure")
-        handler = getattr(log_utils, "_SESSION_LOG_HANDLER", None)
-        if handler is not None:
-            handler.close()
-        log_utils._SESSION_LOG_HANDLER = None
-        log_utils._SESSION_LOG_PATH = ""
-        log_utils._DELETE_SESSION_LOG_ON_SHUTDOWN = False
+@pytest.fixture(autouse=True)
+def _cleanup_session_log():
+    yield
+    reset_deduped_log_message("test_random_ip_sync_failure")
+    if handler := getattr(log_utils, "_SESSION_LOG_HANDLER", None):
+        handler.close()
+    log_utils._SESSION_LOG_HANDLER = None
+    log_utils._SESSION_LOG_PATH = ""
+    log_utils._DELETE_SESSION_LOG_ON_SHUTDOWN = False
 
-    def test_export_full_log_to_file_prefers_session_log_file(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            source_path = os.path.join(temp_dir, "session.log")
-            target_path = os.path.join(temp_dir, "exported.log")
-            handler = logging.FileHandler(source_path, mode="a", encoding="utf-8")
-            try:
-                handler.stream.write("第一行\n第二行\n")
-                handler.flush()
-                log_utils._SESSION_LOG_HANDLER = handler
-                log_utils._SESSION_LOG_PATH = source_path
-                exported_path = export_full_log_to_file(
-                    temp_dir,
-                    target_path,
-                    fallback_records=[LogBufferEntry(text="缓冲区内容", category="INFO")],
-                )
-                assert exported_path == target_path
-                with open(target_path, encoding="utf-8") as file:
-                    assert file.read() == "第一行\n第二行\n"
-            finally:
-                handler.close()
-                log_utils._SESSION_LOG_HANDLER = None
-                log_utils._SESSION_LOG_PATH = ""
 
-    def test_export_full_log_to_file_falls_back_to_buffer_records(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            target_path = os.path.join(temp_dir, "buffer.log")
-            exported_path = export_full_log_to_file(
-                temp_dir,
-                target_path,
-                fallback_records=[
-                    LogBufferEntry(text="缓冲一", category="INFO"),
-                    LogBufferEntry(text="缓冲二", category="WARNING"),
-                ],
-            )
-            assert exported_path == target_path
-            with open(target_path, encoding="utf-8") as file:
-                assert file.read() == "缓冲一\n缓冲二"
+def test_export_full_log_to_file_prefers_session_file_and_falls_back_to_buffer(
+    tmp_path: Path,
+) -> None:
+    source, target = tmp_path / "session.log", tmp_path / "exported.log"
+    handler = logging.FileHandler(source, mode="a", encoding="utf-8")
+    handler.stream.write("第一行\n第二行\n")
+    handler.flush()
+    log_utils._SESSION_LOG_HANDLER, log_utils._SESSION_LOG_PATH = handler, str(source)
+    exported = export_full_log_to_file(
+        str(tmp_path),
+        str(target),
+        fallback_records=[LogBufferEntry(text="缓冲区内容", category="INFO")],
+    )
+    assert exported == str(target) and target.read_text(encoding="utf-8") == "第一行\n第二行\n"
+    handler.close()
+    log_utils._SESSION_LOG_HANDLER, log_utils._SESSION_LOG_PATH = None, ""
 
-    def test_prune_session_log_files_keeps_recent_files_only(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            logs_dir = os.path.join(temp_dir, "logs")
-            os.makedirs(logs_dir, exist_ok=True)
-            retained_names = []
-            for index in range(3):
-                name = f"session_20250101_00000{index}.log"
-                path = os.path.join(logs_dir, name)
-                with open(path, "w", encoding="utf-8") as file:
-                    file.write(name)
-                os.utime(path, (100 + index, 100 + index))
-                retained_names.append(name)
-            removed_count = prune_session_log_files(temp_dir, 2)
-            assert removed_count == 1
-            assert not os.path.exists(os.path.join(logs_dir, retained_names[0]))
-            assert os.path.exists(os.path.join(logs_dir, retained_names[1]))
-            assert os.path.exists(os.path.join(logs_dir, retained_names[2]))
+    buf_target = tmp_path / "buffer.log"
+    exported2 = export_full_log_to_file(
+        str(tmp_path),
+        str(buf_target),
+        fallback_records=[
+            LogBufferEntry(text="缓冲一", category="INFO"),
+            LogBufferEntry(text="缓冲二", category="WARNING"),
+        ],
+    )
+    assert (
+        exported2 == str(buf_target) and buf_target.read_text(encoding="utf-8") == "缓冲一\n缓冲二"
+    )
 
-    def test_finalize_session_log_persistence_exports_last_session_and_prunes_history_when_enabled(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            logs_dir = os.path.join(temp_dir, "logs")
-            os.makedirs(logs_dir, exist_ok=True)
-            source_path = os.path.join(logs_dir, "session_20250101_000003.log")
-            handler = logging.FileHandler(source_path, mode="a", encoding="utf-8")
-            try:
-                handler.stream.write("本次日志\n")
-                handler.flush()
-                log_utils._SESSION_LOG_HANDLER = handler
-                log_utils._SESSION_LOG_PATH = source_path
-                stale_paths = []
-                for index in range(2):
-                    stale_path = os.path.join(logs_dir, f"session_20250101_00000{index}.log")
-                    with open(stale_path, "w", encoding="utf-8") as file:
-                        file.write("旧日志\n")
-                    os.utime(stale_path, (100 + index, 100 + index))
-                    stale_paths.append(stale_path)
-                os.utime(source_path, (200, 200))
-                with patch(
-                    "software.logging.log_utils.get_auto_save_log_settings", return_value=(True, 2)
-                ):
-                    finalize_session_log_persistence(temp_dir)
-                last_session_path = os.path.join(logs_dir, "last_session.log")
-                assert os.path.exists(last_session_path)
-                with open(last_session_path, encoding="utf-8") as file:
-                    assert file.read() == "本次日志\n"
-                assert os.path.exists(source_path)
-                assert os.path.exists(stale_paths[1])
-                assert not os.path.exists(stale_paths[0])
-                assert not log_utils._DELETE_SESSION_LOG_ON_SHUTDOWN
-            finally:
-                handler.close()
-                log_utils._SESSION_LOG_HANDLER = None
-                log_utils._SESSION_LOG_PATH = ""
 
-    def test_finalize_session_log_persistence_marks_session_for_deletion_when_disabled(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            logs_dir = os.path.join(temp_dir, "logs")
-            os.makedirs(logs_dir, exist_ok=True)
-            last_session_path = os.path.join(logs_dir, "last_session.log")
-            with open(last_session_path, "w", encoding="utf-8") as file:
-                file.write("旧的上次日志\n")
-            with patch(
-                "software.logging.log_utils.get_auto_save_log_settings", return_value=(False, 10)
-            ):
-                finalize_session_log_persistence(temp_dir)
-            assert not os.path.exists(last_session_path)
-            assert log_utils._DELETE_SESSION_LOG_ON_SHUTDOWN
+def test_prune_session_log_files_keeps_recent_files_only(tmp_path: Path) -> None:
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+    files = []
+    for i in range(3):
+        p = logs_dir / f"session_20250101_00000{i}.log"
+        p.write_text(p.name, encoding="utf-8")
+        os.utime(p, (100 + i, 100 + i))
+        files.append(p)
+    assert prune_session_log_files(str(tmp_path), 2) == 1
+    assert not files[0].exists() and files[1].exists() and files[2].exists()
+
+
+def test_finalize_session_log_persistence_enabled_and_disabled(tmp_path: Path) -> None:
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir()
+    source = logs_dir / "session_20250101_000003.log"
+    handler = logging.FileHandler(source, mode="a", encoding="utf-8")
+    handler.stream.write("本次日志\n")
+    handler.flush()
+    log_utils._SESSION_LOG_HANDLER, log_utils._SESSION_LOG_PATH = handler, str(source)
+    stale = []
+    for i in range(2):
+        p = logs_dir / f"session_20250101_00000{i}.log"
+        p.write_text("旧日志\n", encoding="utf-8")
+        os.utime(p, (100 + i, 100 + i))
+        stale.append(p)
+    os.utime(source, (200, 200))
+    with patch("software.logging.log_utils.get_auto_save_log_settings", return_value=(True, 2)):
+        finalize_session_log_persistence(str(tmp_path))
+    last = logs_dir / "last_session.log"
+    assert last.read_text(encoding="utf-8") == "本次日志\n"
+    assert source.exists() and stale[1].exists() and not stale[0].exists()
+    assert not log_utils._DELETE_SESSION_LOG_ON_SHUTDOWN
+
+    with patch("software.logging.log_utils.get_auto_save_log_settings", return_value=(False, 10)):
+        finalize_session_log_persistence(str(tmp_path))
+    assert not last.exists() and log_utils._DELETE_SESSION_LOG_ON_SHUTDOWN

@@ -4,10 +4,9 @@ import pytest
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
-from CI.unit_tests.application.fakes import FakeEngine, Harness
+from CI.unit_tests.application.fakes import Harness, make_parse_service
 from software.application.run_plan import prepare_run_config
 from software.application.run_state_store import RunStateStore
-from software.application.survey_parse_service import SurveyParseService
 from software.core.config.schema import RuntimeConfig
 from software.io.config.store import load_config, save_config
 
@@ -18,26 +17,22 @@ def test_run_limits_and_flags_survive_storage_and_preparation(tmp_path):
         '{"threads":-5,"target":-3,"submit_interval":[8,-6],"max_submit_attempts":1,"fail_stop_enabled":"false","pause_on_aliyun_captcha":"0","reliability_mode_enabled":"off"}',
         encoding="utf-8",
     )
-    config = load_config(file, strict=True)
-    save_config(config, file)
+    save_config(load_config(file, strict=True), file)
     restored = prepare_run_config(load_config(file, strict=True))
-    assert restored.max_submit_attempts == 1
-    assert restored.target == restored.threads == 1
+    assert (restored.max_submit_attempts, restored.target, restored.threads) == (1, 1, 1)
     assert restored.submit_interval == (8, 8)
-    assert not restored.fail_stop_enabled
-    assert not restored.pause_on_aliyun_captcha
-    assert not restored.reliability_mode_enabled
+    assert not any(
+        (
+            restored.fail_stop_enabled,
+            restored.pause_on_aliyun_captcha,
+            restored.reliability_mode_enabled,
+        )
+    )
 
 
 @pytest.mark.parametrize("url", ["", "https://example.com", None])
 def test_reset_clears_survey_and_schedule(url):
-    state = RunStateStore()
-    service = SurveyParseService(
-        async_engine_client=FakeEngine(),
-        state_store=state,
-        emit_event=lambda _: None,
-        dispatch_async=lambda f: f(),
-    )
+    service, state, _ = make_parse_service()
     state.apply_survey_patch(
         {
             "phase": "scheduled",
@@ -53,16 +48,21 @@ def test_reset_clears_survey_and_schedule(url):
         service.hydrate_from_config(RuntimeConfig())
     else:
         service.parse_survey(url)
-    snapshot = state.get_survey_snapshot()
-    assert snapshot["error_code"] == (
+    snap = state.get_survey_snapshot()
+    assert snap["error_code"] == (
         "" if url is None else "url_unsupported" if url else "url_required"
     )
-    assert not snapshot["survey_title"]
-    assert not snapshot["scheduled_opens_at"]
-    assert not snapshot["scheduled_server_offset_seconds"]
-    assert not snapshot["questions_info"]
-    assert not snapshot["has_question_entries"]
-    assert not snapshot["question_entries"]
+    assert not any(
+        snap[k]
+        for k in (
+            "survey_title",
+            "scheduled_opens_at",
+            "scheduled_server_offset_seconds",
+            "questions_info",
+            "has_question_entries",
+            "question_entries",
+        )
+    )
 
 
 def test_snapshot_isolates_empty_and_nested_fields():
@@ -77,23 +77,21 @@ def test_snapshot_isolates_empty_and_nested_fields():
             ],
         }
     )
-    snapshot = state.get_survey_snapshot()
-    snapshot["questions_info"][0].option_texts.append("新")
-    snapshot["questions_info"][0].jump_rules.append({})
-    snapshot["question_entries"][0].location_parts.append("新")
-    snapshot["question_entries"][0].multi_text_blank_int_ranges[0].append(3)
-    current = state.get_survey_snapshot()
-    assert current["questions_info"][0].option_texts == []
-    assert current["questions_info"][0].jump_rules == []
-    assert current["question_entries"][0].location_parts == []
-    assert current["question_entries"][0].multi_text_blank_int_ranges == [[1, 2]]
+    snap = state.get_survey_snapshot()
+    snap["questions_info"][0].option_texts.append("新")
+    snap["questions_info"][0].jump_rules.append({})
+    snap["question_entries"][0].location_parts.append("新")
+    snap["question_entries"][0].multi_text_blank_int_ranges[0].append(3)
+    cur = state.get_survey_snapshot()
+    assert cur["questions_info"][0].option_texts == []
+    assert cur["questions_info"][0].jump_rules == []
+    assert cur["question_entries"][0].location_parts == []
+    assert cur["question_entries"][0].multi_text_blank_int_ranges == [[1, 2]]
 
 
 @pytest.mark.parametrize("outcome", [True, False, "exception"])
 def test_shutdown_reports_worker_result(monkeypatch, outcome):
-    service = Harness().service
-    started = Event()
-    release = Event()
+    service, started, release = Harness().service, Event(), Event()
 
     def shutdown(*, timeout_seconds):
         started.set()
@@ -114,11 +112,11 @@ def test_shutdown_reports_worker_result(monkeypatch, outcome):
 
 def test_shutdown_propagates_engine_failure(monkeypatch):
     harness = Harness()
-
-    def fail(*, timeout):
-        raise RuntimeError("关闭失败")
-
-    monkeypatch.setattr(harness.engine, "shutdown", fail)
+    monkeypatch.setattr(
+        harness.engine,
+        "shutdown",
+        lambda *, timeout: (_ for _ in ()).throw(RuntimeError("关闭失败")),
+    )
     assert not harness.service.shutdown_for_close()
 
 
@@ -129,9 +127,9 @@ def test_runtime_snapshot_owns_nested_patch():
     patch["threads"]["rows"][0]["values"].append(1)
     first["threads"]["rows"][0]["values"].append(2)
     first["progress_kind"]["stage"] = "end"
-    snapshot = store.get_runtime_snapshot()
-    assert snapshot["threads"]["rows"][0]["values"] == []
-    assert snapshot["progress_kind"]["stage"] == "start"
+    snap = store.get_runtime_snapshot()
+    assert snap["threads"]["rows"][0]["values"] == []
+    assert snap["progress_kind"]["stage"] == "start"
 
 
 def test_invalid_attempt_limit_is_not_treated_as_unlimited(tmp_path):

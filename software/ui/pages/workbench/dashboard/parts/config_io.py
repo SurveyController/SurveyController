@@ -18,19 +18,12 @@ class DashboardConfigIOMixin:
         workbench_state: Any
         strategy_page: Any
         _survey_title: str
+        open_run_setup_step: Any
 
         def _toast(
-            self,
-            text: str,
-            level: str = "info",
-            duration: int = 2000,
-            show_progress: bool = False,
+            self, text: str, level: str = "info", duration: int = 2000, show_progress: bool = False
         ) -> Any: ...
-        def apply_config(self, cfg: Any) -> None: ...
-        def update_question_meta(self, title: str, count: int) -> None: ...
         def window(self) -> Any: ...
-
-        open_run_setup_step: Any
 
     @staticmethod
     def _format_load_config_error(exc: Exception) -> str:
@@ -48,13 +41,7 @@ class DashboardConfigIOMixin:
     def _on_show_config_list(self):
         try:
             self.config_drawer.open_drawer()
-            log_action(
-                "UI",
-                "open_config_list",
-                "config_list_btn",
-                "dashboard",
-                result="opened",
-            )
+            log_action("UI", "open_config_list", "config_list_btn", "dashboard", result="opened")
         except Exception as exc:
             log_action(
                 "UI",
@@ -69,34 +56,18 @@ class DashboardConfigIOMixin:
 
     def _on_load_config(self):
         configs_dir = get_user_config_directory()
-        if not os.path.exists(configs_dir):
-            os.makedirs(configs_dir, exist_ok=True)
+        os.makedirs(configs_dir, exist_ok=True)
         path, _ = QFileDialog.getOpenFileName(
-            cast(QWidget, self),
-            "载入配置",
-            configs_dir,
-            "JSON 文件 (*.json);;所有文件 (*.*)",
+            cast(QWidget, self), "载入配置", configs_dir, "JSON 文件 (*.json);;所有文件 (*.*)"
         )
         if not path:
-            log_action(
-                "CONFIG",
-                "load_config",
-                "load_cfg_btn",
-                "dashboard",
-                result="cancelled",
-            )
+            log_action("CONFIG", "load_config", "load_cfg_btn", "dashboard", result="cancelled")
             return
         self._load_config_from_path(path)
 
     def _load_config_from_path(self, path: str):
         if not path:
-            log_action(
-                "CONFIG",
-                "load_config",
-                "load_cfg_btn",
-                "dashboard",
-                result="cancelled",
-            )
+            log_action("CONFIG", "load_config", "load_cfg_btn", "dashboard", result="cancelled")
             return
         if not os.path.exists(path):
             log_action(
@@ -106,10 +77,7 @@ class DashboardConfigIOMixin:
                 "dashboard",
                 result="failed",
                 level=logging.WARNING,
-                payload={
-                    "reason": "missing_file",
-                    "file": os.path.basename(path),
-                },
+                payload={"reason": "missing_file", "file": os.path.basename(path)},
             )
             self._toast("文件不存在，可能已被删除", "warning")
             return
@@ -127,7 +95,6 @@ class DashboardConfigIOMixin:
                 payload={"file": os.path.basename(path)},
                 detail=exc,
             )
-            logging.error("手动载入配置失败: %s", exc, exc_info=True)
             self._toast(self._format_load_config_error(exc), "error")
             return
 
@@ -148,29 +115,15 @@ class DashboardConfigIOMixin:
         cfg = self.window().workbench.build_current_config_snapshot()
         configs_dir = get_user_config_directory()
         os.makedirs(configs_dir, exist_ok=True)
-        default_name = build_default_config_filename(self._survey_title)
-        default_path = os.path.join(configs_dir, default_name)
+        default_path = os.path.join(configs_dir, build_default_config_filename(self._survey_title))
         path, _ = QFileDialog.getSaveFileName(
-            cast(QWidget, self),
-            "保存配置",
-            default_path,
-            "JSON 文件 (*.json);;所有文件 (*.*)",
+            cast(QWidget, self), "保存配置", default_path, "JSON 文件 (*.json);;所有文件 (*.*)"
         )
         if not path:
-            log_action(
-                "CONFIG",
-                "save_config",
-                "save_cfg_btn",
-                "dashboard",
-                result="cancelled",
-            )
+            log_action("CONFIG", "save_config", "save_cfg_btn", "dashboard", result="cancelled")
             return
         try:
-            self.controller.save_current_config(
-                path,
-                config=cfg,
-                include_secrets=True,
-            )
+            self.controller.save_current_config(path, config=cfg, include_secrets=True)
             log_action(
                 "CONFIG",
                 "save_config",

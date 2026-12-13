@@ -6,27 +6,8 @@ from shiboken6 import isValid
 
 
 class InfoBar(FluentInfoBar):
-    def __init__(
-        self,
-        icon,
-        title,
-        content,
-        orient=Qt.Orientation.Horizontal,
-        isClosable=True,
-        duration=1000,
-        position=InfoBarPosition.TOP_RIGHT,
-        parent=None,
-    ):
-        super().__init__(
-            icon=icon,
-            title=title,
-            content=content,
-            orient=orient,
-            isClosable=isClosable,
-            duration=duration,
-            position=position,
-            parent=parent,
-        )
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
         self.hBoxLayout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
 
     def _adjustText(self):
@@ -36,10 +17,10 @@ class InfoBar(FluentInfoBar):
         if self.orient == Qt.Orientation.Horizontal and self.title:
             title_w = self.titleLabel.fontMetrics().horizontalAdvance(self.title)
             avail = max(110, avail - min(title_w + 16, avail // 2))
-        title_chars = max(int((max_w - 120) / 7), 16)
-        content_chars = max(int(avail / 7), 16)
-        self.titleLabel.setText(TextWrap.wrap(self.title, title_chars, False)[0])
-        self.contentLabel.setText(TextWrap.wrap(self.content, content_chars, False)[0])
+        self.titleLabel.setText(
+            TextWrap.wrap(self.title, max(int((max_w - 120) / 7), 16), False)[0]
+        )
+        self.contentLabel.setText(TextWrap.wrap(self.content, max(int(avail / 7), 16), False)[0])
         self.adjustSize()
 
     @classmethod
@@ -56,37 +37,21 @@ class InfoBar(FluentInfoBar):
     ):
         if parent is None:
             raise ValueError("通知必须指定所属窗口")
-        target_parent = parent if position == InfoBarPosition.NONE else (parent.window() or parent)
-        w = cls(
-            icon,
-            title,
-            content,
-            orient=orient,
-            isClosable=isClosable,
-            duration=duration,
-            position=position,
-            parent=target_parent,
-        )
+        target = parent if position == InfoBarPosition.NONE else (parent.window() or parent)
+        w = cls(icon, title, content, orient, isClosable, duration, position, target)
         w.show()
         return w
 
 
 def show_message_bar(
-    *,
-    parent,
-    message,
-    level="info",
-    title="",
-    position=InfoBarPosition.TOP,
-    duration=2000,
+    *, parent, message, level="info", title="", position=InfoBarPosition.TOP, duration=2000
 ):
-    kind = str(level or "info").strip().lower()
     factory = {
         "success": InfoBar.success,
         "warning": InfoBar.warning,
         "error": InfoBar.error,
         "info": InfoBar.info,
-    }.get(kind, InfoBar.info)
+    }.get(str(level or "info").strip().lower(), InfoBar.info)
     return factory(title, message, parent=parent, position=position, duration=duration)
 
 

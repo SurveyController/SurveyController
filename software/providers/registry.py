@@ -22,6 +22,35 @@ from software.providers.contracts import (
     SubmitProxyLeaseFactory,
 )
 
+_PROVIDER_HOOK_SPECS: tuple[tuple[str, HookTarget, HookTarget], ...] = (
+    (
+        SURVEY_PROVIDER_WJX,
+        ("wjx.provider.parser", "parse_wjx_survey_definition"),
+        ("wjx.provider.http_runtime", "brush_wjx_http"),
+    ),
+    (
+        SURVEY_PROVIDER_QQ,
+        ("tencent.provider.parser", "parse_qq_survey"),
+        ("tencent.provider.http_runtime", "brush_qq_http"),
+    ),
+    (
+        SURVEY_PROVIDER_CREDAMO,
+        ("credamo.provider.parser", "parse_credamo_survey"),
+        ("credamo.provider.http_runtime", "brush_credamo_http"),
+    ),
+)
+
+_PROVIDER_REGISTRY: dict[str, ProviderAdapter] = {
+    name: CallableProviderAdapter(
+        name,
+        ProviderAdapterHooks(
+            parse_survey=build_parse_hook(name, parse_target),
+            fill_survey_http=build_fill_http_hook(fill_target),
+        ),
+    )
+    for name, parse_target, fill_target in _PROVIDER_HOOK_SPECS
+}
+
 
 def _resolve_provider(*, provider: str | None = None, ctx: object | None = None) -> str:
     if provider is not None:
@@ -34,49 +63,13 @@ def _resolve_provider(*, provider: str | None = None, ctx: object | None = None)
     return SURVEY_PROVIDER_WJX
 
 
-_WJX_PARSE: HookTarget = ("wjx.provider.parser", "parse_wjx_survey_definition")
-_QQ_PARSE: HookTarget = ("tencent.provider.parser", "parse_qq_survey")
-_CREDAMO_PARSE: HookTarget = ("credamo.provider.parser", "parse_credamo_survey")
-
-_WJX_FILL_HTTP: HookTarget = ("wjx.provider.http_runtime", "brush_wjx_http")
-_QQ_FILL_HTTP: HookTarget = ("tencent.provider.http_runtime", "brush_qq_http")
-_CREDAMO_FILL_HTTP: HookTarget = ("credamo.provider.http_runtime", "brush_credamo_http")
-
-
-_PROVIDER_REGISTRY: dict[str, ProviderAdapter] = {
-    SURVEY_PROVIDER_WJX: CallableProviderAdapter(
-        SURVEY_PROVIDER_WJX,
-        ProviderAdapterHooks(
-            parse_survey=build_parse_hook(SURVEY_PROVIDER_WJX, _WJX_PARSE),
-            fill_survey_http=build_fill_http_hook(_WJX_FILL_HTTP),
-        ),
-    ),
-    SURVEY_PROVIDER_QQ: CallableProviderAdapter(
-        SURVEY_PROVIDER_QQ,
-        ProviderAdapterHooks(
-            parse_survey=build_parse_hook(SURVEY_PROVIDER_QQ, _QQ_PARSE),
-            fill_survey_http=build_fill_http_hook(_QQ_FILL_HTTP),
-        ),
-    ),
-    SURVEY_PROVIDER_CREDAMO: CallableProviderAdapter(
-        SURVEY_PROVIDER_CREDAMO,
-        ProviderAdapterHooks(
-            parse_survey=build_parse_hook(SURVEY_PROVIDER_CREDAMO, _CREDAMO_PARSE),
-            fill_survey_http=build_fill_http_hook(_CREDAMO_FILL_HTTP),
-        ),
-    ),
-}
-
-
 def _get_provider_adapter(
     *,
     provider: str | None = None,
     ctx: object | None = None,
     url: str | None = None,
 ) -> ProviderAdapter:
-    resolved = _resolve_provider(provider=provider, ctx=ctx)
-    if url:
-        resolved = detect_survey_provider(url)
+    resolved = detect_survey_provider(url) if url else _resolve_provider(provider=provider, ctx=ctx)
     adapter = _PROVIDER_REGISTRY.get(resolved)
     if adapter is None:
         raise RuntimeError(f"不支持的问卷 provider: {resolved}")
@@ -104,10 +97,7 @@ async def fill_survey_http(
     adapter = _get_provider_adapter(provider=provider, ctx=state)
     state.update_thread_status(thread_name, "构造答案", running=True)
     with provider_run_context(
-        config,
-        state=state,
-        thread_name=thread_name,
-        psycho_plan=psycho_plan,
+        config, state=state, thread_name=thread_name, psycho_plan=psycho_plan
     ) as resolved_plan:
         return await adapter.fill_survey_http_async(
             config,
@@ -122,7 +112,4 @@ async def fill_survey_http(
         )
 
 
-__all__ = [
-    "fill_survey_http",
-    "parse_survey",
-]
+__all__ = ["fill_survey_http", "parse_survey"]

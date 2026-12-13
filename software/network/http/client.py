@@ -10,35 +10,24 @@ from packaging.version import InvalidVersion, Version
 
 from software.logging.log_utils import log_suppressed_exception
 from software.network.http.client_policy import (
-    CLIENT_LIMITS as _CLIENT_LIMITS,
-)
-from software.network.http.client_policy import (
-    CLIENT_TTL_SECONDS as _CLIENT_TTL,
-)
-from software.network.http.client_policy import (
-    MAX_CLIENTS as _MAX_CLIENTS,
-)
-from software.network.http.client_policy import (
+    CLIENT_LIMITS,
+    CLIENT_TTL_SECONDS,
+    MAX_CLIENTS,
     BaseClientPool,
     BaseStreamResponse,
-)
-from software.network.http.client_policy import (
-    ClientEntry as _ClientEntry,
-)
-from software.network.http.client_policy import (
-    ClientKey as _ClientKey,
-)
-from software.network.http.client_policy import (
-    normalize_timeout as _normalize_timeout,
-)
-from software.network.http.client_policy import (
-    resolve_proxy as _resolve_proxy,
-)
-from software.network.http.client_policy import (
-    resolve_ssl_verify as _resolve_ssl_verify,
+    ClientEntry,
+    ClientKey,
+    build_httpx_client_kwargs,
+    normalize_timeout,
+    resolve_proxy,
 )
 
 _MIN_HTTPX_VERSION = Version("0.27.0")
+_MAX_CLIENTS = MAX_CLIENTS
+_CLIENT_TTL = CLIENT_TTL_SECONDS
+_CLIENT_LIMITS = CLIENT_LIMITS
+_resolve_proxy = resolve_proxy
+_normalize_timeout = normalize_timeout
 
 
 def _ensure_supported_httpx() -> None:
@@ -51,8 +40,7 @@ def _ensure_supported_httpx() -> None:
         ) from exc
     if current_version < _MIN_HTTPX_VERSION:
         raise RuntimeError(
-            f"当前 httpx 版本过旧：{current_version}。本项目需要 httpx>={_MIN_HTTPX_VERSION},<1。"
-            "请在项目根目录执行：uv sync"
+            f"当前 httpx 版本过旧：{current_version}。本项目需要 httpx>={_MIN_HTTPX_VERSION},<1。请在项目根目录执行：uv sync"
         )
 
 
@@ -103,23 +91,9 @@ class _StreamResponse(BaseStreamResponse):
         self.close()
 
 
-class _SyncClientManager(BaseClientPool[_ClientKey, httpx.Client]):
-    def _create_client(
-        self,
-        *,
-        proxy: str | None,
-        verify: bool | str,
-        follow_redirects: bool,
-        trust_env: bool,
-    ) -> httpx.Client:
-        return httpx.Client(
-            timeout=None,
-            verify=_resolve_ssl_verify(verify),
-            proxy=proxy,
-            follow_redirects=follow_redirects,
-            trust_env=trust_env,
-            limits=_CLIENT_LIMITS,
-        )
+class _SyncClientManager(BaseClientPool[ClientKey, httpx.Client]):
+    def _create_client(self, **kwargs: Any) -> httpx.Client:
+        return httpx.Client(**build_httpx_client_kwargs(**kwargs))
 
     def _close_clients(self, clients: list[httpx.Client]) -> None:
         for client in clients:
@@ -131,26 +105,15 @@ class _SyncClientManager(BaseClientPool[_ClientKey, httpx.Client]):
                 )
 
     def acquire(
-        self,
-        *,
-        proxy: str | None,
-        verify: bool | str,
-        follow_redirects: bool,
-        trust_env: bool,
-    ) -> tuple[_ClientKey, _ClientEntry[httpx.Client]]:
-        key = _ClientKey(
-            proxy=proxy,
-            verify=verify,
-            follow_redirects=follow_redirects,
-            trust_env=trust_env,
+        self, *, proxy: str | None, verify: bool | str, follow_redirects: bool, trust_env: bool
+    ) -> tuple[ClientKey, ClientEntry[httpx.Client]]:
+        key = ClientKey(
+            proxy=proxy, verify=verify, follow_redirects=follow_redirects, trust_env=trust_env
         )
         entry, clients_to_close = self._acquire_entry(
             key,
             lambda: self._create_client(
-                proxy=proxy,
-                verify=verify,
-                follow_redirects=follow_redirects,
-                trust_env=trust_env,
+                proxy=proxy, verify=verify, follow_redirects=follow_redirects, trust_env=trust_env
             ),
             max_clients=_MAX_CLIENTS,
             ttl_seconds=_CLIENT_TTL,
@@ -158,54 +121,26 @@ class _SyncClientManager(BaseClientPool[_ClientKey, httpx.Client]):
         self._close_clients(clients_to_close)
         return key, entry
 
-    def release(self, key: _ClientKey) -> None:
+    def release(self, key: ClientKey) -> None:
         self._release_entry(key)
 
-    def request(
-        self,
-        method: str,
-        url: str,
-        *,
-        params: Any = None,
-        content: Any = None,
-        data: Any = None,
-        headers: Any = None,
-        cookies: Any = None,
-        files: Any = None,
-        auth: Any = None,
-        timeout: Any = None,
-        allow_redirects: bool = True,
-        proxies: Any = None,
-        stream: bool = False,
-        verify: bool | str = True,
-        json: Any = None,
-    ) -> httpx.Response | _StreamResponse:
-        proxy, trust_env = _resolve_proxy(proxies, url)
+    def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
+        stream = bool(kwargs.pop("stream", False))
+        allow_redirects = bool(kwargs.pop("allow_redirects", True))
+        verify = kwargs.pop("verify", True)
+        proxies = kwargs.pop("proxies", None)
+        proxy, trust_env = resolve_proxy(proxies, url)
+        timeout = normalize_timeout(kwargs.pop("timeout", None))
         key, entry = self.acquire(
-            proxy=proxy,
-            verify=verify,
-            follow_redirects=allow_redirects,
-            trust_env=trust_env,
+            proxy=proxy, verify=verify, follow_redirects=allow_redirects, trust_env=trust_env
         )
-        req_kwargs: dict[str, Any] = {
-            "method": method,
-            "url": url,
-            "params": params,
-            "content": content,
-            "data": data,
-            "headers": headers,
-            "cookies": cookies,
-            "files": files,
-            "auth": auth,
-            "json": json,
-            "timeout": _normalize_timeout(timeout),
-        }
         try:
             if stream:
-                stream_ctx = entry.client.stream(**req_kwargs)
-                response = stream_ctx.__enter__()
-                return _StreamResponse(response, stream_ctx, lambda: self.release(key))
-            response = entry.client.request(**req_kwargs)
+                stream_ctx = entry.client.stream(method, url, timeout=timeout, **kwargs)
+                return _StreamResponse(
+                    stream_ctx.__enter__(), stream_ctx, lambda: self.release(key)
+                )
+            response = entry.client.request(method, url, timeout=timeout, **kwargs)
             self.release(key)
             return response
         except Exception:
@@ -229,24 +164,13 @@ def prewarm() -> None:
     with _PREWARM_LOCK:
         if _PREWARMED:
             return
-        temp_client: httpx.Client | None = None
         try:
-            temp_client = httpx.Client(
-                timeout=None, limits=_CLIENT_LIMITS, verify=False, trust_env=False
-            )
-            _PREWARMED = True
+            with httpx.Client(timeout=None, limits=_CLIENT_LIMITS, verify=False, trust_env=False):
+                _PREWARMED = True
         except Exception as exc:
             log_suppressed_exception(
                 "http_client.prewarm httpx.Client()", exc, level=logging.WARNING
             )
-        finally:
-            if temp_client is not None:
-                try:
-                    temp_client.close()
-                except Exception as exc:
-                    log_suppressed_exception(
-                        "http_client.prewarm temp_client.close()", exc, level=logging.WARNING
-                    )
 
 
 def close() -> None:
@@ -260,37 +184,25 @@ def close() -> None:
 
 @overload
 def request(method: str, url: str, *, stream: Literal[True], **kwargs: Any) -> _StreamResponse: ...
-
-
 @overload
 def request(
     method: str, url: str, *, stream: Literal[False] = False, **kwargs: Any
 ) -> httpx.Response: ...
-
-
 def request(method: str, url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
     return _client_manager.request(method, url, **kwargs)
 
 
 @overload
 def get(url: str, *, stream: Literal[True], **kwargs: Any) -> _StreamResponse: ...
-
-
 @overload
 def get(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-
-
 def get(url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
     return cast(httpx.Response | _StreamResponse, request("GET", url, **kwargs))
 
 
 @overload
 def post(url: str, *, stream: Literal[True], **kwargs: Any) -> _StreamResponse: ...
-
-
 @overload
 def post(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-
-
 def post(url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
     return cast(httpx.Response | _StreamResponse, request("POST", url, **kwargs))

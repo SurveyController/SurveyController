@@ -4,24 +4,11 @@ import os
 from collections.abc import Callable
 from datetime import datetime
 
-from PySide6.QtCore import (
-    QByteArray,
-    QEasingCurve,
-    QPoint,
-    QPropertyAnimation,
-    Qt,
-    QUrl,
-)
+from PySide6.QtCore import QByteArray, QEasingCurve, QPoint, QPropertyAnimation, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QListWidgetItem,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QListWidgetItem, QWidget
 from qfluentwidgets import (
     BodyLabel,
-    CardWidget,
     FluentIcon,
     ListWidget,
     MessageBox,
@@ -31,11 +18,9 @@ from qfluentwidgets import (
     isDarkTheme,
 )
 
-from software.app.user_paths import (
-    get_legacy_runtime_config_path,
-    get_user_config_directory,
-)
+from software.app.user_paths import get_legacy_runtime_config_path, get_user_config_directory
 from software.ui.helpers.fluent_tooltip import install_tooltip_filter
+from software.ui.helpers.layout_helpers import make_card_layout, make_hbox, make_vbox
 from software.ui.helpers.theme_style import apply_config_drawer_style, apply_muted_text_color
 
 
@@ -45,7 +30,6 @@ class _OverlayWidget(QWidget):
         self._on_click = on_click
 
     def mousePressEvent(self, event):
-
         if self._on_click:
             self._on_click()
         super().mousePressEvent(event)
@@ -64,17 +48,11 @@ class ConfigDrawer(QWidget):
         self._overlay.setObjectName("configDrawerOverlay")
         self._overlay.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-
-        self.card = CardWidget(self)
+        main_layout = make_vbox(self)
+        self.card, card_layout = make_card_layout(self, margins=(16, 14, 16, 16), spacing=10)
         self.card.setObjectName("configDrawerCard")
-        card_layout = QVBoxLayout(self.card)
-        card_layout.setContentsMargins(16, 14, 16, 16)
-        card_layout.setSpacing(10)
 
-        header = QHBoxLayout()
+        header = make_hbox()
         header.addWidget(SubtitleLabel("配置列表", self.card))
         header.addStretch(1)
         self.close_btn = TransparentToolButton(FluentIcon.CLOSE, self.card)
@@ -84,7 +62,7 @@ class ConfigDrawer(QWidget):
         header.addWidget(self.close_btn)
         card_layout.addLayout(header)
 
-        link_row = QHBoxLayout()
+        link_row = make_hbox()
         self.folder_btn = PrimaryPushButton(FluentIcon.FOLDER, "打开配置文件夹", self.card)
         self.folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.folder_btn.setFixedHeight(32)
@@ -103,7 +81,6 @@ class ConfigDrawer(QWidget):
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         apply_muted_text_color(self.empty_label)
         card_layout.addWidget(self.empty_label)
-
         main_layout.addWidget(self.card)
 
         self._slide_anim = QPropertyAnimation(self, QByteArray(b"pos"), self)
@@ -127,36 +104,36 @@ class ConfigDrawer(QWidget):
         self.empty_label.setVisible(not has_items)
 
     def refresh(self):
-
         configs_dir = get_user_config_directory()
         os.makedirs(configs_dir, exist_ok=True)
-
-        files: list[tuple] = []
+        files: list[tuple[float, str, str, int]] = []
         for name in os.listdir(configs_dir):
             path = os.path.join(configs_dir, name)
-            if not os.path.isfile(path) or not name.lower().endswith(".json"):
-                continue
-            stat = os.stat(path)
-            files.append((stat.st_mtime, name, path, stat.st_size))
+            if os.path.isfile(path) and name.lower().endswith(".json"):
+                stat = os.stat(path)
+                files.append((stat.st_mtime, name, path, stat.st_size))
 
         legacy_path = get_legacy_runtime_config_path()
-        legacy_directory = os.path.normcase(os.path.abspath(os.path.dirname(legacy_path)))
-        current_directory = os.path.normcase(os.path.abspath(configs_dir))
-        if legacy_directory != current_directory and os.path.isfile(legacy_path):
+        if os.path.normcase(os.path.abspath(os.path.dirname(legacy_path))) != os.path.normcase(
+            os.path.abspath(configs_dir)
+        ) and os.path.isfile(legacy_path):
             stat = os.stat(legacy_path)
-            legacy_name = f"{os.path.basename(legacy_path)}（旧位置）"
-            files.append((stat.st_mtime, legacy_name, legacy_path, stat.st_size))
+            files.append(
+                (
+                    stat.st_mtime,
+                    f"{os.path.basename(legacy_path)}（旧位置）",
+                    legacy_path,
+                    stat.st_size,
+                )
+            )
 
         files.sort(key=lambda item: item[0], reverse=True)
         self.list_widget.clear()
         for mtime, name, path, size in files:
             time_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
-            size_kb = size / 1024
-            text = f"{name}    |    {time_str}    |    {size_kb:.1f} KB"
-            item = QListWidgetItem(text)
+            item = QListWidgetItem(f"{name}    |    {time_str}    |    {size / 1024:.1f} KB")
             item.setData(Qt.ItemDataRole.UserRole, path)
             self.list_widget.addItem(item)
-
         self._update_empty_state()
 
     def _open_config_folder(self):
@@ -180,35 +157,30 @@ class ConfigDrawer(QWidget):
     def _apply_theme(self):
         apply_config_drawer_style(self, self.card, dark=isDarkTheme())
 
-    def open_drawer(self):
+    def _animate_slide(self, start: QPoint, end: QPoint) -> None:
+        self._slide_anim.stop()
+        self._slide_anim.setStartValue(start)
+        self._slide_anim.setEndValue(end)
+        self._slide_anim.start()
 
+    def open_drawer(self):
         self.refresh()
         self._apply_theme()
         host = self.parentWidget()
         if host is None:
             return
         self._is_closing = False
-
-        target_x = host.width() - self.width()
-        target_y = 0
-
         self._overlay.setGeometry(0, 0, host.width(), host.height())
         self._overlay.show()
         self._overlay.raise_()
-
         self.setFixedHeight(host.height())
-        self.setGeometry(host.width(), target_y, self.width(), host.height())
+        self.setGeometry(host.width(), 0, self.width(), host.height())
         self.show()
         self.raise_()
-
-        self._slide_anim.stop()
-        self._slide_anim.setStartValue(QPoint(host.width(), target_y))
-        self._slide_anim.setEndValue(QPoint(target_x, target_y))
-        self._slide_anim.start()
+        self._animate_slide(QPoint(host.width(), 0), QPoint(host.width() - self.width(), 0))
         self._is_open = True
 
     def close_drawer(self):
-
         if not self.isVisible():
             return
         host = self.parentWidget()
@@ -219,40 +191,26 @@ class ConfigDrawer(QWidget):
             return
         self._is_closing = True
         start_pos = self.pos()
-        end_pos = QPoint(host.width(), start_pos.y())
-        self._slide_anim.stop()
-        self._slide_anim.setStartValue(start_pos)
-        self._slide_anim.setEndValue(end_pos)
-        self._slide_anim.start()
+        self._animate_slide(start_pos, QPoint(host.width(), start_pos.y()))
         self._is_open = False
 
     def sync_to_parent(self):
-
         host = self.parentWidget()
         if host is None:
             return
         self.setFixedHeight(host.height())
         self._overlay.setGeometry(0, 0, host.width(), host.height())
-        if self._is_closing:
-            return
-        if not self.isVisible() and not self._is_open:
-            return
-        target_x = host.width() - self.width()
-        target_y = 0
-        self.move(max(0, target_x), target_y)
+        if not self._is_closing and (self.isVisible() or self._is_open):
+            self.move(max(0, host.width() - self.width()), 0)
 
     def _on_animation_finished(self):
-        if not self._is_closing:
-            return
-        self._is_closing = False
-        self._overlay.hide()
-        self.hide()
+        if self._is_closing:
+            self._is_closing = False
+            self._overlay.hide()
+            self.hide()
 
     def _handle_item_triggered(self, item: QListWidgetItem):
-
-        if not item:
-            return
-        path = item.data(Qt.ItemDataRole.UserRole)
+        path = item.data(Qt.ItemDataRole.UserRole) if item else None
         if not path or not os.path.exists(path):
             return
         if self._on_select:

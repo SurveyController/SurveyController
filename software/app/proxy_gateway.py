@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from software.application.errors import ProxyAuthenticationError
@@ -20,12 +21,26 @@ from software.network.proxy.session import (
 )
 
 
-def _raise_port_error(error: RandomIPAuthError) -> ProxyAuthenticationError:
+def _to_port_error(error: RandomIPAuthError) -> ProxyAuthenticationError:
     return ProxyAuthenticationError(
         error.detail,
         status_code=error.status_code,
         retry_after_seconds=error.retry_after_seconds,
     )
+
+
+def _call[T](fn: Callable[[], T]) -> T:
+    try:
+        return fn()
+    except RandomIPAuthError as exc:
+        raise _to_port_error(exc) from exc
+
+
+async def _acall[T](coro: Awaitable[T]) -> T:
+    try:
+        return await coro
+    except RandomIPAuthError as exc:
+        raise _to_port_error(exc) from exc
 
 
 class PythonProxyGateway(ProxyGatewayPort):
@@ -36,40 +51,22 @@ class PythonProxyGateway(ProxyGatewayPort):
         return has_authenticated_session()
 
     def get_fresh_quota_snapshot(self) -> dict[str, Any]:
-        try:
-            return get_fresh_quota_snapshot()
-        except RandomIPAuthError as exc:
-            raise _raise_port_error(exc) from exc
+        return _call(get_fresh_quota_snapshot)
 
     def get_quota_snapshot(self) -> dict[str, Any]:
-        try:
-            return get_quota_snapshot()
-        except RandomIPAuthError as exc:
-            raise _raise_port_error(exc) from exc
+        return _call(get_quota_snapshot)
 
     def get_counter_snapshot_local(self) -> tuple[float, float, bool]:
-        try:
-            return get_random_ip_counter_snapshot_local()
-        except RandomIPAuthError as exc:
-            raise _raise_port_error(exc) from exc
+        return _call(get_random_ip_counter_snapshot_local)
 
     def load_session_for_startup(self) -> None:
-        try:
-            load_session_for_startup()
-        except RandomIPAuthError as exc:
-            raise _raise_port_error(exc) from exc
+        _call(load_session_for_startup)
 
     async def sync_quota_snapshot(self, *, emit_logs: bool = True) -> dict[str, Any]:
-        try:
-            return await sync_quota_snapshot_from_server_async(emit_logs=emit_logs)
-        except RandomIPAuthError as exc:
-            raise _raise_port_error(exc) from exc
+        return await _acall(sync_quota_snapshot_from_server_async(emit_logs=emit_logs))
 
     async def ensure_authenticated_session(self) -> Any:
-        try:
-            return await ensure_authenticated_session_async()
-        except RandomIPAuthError as exc:
-            raise _raise_port_error(exc) from exc
+        return await _acall(ensure_authenticated_session_async())
 
     def is_quota_exhausted(self, snapshot: dict[str, Any]) -> bool:
         return is_quota_exhausted(snapshot)

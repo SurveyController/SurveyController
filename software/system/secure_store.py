@@ -8,11 +8,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any, cast
 
-if sys.platform == "win32":
-    import winreg
-else:
-    winreg = None
-
+winreg = __import__("winreg") if sys.platform == "win32" else None
 _REGISTRY_PATH = r"Software\SurveyController\SecureStore"
 _win_error = cast(Any, getattr(ctypes, "WinError", OSError))
 
@@ -30,84 +26,49 @@ class SecretReadResult:
 
 
 class _DATA_BLOB(ctypes.Structure):
-    _fields_ = [
-        ("cbData", wintypes.DWORD),
-        ("pbData", ctypes.POINTER(ctypes.c_byte)),
-    ]
+    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
 
 
-def _normalize_key(key: str) -> str:
-    return str(key or "").strip()
+def _dpapi_transform(data: bytes, func_name: str) -> bytes:
+    if not data:
+        return b""
+    in_buffer = ctypes.create_string_buffer(data, len(data))
+    in_blob = _DATA_BLOB(len(data), ctypes.cast(in_buffer, ctypes.POINTER(ctypes.c_byte)))
+    out_blob = _DATA_BLOB()
+    dlls = _windows_dlls()
+    if not getattr(dlls.crypt32, func_name)(
+        ctypes.byref(in_blob), None, None, None, None, 0, ctypes.byref(out_blob)
+    ):
+        raise _win_error()
+    try:
+        return ctypes.string_at(out_blob.pbData, out_blob.cbData)
+    finally:
+        dlls.kernel32.LocalFree(out_blob.pbData)
 
 
 def _crypt_protect_data(data: bytes) -> bytes:
-    if not data:
-        return b""
-    in_buffer = ctypes.create_string_buffer(data, len(data))
-    in_blob = _DATA_BLOB(len(data), ctypes.cast(in_buffer, ctypes.POINTER(ctypes.c_byte)))
-    out_blob = _DATA_BLOB()
-
-    dlls = _windows_dlls()
-    result = dlls.crypt32.CryptProtectData(
-        ctypes.byref(in_blob),
-        None,
-        None,
-        None,
-        None,
-        0,
-        ctypes.byref(out_blob),
-    )
-    if not result:
-        raise _win_error()
-    try:
-        return ctypes.string_at(out_blob.pbData, out_blob.cbData)
-    finally:
-        dlls.kernel32.LocalFree(out_blob.pbData)
+    return _dpapi_transform(data, "CryptProtectData")
 
 
 def _crypt_unprotect_data(data: bytes) -> bytes:
-    if not data:
-        return b""
-    in_buffer = ctypes.create_string_buffer(data, len(data))
-    in_blob = _DATA_BLOB(len(data), ctypes.cast(in_buffer, ctypes.POINTER(ctypes.c_byte)))
-    out_blob = _DATA_BLOB()
-
-    dlls = _windows_dlls()
-    result = dlls.crypt32.CryptUnprotectData(
-        ctypes.byref(in_blob),
-        None,
-        None,
-        None,
-        None,
-        0,
-        ctypes.byref(out_blob),
-    )
-    if not result:
-        raise _win_error()
-    try:
-        return ctypes.string_at(out_blob.pbData, out_blob.cbData)
-    finally:
-        dlls.kernel32.LocalFree(out_blob.pbData)
+    return _dpapi_transform(data, "CryptUnprotectData")
 
 
 def _read_secret_windows(name: str) -> SecretReadResult:
     if winreg is None:
         return SecretReadResult(status="unsupported")
     reg = cast(Any, winreg)
-    hkey = reg.HKEY_CURRENT_USER
     try:
-        with reg.OpenKey(hkey, _REGISTRY_PATH) as reg_key:
+        with reg.OpenKey(reg.HKEY_CURRENT_USER, _REGISTRY_PATH) as reg_key:
             encoded, _ = reg.QueryValueEx(reg_key, name)
     except FileNotFoundError:
         return SecretReadResult(status="not_found")
     except Exception as exc:
         return SecretReadResult(status="open_failed", error=str(exc))
-    encoded_text = str(encoded or "").strip()
-    if not encoded_text:
+    if not (encoded_text := str(encoded or "").strip()):
         return SecretReadResult(exists=True, status="not_found")
     try:
-        encrypted = base64.b64decode(encoded_text)
-        value = _crypt_unprotect_data(encrypted).decode("utf-8")
+        value = _crypt_unprotect_data(base64.b64decode(encoded_text)).decode("utf-8")
     except Exception as exc:
         return SecretReadResult(exists=True, status="backend_error", error=str(exc))
     return SecretReadResult(value=value, exists=True, status="ok")
@@ -117,10 +78,8 @@ def _set_secret_windows(name: str, value: str) -> None:
     if winreg is None:
         raise RuntimeError("unsupported")
     reg = cast(Any, winreg)
-    encrypted = _crypt_protect_data(str(value).encode("utf-8"))
-    encoded = base64.b64encode(encrypted).decode("ascii")
-    hkey = reg.HKEY_CURRENT_USER
-    reg_key = reg.CreateKeyEx(hkey, _REGISTRY_PATH, 0, reg.KEY_WRITE)
+    encoded = base64.b64encode(_crypt_protect_data(str(value).encode("utf-8"))).decode("ascii")
+    reg_key = reg.CreateKeyEx(reg.HKEY_CURRENT_USER, _REGISTRY_PATH, 0, reg.KEY_WRITE)
     try:
         reg.SetValueEx(reg_key, name, 0, reg.REG_SZ, encoded)
     finally:
@@ -131,14 +90,12 @@ def _delete_secret_windows(name: str) -> None:
     if winreg is None:
         raise RuntimeError("unsupported")
     reg = cast(Any, winreg)
-    hkey = reg.HKEY_CURRENT_USER
-    with reg.OpenKey(hkey, _REGISTRY_PATH, 0, reg.KEY_SET_VALUE) as reg_key:
+    with reg.OpenKey(reg.HKEY_CURRENT_USER, _REGISTRY_PATH, 0, reg.KEY_SET_VALUE) as reg_key:
         reg.DeleteValue(reg_key, name)
 
 
 def set_secret(key: str, value: str | None) -> None:
-    name = _normalize_key(key)
-    if not name:
+    if not (name := str(key or "").strip()):
         return
     if value is None or value == "":
         delete_secret(name)
@@ -146,29 +103,26 @@ def set_secret(key: str, value: str | None) -> None:
     try:
         if sys.platform == "win32":
             _set_secret_windows(name, str(value))
-            return
     except Exception as exc:
         logging.warning("安全存储写入失败：key=%s status=backend_error error=%s", name, exc)
-        return
 
 
 def read_secret(key: str) -> SecretReadResult:
-    name = _normalize_key(key)
-    if not name:
+    if not (name := str(key or "").strip()):
         return SecretReadResult(status="invalid_key")
-    if sys.platform == "win32":
-        return _read_secret_windows(name)
-    return SecretReadResult(status="unsupported")
+    return (
+        _read_secret_windows(name)
+        if sys.platform == "win32"
+        else SecretReadResult(status="unsupported")
+    )
 
 
 def delete_secret(key: str) -> None:
-    name = _normalize_key(key)
-    if not name:
+    if not (name := str(key or "").strip()):
         return
     try:
         if sys.platform == "win32":
             _delete_secret_windows(name)
-            return
     except FileNotFoundError:
         return
     except Exception as exc:

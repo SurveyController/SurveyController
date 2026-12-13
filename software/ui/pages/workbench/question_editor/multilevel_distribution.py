@@ -4,16 +4,17 @@ from functools import partial
 from typing import cast
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CheckBox,
-    PushButton,
     ScrollArea,
     SimpleCardWidget,
     Slider,
     StrongBodyLabel,
 )
+
+from software.ui.pages.workbench.shared.layout_helpers import hbox, make_button, vbox
 
 from .multilevel_paths import MultilevelPaths
 from .wizard_sections_common import WizardSectionsCommonMixin
@@ -41,27 +42,26 @@ class MultilevelDistributionWidget(QWidget):
         self.group_cards: dict[tuple[str, ...], SimpleCardWidget] = {}
         self.group_checks: dict[tuple[str, ...], CheckBox] = {}
         self.option_checks: dict[int, CheckBox] = {}
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
+
         self.scroll_area = ScrollArea(self)
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setMinimumHeight(240)
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        layout.addWidget(self.scroll_area, 1)
         self.pager = QWidget(self)
-        pager_layout = QHBoxLayout(self.pager)
-        pager_layout.setContentsMargins(0, 0, 0, 0)
-        self.previous_button = PushButton("上一页", self.pager)
-        self.previous_button.clicked.connect(lambda: self._show_page(self._page - 1))
-        pager_layout.addWidget(self.previous_button)
+        self.previous_button = make_button(
+            "上一页", self.pager, on_click=lambda: self._show_page(self._page - 1)
+        )
         self.page_label = BodyLabel(self.pager)
         self.page_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        pager_layout.addWidget(self.page_label, 1)
-        self.next_button = PushButton("下一页", self.pager)
-        self.next_button.clicked.connect(lambda: self._show_page(self._page + 1))
-        pager_layout.addWidget(self.next_button)
-        layout.addWidget(self.pager)
+        self.next_button = make_button(
+            "下一页", self.pager, on_click=lambda: self._show_page(self._page + 1)
+        )
+        hbox(
+            self.pager,
+            margins=0,
+            items=(self.previous_button, (self.page_label, 1), self.next_button),
+        )
+        vbox(self, margins=0, spacing=12, items=((self.scroll_area, 1), self.pager))
         self.refresh()
 
     def refresh(self) -> None:
@@ -111,18 +111,18 @@ class MultilevelDistributionWidget(QWidget):
 
     def _show_page(self, page: int) -> None:
         self._page = page
-        old = self.scroll_area.takeWidget()
-        if old is not None:
+        if (old := self.scroll_area.takeWidget()) is not None:
             old.deleteLater()
-        self.sliders.clear()
-        self.ratio_labels.clear()
-        self.group_cards.clear()
-        self.group_checks.clear()
-        self.option_checks.clear()
+        for store in (
+            self.sliders,
+            self.ratio_labels,
+            self.group_cards,
+            self.group_checks,
+            self.option_checks,
+        ):
+            store.clear()
         content = QWidget()
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(0, 0, 8, 0)
-        content_layout.setSpacing(12)
+        content_layout = vbox(content, margins=(0, 0, 8, 0), spacing=12)
         content_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
         start = page * self._PAGE_SIZE
         for index in self._indices[start : start + self._PAGE_SIZE]:
@@ -135,33 +135,28 @@ class MultilevelDistributionWidget(QWidget):
                     self.group_cards[branch] = group
                 card = self.group_cards[branch]
             row = QWidget(card)
-            row_layout = QVBoxLayout(row)
-            row_layout.setContentsMargins(0, 0, 0, 2)
-            row_layout.setSpacing(4)
-            option_header = QHBoxLayout()
             checkbox = CheckBox(row)
             checkbox.setFixedWidth(24)
-            checkbox.setAccessibleName("选择 " + " / ".join(self.paths.parts[index]))
+            checkbox.setAccessibleName("选择 " + " / ".join(parts))
             checkbox.checkStateChanged.connect(partial(self._select_option, index))
-            option_header.addWidget(checkbox)
             self.option_checks[index] = checkbox
-            name = BodyLabel(self.paths.parts[index][-1], row)
+            name = BodyLabel(parts[-1], row)
             name.setWordWrap(True)
-            option_header.addWidget(name, 1)
-            row_layout.addLayout(option_header)
-            controls = QHBoxLayout()
             slider = Slider(Qt.Orientation.Horizontal, row)
-            slider.setAccessibleName(" / ".join(self.paths.parts[index]))
+            slider.setAccessibleName(" / ".join(parts))
             slider.setRange(0, 10000)
             slider.setPageStep(100)
             slider.setMinimumWidth(48)
             slider.valueChanged.connect(partial(self._change_weight, index))
-            controls.addWidget(slider, 1)
             ratio = BodyLabel(row)
             ratio.setMinimumWidth(64)
             ratio.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            controls.addWidget(ratio)
-            row_layout.addLayout(controls)
+            vbox(
+                row,
+                margins=(0, 0, 0, 2),
+                spacing=4,
+                items=(hbox(items=(checkbox, (name, 1))), hbox(items=((slider, 1), ratio))),
+            )
             cast(QVBoxLayout, card.layout()).addWidget(row)
             self.sliders[index] = slider
             self.ratio_labels[index] = ratio
@@ -182,21 +177,17 @@ class MultilevelDistributionWidget(QWidget):
         card = SimpleCardWidget(parent)
         card.setClickEnabled(False)
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 10, 12, 10)
-        layout.setSpacing(10)
-        header = QHBoxLayout()
         checkbox = CheckBox(card)
         checkbox.setFixedWidth(24)
         checkbox.setTristate(True)
         checkbox.setAccessibleName(" / ".join(branch) or "全部选项")
         checkbox.checkStateChanged.connect(partial(self._select_branch, branch))
-        header.addWidget(checkbox)
         self.group_checks[branch] = checkbox
         title = StrongBodyLabel(branch[-1] if branch else "选项", card)
         title.setWordWrap(True)
-        header.addWidget(title, 1)
-        layout.addLayout(header)
+        vbox(
+            card, margins=(12, 10, 12, 10), spacing=10, items=(hbox(items=(checkbox, (title, 1))),)
+        )
         return card
 
     def _select_branch(self, branch: tuple[str, ...], state: Qt.CheckState) -> None:

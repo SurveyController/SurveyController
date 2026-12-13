@@ -4,10 +4,11 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QHBoxLayout, QTreeWidgetItem, QWidget
+from PySide6.QtWidgets import QTreeWidgetItem, QWidget
 from qfluentwidgets import BodyLabel, TreeWidget
 
 from software.ui.helpers.theme_style import apply_font
+from software.ui.pages.workbench.shared.layout_helpers import hbox
 
 from .constants import _get_entry_type_label
 from .utils import _shorten_text, resolve_config_question_num
@@ -17,6 +18,10 @@ _VIEW_SEQUENTIAL = "sequential"
 _TREE_INDEX_ROLE = int(Qt.ItemDataRole.UserRole) + 101
 _TREE_RELATION_TARGET_ROLE = _TREE_INDEX_ROLE + 1
 _TREE_IMMEDIATE_WIDGET_LIMIT = 24
+_REL_BADGE_MAP = {
+    "jump": ("跳题", "#b45309", "#fbbf24"),
+    "display": ("条件", "#166534", "#4ade80"),
+}
 
 
 class WizardTreeMixin:
@@ -40,60 +45,46 @@ class WizardTreeMixin:
 
     def _build_tree_question_widget(self, idx: int, parent: QWidget) -> QWidget:
         info = self._get_entry_info(idx)
-        entry = self.entries[idx]
         qnum = resolve_config_question_num(info, idx + 1) or idx + 1
         title = str(info.title or "").strip() or "未命名题目"
 
         row = QWidget(parent)
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 0, 0, 0)
-        row_layout.setSpacing(6)
-
-        number_label = BodyLabel(f"{qnum}.", row)
-        apply_font(number_label, px=13, weight=QFont.Weight.DemiBold)
-        row_layout.addWidget(number_label, 0, Qt.AlignmentFlag.AlignLeft)
-
-        type_badge = self._make_badge(_get_entry_type_label(entry), "#0f6cbd", "#63b3ff", row)
-        row_layout.addWidget(type_badge, 0, Qt.AlignmentFlag.AlignLeft)
-
-        title_label = BodyLabel(_shorten_text(title, 12), row)
-        apply_font(title_label, px=13)
-        row_layout.addWidget(title_label, 1)
+        num_lbl = BodyLabel(f"{qnum}.", row)
+        apply_font(num_lbl, px=13, weight=QFont.Weight.DemiBold)
+        badge = self._make_badge(
+            _get_entry_type_label(self.entries[idx]), "#0f6cbd", "#63b3ff", row
+        )
+        title_lbl = BodyLabel(_shorten_text(title, 12), row)
+        apply_font(title_lbl, px=13)
+        align_l = Qt.AlignmentFlag.AlignLeft
+        hbox(
+            row,
+            margins=0,
+            spacing=6,
+            items=((num_lbl, 0, align_l), (badge, 0, align_l), (title_lbl, 1)),
+        )
         return row
 
     def _build_tree_relation_widget(self, relation: Any, parent: QWidget) -> QWidget:
         row = QWidget(parent)
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 0, 0, 0)
-        row_layout.setSpacing(6)
-
-        relation_kind = str(getattr(relation, "kind", "") or "").strip().lower()
-        if relation_kind == "jump":
-            badge = self._make_badge("跳题", "#b45309", "#fbbf24", row)
-            row_layout.addWidget(badge, 0, Qt.AlignmentFlag.AlignLeft)
-        elif relation_kind == "display":
-            badge = self._make_badge("条件", "#166534", "#4ade80", row)
-            row_layout.addWidget(badge, 0, Qt.AlignmentFlag.AlignLeft)
-
+        items: list[Any] = []
+        kind = str(getattr(relation, "kind", "") or "").strip().lower()
+        if spec := _REL_BADGE_MAP.get(kind):
+            items.append((self._make_badge(*spec, row), 0, Qt.AlignmentFlag.AlignLeft))
         label = BodyLabel(_shorten_text(str(getattr(relation, "label", "") or ""), 24), row)
         apply_font(label, px=12)
-        row_layout.addWidget(label, 1)
+        items.append((label, 1))
+        hbox(row, margins=0, spacing=6, items=items)
         return row
 
     def _ensure_tree_item_widget(self, idx: int) -> None:
         tree = self._tree_widget
-        if tree is None:
-            return
         deferred = getattr(self, "_deferred_tree_items", None)
-        if not deferred or idx not in deferred:
-            return
-        item = deferred.pop(idx, None)
-        if item is None:
+        if tree is None or not deferred or (item := deferred.pop(idx, None)) is None:
             return
         item.setText(0, "")
         tree.setItemWidget(item, 0, self._build_tree_question_widget(idx, tree))
-        deferred_rels = getattr(self, "_deferred_tree_relations", None)
-        if deferred_rels:
+        if deferred_rels := getattr(self, "_deferred_tree_relations", None):
             for rel_item, relation in deferred_rels.pop(idx, ()):
                 rel_item.setText(0, "")
                 tree.setItemWidget(rel_item, 0, self._build_tree_relation_widget(relation, tree))
@@ -104,7 +95,6 @@ class WizardTreeMixin:
             return
         self._visible_indices = self._visible_indices_for_mode()
         self._visible_index_pos = {idx: pos for pos, idx in enumerate(self._visible_indices)}
-        visible_set = self._visible_index_pos
         self._tree_question_items = {}
         self._deferred_tree_items: dict[int, QTreeWidgetItem] = {}
         self._deferred_tree_relations: dict[int, list[tuple[QTreeWidgetItem, Any]]] = {}
@@ -112,19 +102,18 @@ class WizardTreeMixin:
         show_logic = (
             self._current_view_mode == _VIEW_LOGIC and not self._logic_tree_state.has_unknown_logic
         )
-        question_size = QSize(0, 34)
-        relation_size = QSize(0, 30)
-
-        prev_updates = tree.updatesEnabled()
-        prev_signals = tree.blockSignals(True)
+        question_size, relation_size = QSize(0, 34), QSize(0, 30)
+        prev_updates, prev_signals = tree.updatesEnabled(), tree.blockSignals(True)
         tree.setUpdatesEnabled(False)
         try:
             tree.clear()
-            page_map = self._logic_tree_state.page_map
-            relations_map = self._logic_tree_state.relations
             mounted_count = 0
-            for page_num in sorted(page_map):
-                page_indices = [idx for idx in page_map[page_num] if idx in visible_set]
+            for page_num in sorted(self._logic_tree_state.page_map):
+                page_indices = [
+                    idx
+                    for idx in self._logic_tree_state.page_map[page_num]
+                    if idx in self._visible_index_pos
+                ]
                 if not page_indices:
                     continue
                 page_item = QTreeWidgetItem([f"第 {page_num} 页"])
@@ -137,11 +126,12 @@ class WizardTreeMixin:
                         item = QTreeWidgetItem([""])
                     else:
                         info = self._get_entry_info(idx)
-                        entry = self.entries[idx]
                         qnum = resolve_config_question_num(info, idx + 1) or idx + 1
                         title = str(info.title or "").strip() or "未命名题目"
                         item = QTreeWidgetItem(
-                            [f"{qnum}. [{_get_entry_type_label(entry)}] {_shorten_text(title, 14)}"]
+                            [
+                                f"{qnum}. [{_get_entry_type_label(self.entries[idx])}] {_shorten_text(title, 14)}"
+                            ]
                         )
                     item.setSizeHint(0, question_size)
                     item.setData(0, _TREE_INDEX_ROLE, idx)
@@ -153,49 +143,37 @@ class WizardTreeMixin:
                         self._deferred_tree_items[idx] = item
                     mounted_count += 1
 
-                    if show_logic:
-                        relations = relations_map.get(idx)
-                        if relations:
-                            deferred_rel_list: list[tuple[QTreeWidgetItem, Any]] = []
-                            for relation in relations:
-                                if mount_now:
-                                    relation_item = QTreeWidgetItem([""])
-                                else:
-                                    rel_kind = (
-                                        str(getattr(relation, "kind", "") or "").strip().lower()
-                                    )
-                                    prefix = (
-                                        "跳题"
-                                        if rel_kind == "jump"
-                                        else "条件"
-                                        if rel_kind == "display"
-                                        else ""
-                                    )
-                                    rel_text = _shorten_text(
-                                        str(getattr(relation, "label", "") or ""), 24
-                                    )
-                                    relation_item = QTreeWidgetItem(
-                                        [f"[{prefix}] {rel_text}" if prefix else rel_text]
-                                    )
-                                relation_item.setSizeHint(0, relation_size)
-                                relation_item.setData(0, _TREE_INDEX_ROLE, idx)
-                                relation_item.setData(
-                                    0,
-                                    _TREE_RELATION_TARGET_ROLE,
-                                    relation.target_index if relation.selectable else None,
+                    if show_logic and (relations := self._logic_tree_state.relations.get(idx)):
+                        deferred_rels: list[tuple[QTreeWidgetItem, Any]] = []
+                        for relation in relations:
+                            if mount_now:
+                                rel_item = QTreeWidgetItem([""])
+                            else:
+                                kind = str(getattr(relation, "kind", "") or "").strip().lower()
+                                prefix = _REL_BADGE_MAP[kind][0] if kind in _REL_BADGE_MAP else ""
+                                rel_text = _shorten_text(
+                                    str(getattr(relation, "label", "") or ""), 24
                                 )
-                                item.addChild(relation_item)
-                                if mount_now:
-                                    tree.setItemWidget(
-                                        relation_item,
-                                        0,
-                                        self._build_tree_relation_widget(relation, tree),
-                                    )
-                                else:
-                                    deferred_rel_list.append((relation_item, relation))
-                            if deferred_rel_list:
-                                self._deferred_tree_relations[idx] = deferred_rel_list
-                            item.setExpanded(True)
+                                rel_item = QTreeWidgetItem(
+                                    [f"[{prefix}] {rel_text}" if prefix else rel_text]
+                                )
+                            rel_item.setSizeHint(0, relation_size)
+                            rel_item.setData(0, _TREE_INDEX_ROLE, idx)
+                            rel_item.setData(
+                                0,
+                                _TREE_RELATION_TARGET_ROLE,
+                                relation.target_index if relation.selectable else None,
+                            )
+                            item.addChild(rel_item)
+                            if mount_now:
+                                tree.setItemWidget(
+                                    rel_item, 0, self._build_tree_relation_widget(relation, tree)
+                                )
+                            else:
+                                deferred_rels.append((rel_item, relation))
+                        if deferred_rels:
+                            self._deferred_tree_relations[idx] = deferred_rels
+                        item.setExpanded(True)
                 page_item.setExpanded(True)
         finally:
             tree.blockSignals(prev_signals)
@@ -205,14 +183,12 @@ class WizardTreeMixin:
         if self._tree_widget is None:
             return
         self._ensure_tree_item_widget(self._current_question_idx)
-        item = self._tree_question_items.get(self._current_question_idx)
-        if item is not None:
+        if (item := self._tree_question_items.get(self._current_question_idx)) is not None:
             if self._tree_widget.currentItem() is not item:
                 self._tree_widget.setCurrentItem(item)
             return
         for candidate in self._iter_tree_items():
-            item_idx = candidate.data(0, _TREE_INDEX_ROLE)
-            if item_idx == self._current_question_idx:
+            if candidate.data(0, _TREE_INDEX_ROLE) == self._current_question_idx:
                 self._tree_widget.setCurrentItem(candidate)
                 return
 
@@ -221,17 +197,14 @@ class WizardTreeMixin:
             return []
         items: list[QTreeWidgetItem] = []
         for i in range(self._tree_widget.topLevelItemCount()):
-            top_item = self._tree_widget.topLevelItem(i)
-            if top_item is None:
-                continue
-            items.extend(self._collect_tree_children(top_item))
+            if (top_item := self._tree_widget.topLevelItem(i)) is not None:
+                items.extend(self._collect_tree_children(top_item))
         return items
 
     def _collect_tree_children(self, item: QTreeWidgetItem) -> list[QTreeWidgetItem]:
         items = [item]
         for i in range(item.childCount()):
-            child = item.child(i)
-            if child is not None:
+            if (child := item.child(i)) is not None:
                 items.extend(self._collect_tree_children(child))
         return items
 
@@ -240,6 +213,5 @@ class WizardTreeMixin:
         if isinstance(target_idx, int) and target_idx in self._visible_index_pos:
             self._select_question(target_idx)
             return
-        question_idx = item.data(0, _TREE_INDEX_ROLE)
-        if isinstance(question_idx, int):
-            self._select_question(question_idx)
+        if isinstance(q_idx := item.data(0, _TREE_INDEX_ROLE), int):
+            self._select_question(q_idx)

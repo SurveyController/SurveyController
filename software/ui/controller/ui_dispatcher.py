@@ -34,12 +34,11 @@ class UiCallbackDispatcher:
                 callback = self._queue.get_nowait()
             except queue.Empty:
                 return
-            if not callable(callback):
-                continue
-            try:
-                callback()
-            except Exception:
-                logging.info("执行 UI 回调失败", exc_info=True)
+            if callable(callback):
+                try:
+                    callback()
+                except Exception:
+                    logging.info("执行 UI 回调失败", exc_info=True)
 
     def enqueue(self, callback: Callable[[], Any]) -> bool:
         queued = _QueuedCallback(callback)
@@ -55,17 +54,14 @@ class UiCallbackDispatcher:
     def dispatch_async(self, callback: Callable[[], Any]) -> None:
         if not callable(callback):
             return
-        if QCoreApplication.instance() is None:
+        if (
+            QCoreApplication.instance() is None
+            or threading.current_thread() is threading.main_thread()
+        ):
             try:
                 callback()
             except Exception:
-                logging.info("无 QCoreApplication 时执行回调失败", exc_info=True)
-            return
-        if threading.current_thread() is threading.main_thread():
-            try:
-                callback()
-            except Exception:
-                logging.info("主线程直接执行回调失败", exc_info=True)
+                logging.info("直接执行 UI 回调失败", exc_info=True)
             return
         if not self.enqueue(callback):
             raise UiDispatchError("UI 回调派发失败")

@@ -16,18 +16,10 @@ from software.providers.common import (
 from software.ui.controller.run_controller import RunController
 from software.ui.pages.workbench.dashboard.event_binding import bind_dashboard_events
 from software.ui.pages.workbench.dashboard.feedback import dashboard_toast
-from software.ui.pages.workbench.dashboard.parts.config_io import (
-    DashboardConfigIOMixin,
-)
-from software.ui.pages.workbench.dashboard.parts.entries import (
-    DashboardEntriesMixin,
-)
-from software.ui.pages.workbench.dashboard.parts.run_actions import (
-    DashboardRunActionsMixin,
-)
-from software.ui.pages.workbench.dashboard.parts.survey_parse import (
-    DashboardSurveyParseMixin,
-)
+from software.ui.pages.workbench.dashboard.parts.config_io import DashboardConfigIOMixin
+from software.ui.pages.workbench.dashboard.parts.entries import DashboardEntriesMixin
+from software.ui.pages.workbench.dashboard.parts.run_actions import DashboardRunActionsMixin
+from software.ui.pages.workbench.dashboard.parts.survey_parse import DashboardSurveyParseMixin
 from software.ui.pages.workbench.dashboard.ui_builder import build_dashboard_page_ui
 from software.ui.pages.workbench.session import WorkbenchState
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
@@ -88,16 +80,15 @@ class DashboardPage(
         self._fill_mode = "standard"
         self._scheduled_mode = False
         self._has_executed_once = False
-        self._build_ui()
+        build_dashboard_page_ui(self)
         self.config_drawer = ConfigDrawer(self, self._load_config_from_path)
-        self._bind_events()
+        bind_dashboard_events(self)
 
     def attach_reverse_fill_page(self, page: Any) -> None:
         self.reverse_fill_page = page
         if page is None:
             return
-        host_layout = self.reverse_fill_host.layout()
-        if host_layout is not None:
+        if (host_layout := self.reverse_fill_host.layout()) is not None:
             page.setParent(self.reverse_fill_host)
             if host_layout.indexOf(page) < 0:
                 host_layout.addWidget(page, 1)
@@ -199,47 +190,50 @@ class DashboardPage(
         url = str(context.get("url") or self.url_edit.text() or "").strip()
         if not url:
             return
-        rules = list(context.get("rules") or [])
-        self.workbench_state.update_settings(scheduled_prefill_rules=rules)
+        self.workbench_state.update_settings(
+            scheduled_prefill_rules=list(context.get("rules") or [])
+        )
         self._scheduled_mode = False
         self._apply_scheduled_prefill_on_parse = True
         self._open_wizard_after_parse = True
         self.controller.parse_survey(url)
 
-    def _on_scheduled_start_clicked(self) -> None:
+    def _validate_scheduled_context(
+        self, *, return_on_empty_rules: bool = False
+    ) -> tuple[dict[str, Any], str, list[dict[str, str]]] | None:
         context = self.scheduled_prefill_panel.get_scheduled_context()
         url = str(context.get("url") or self.url_edit.text() or "").strip()
         if not url:
             self._toast("请先输入问卷链接", "warning")
-            return
+            return None
         rules = list(context.get("rules") or [])
-        filled_rules = [r for r in rules if r.get("keyword") and r.get("answer")]
-        if not filled_rules:
+        filled = [r for r in rules if r.get("keyword") and r.get("answer")]
+        if not filled:
             self._toast("请至少填写一条「题目关键词」和「预填答案」", "warning", duration=2600)
-            return
+            if return_on_empty_rules:
+                self.open_scheduled_prefill_step(is_back=True)
+            return None
         self.workbench_state.update_settings(scheduled_prefill_rules=rules)
+        return context, url, filled
+
+    def _on_scheduled_start_clicked(self) -> None:
+        validated = self._validate_scheduled_context()
+        if validated is None:
+            return
+        context, _url, filled_rules = validated
         self._scheduled_mode = True
-        title = str(context.get("title") or self._survey_title or "")
         self.open_run_setup_step(
-            title,
+            str(context.get("title") or self._survey_title or ""),
             len(filled_rules),
             is_back=False,
             scheduled_mode=True,
         )
 
     def _start_scheduled_submit_from_run_setup(self) -> None:
-        context = self.scheduled_prefill_panel.get_scheduled_context()
-        url = str(context.get("url") or self.url_edit.text() or "").strip()
-        if not url:
-            self._toast("请先输入问卷链接", "warning")
+        validated = self._validate_scheduled_context(return_on_empty_rules=True)
+        if validated is None:
             return
-        rules = list(context.get("rules") or [])
-        filled_rules = [r for r in rules if r.get("keyword") and r.get("answer")]
-        if not filled_rules:
-            self._toast("请至少填写一条「题目关键词」和「预填答案」", "warning", duration=2600)
-            self.open_scheduled_prefill_step(is_back=True)
-            return
-        self.workbench_state.update_settings(scheduled_prefill_rules=rules)
+        context, url, filled_rules = validated
         base_config = self.workbench_state.snapshot()
         if getattr(base_config, "scheduled_ai_review_enabled", False):
             review_card = getattr(self.run_setup_panel, "scheduled_ai_review_card", None)
@@ -257,9 +251,8 @@ class DashboardPage(
                     ai_model=base_config.ai_model,
                     scheduled_ai_review_system_prompt=base_config.scheduled_ai_review_system_prompt,
                 )
-            readiness_error = get_ai_readiness_error(resolve_scheduled_ai_config(base_config))
-            if readiness_error:
-                self._toast(f"AI 复核配置不完整：{readiness_error}", "warning", duration=3000)
+            if err := get_ai_readiness_error(resolve_scheduled_ai_config(base_config)):
+                self._toast(f"AI 复核配置不完整：{err}", "warning", duration=3000)
                 return
         started = self.controller.start_scheduled_submit(
             url=url,
@@ -285,22 +278,16 @@ class DashboardPage(
             self.url_edit.setText(cfg.url)
         self.update_question_meta(cfg.survey_title or "", len(cfg.question_entries or []))
         self.run_setup_panel.apply_config(cfg)
-        if hasattr(self, "scheduled_prefill_panel") and self.scheduled_prefill_panel is not None:
+        if getattr(self, "scheduled_prefill_panel", None) is not None:
             self.scheduled_prefill_panel.set_rules(
-                list(getattr(cfg, "scheduled_prefill_rules", []) or []),
-                emit_signal=False,
+                list(getattr(cfg, "scheduled_prefill_rules", []) or []), emit_signal=False
             )
-        if (
-            bool(getattr(cfg, "reverse_fill_enabled", False))
-            and str(getattr(cfg, "reverse_fill_source_path", "") or "").strip()
-        ):
-            self._fill_mode = "reverse_fill"
-            with QSignalBlocker(self.mode_segmented):
-                self.mode_segmented.setCurrentItem("reverse_fill")
-        else:
-            self._fill_mode = "standard"
-            with QSignalBlocker(self.mode_segmented):
-                self.mode_segmented.setCurrentItem("standard")
+        is_reverse = bool(getattr(cfg, "reverse_fill_enabled", False)) and bool(
+            str(getattr(cfg, "reverse_fill_source_path", "") or "").strip()
+        )
+        self._fill_mode = "reverse_fill" if is_reverse else "standard"
+        with QSignalBlocker(self.mode_segmented):
+            self.mode_segmented.setCurrentItem(self._fill_mode)
 
     def on_run_state_changed(self, running: bool) -> None:
         if running:
@@ -316,12 +303,6 @@ class DashboardPage(
     def on_pause_state_changed(self, paused: bool, reason: str = "") -> None:
         self.execution_panel.on_pause_state_changed(paused, reason)
 
-    def _build_ui(self):
-        build_dashboard_page_ui(self)
-
-    def _bind_events(self):
-        bind_dashboard_events(self)
-
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.config_drawer.sync_to_parent()
@@ -334,9 +315,5 @@ class DashboardPage(
         show_progress: bool = False,
     ):
         return dashboard_toast(
-            self,
-            text,
-            level=level,
-            duration=duration,
-            show_progress=show_progress,
+            self, text, level=level, duration=duration, show_progress=show_progress
         )

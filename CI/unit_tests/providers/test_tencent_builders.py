@@ -8,19 +8,22 @@ from software.core.task import ExecutionConfig, ExecutionState
 from tencent.provider import answering_builders as qq_builders
 
 
+def _make_state(**attrs) -> ExecutionState:
+    config = ExecutionConfig(survey_provider="qq")
+    for k, v in attrs.items():
+        setattr(config, k, v)
+    return ExecutionState(config=config)
+
+
 @pytest.mark.asyncio
 async def test_qq_builder_supports_dropdown_and_matrix_star_for_http(monkeypatch) -> None:
-    config = ExecutionConfig(survey_provider="qq")
-    config.question_config_index_map = {
-        1: ("dropdown", 0),
-        2: ("matrix", 0),
-    }
-    config.droplist_prob = [[0.0, 1.0, 0.0]]
-    config.droplist_option_fill_texts = [None]
-    config.matrix_prob = [[0.0, 0.0, 1.0]]
-    state = ExecutionState(config=config)
-
-    dropdown_question = SurveyQuestionMeta(
+    state = _make_state(
+        question_config_index_map={1: ("dropdown", 0), 2: ("matrix", 0)},
+        droplist_prob=[[0.0, 1.0, 0.0]],
+        droplist_option_fill_texts=[None],
+        matrix_prob=[[0.0, 0.0, 1.0]],
+    )
+    q1 = SurveyQuestionMeta(
         num=1,
         title="Q1",
         provider="qq",
@@ -33,7 +36,7 @@ async def test_qq_builder_supports_dropdown_and_matrix_star_for_http(monkeypatch
         option_texts=["A", "B", "C"],
         options=3,
     )
-    matrix_star_question = SurveyQuestionMeta(
+    q2 = SurveyQuestionMeta(
         num=2,
         title="Q2",
         provider="qq",
@@ -43,34 +46,27 @@ async def test_qq_builder_supports_dropdown_and_matrix_star_for_http(monkeypatch
         rows=1,
         options=3,
     )
-
-    monkeypatch.setattr(qq_builders, "weighted_index", lambda _probs: 1)
-    monkeypatch.setattr(qq_builders, "get_tendency_index", lambda *_args, **_kwargs: 2)
+    monkeypatch.setattr(qq_builders, "weighted_index", lambda _p: 1)
+    monkeypatch.setattr(qq_builders, "get_tendency_index", lambda *_a, **_kw: 2)
     monkeypatch.setattr(qq_builders, "resolve_option_fill_text_from_config", _async_result(None))
 
-    dropdown_action = await qq_builders.build_answer_action(
-        None, dropdown_question, state, psycho_plan=None
-    )
-    matrix_action = await qq_builders.build_answer_action(
-        None, matrix_star_question, state, psycho_plan=None
-    )
-
-    assert dropdown_action is not None
-    assert dropdown_action.kind == "select"
-    assert dropdown_action.selected_indices == (1,)
-    assert matrix_action is not None
-    assert matrix_action.kind == "matrix"
-    assert matrix_action.matrix_indices == (2,)
+    a1 = await qq_builders.build_answer_action(None, q1, state, psycho_plan=None)
+    a2 = await qq_builders.build_answer_action(None, q2, state, psycho_plan=None)
+    assert a1 is not None and a1.kind == "select" and a1.selected_indices == (1,)
+    assert a2 is not None and a2.kind == "matrix" and a2.matrix_indices == (2,)
 
 
 @pytest.mark.asyncio
-async def test_qq_builder_uses_prefilled_ai_text_answer(monkeypatch) -> None:
-    config = ExecutionConfig(survey_provider="qq")
-    config.question_config_index_map = {1: ("text", 0)}
-    config.text_ai_flags = [True]
-    state = ExecutionState(config=config)
-    state.set_ai_prefill_answers("slot-2", {1: ("上海", "羽毛球")})
-    question = SurveyQuestionMeta(
+async def test_qq_builder_uses_prefilled_ai_text_and_option_fill(monkeypatch) -> None:
+    async def fail_ai(*_a, **_kw):
+        raise AssertionError("命中预取答案后不该再调用单题 AI")
+
+    monkeypatch.setattr(qq_builders, "agenerate_ai_answer", fail_ai)
+    monkeypatch.setattr(qq_builders, "weighted_index", lambda _p: 0)
+
+    state_text = _make_state(question_config_index_map={1: ("text", 0)}, text_ai_flags=[True])
+    state_text.set_ai_prefill_answers("slot-2", {1: ("上海", "羽毛球")})
+    q_text = SurveyQuestionMeta(
         num=1,
         title="请依次填写城市和爱好",
         provider="qq",
@@ -78,34 +74,18 @@ async def test_qq_builder_uses_prefilled_ai_text_answer(monkeypatch) -> None:
         provider_type="text",
         text_inputs=2,
     )
-
-    async def fail_generate(*_args, **_kwargs):
-        raise AssertionError("命中预取答案后不该再调用单题 AI")
-
-    monkeypatch.setattr(qq_builders, "agenerate_ai_answer", fail_generate)
-
-    action = await qq_builders.build_answer_action(
-        None,
-        question,
-        state,
-        psycho_plan=None,
-        thread_name="slot-2",
+    a_text = await qq_builders.build_answer_action(
+        None, q_text, state_text, psycho_plan=None, thread_name="slot-2"
     )
+    assert a_text is not None and a_text.kind == "text" and a_text.text_values == ("上海", "羽毛球")
 
-    assert action is not None
-    assert action.kind == "text"
-    assert action.text_values == ("上海", "羽毛球")
-
-
-@pytest.mark.asyncio
-async def test_qq_builder_uses_prefilled_ai_option_fill_answer(monkeypatch) -> None:
-    config = ExecutionConfig(survey_provider="qq")
-    config.question_config_index_map = {1: ("single", 0)}
-    config.single_prob = [[1.0, 0.0]]
-    config.single_option_fill_texts = [["__AI_FILL__", None]]
-    state = ExecutionState(config=config)
-    state.set_ai_option_fill_prefill_answers("slot-opt-2", {(1, 0): "补充信息"})
-    question = SurveyQuestionMeta(
+    state_opt = _make_state(
+        question_config_index_map={1: ("single", 0)},
+        single_prob=[[1.0, 0.0]],
+        single_option_fill_texts=[["__AI_FILL__", None]],
+    )
+    state_opt.set_ai_option_fill_prefill_answers("slot-opt-2", {(1, 0): "补充信息"})
+    q_opt = SurveyQuestionMeta(
         num=1,
         title="请选择职业方向",
         provider="qq",
@@ -114,33 +94,20 @@ async def test_qq_builder_uses_prefilled_ai_option_fill_answer(monkeypatch) -> N
         option_texts=["技术", "产品"],
         options=2,
     )
-
-    async def fail_option_fill(*_args, **_kwargs):
-        raise AssertionError("命中附加填空预取后不该再调用单题 AI")
-
-    monkeypatch.setattr(qq_builders, "weighted_index", lambda _probs: 0)
-    monkeypatch.setattr(qq_builders, "agenerate_ai_answer", fail_option_fill)
-
-    action = await qq_builders.build_answer_action(
-        None,
-        question,
-        state,
-        psycho_plan=None,
-        thread_name="slot-opt-2",
+    a_opt = await qq_builders.build_answer_action(
+        None, q_opt, state_opt, psycho_plan=None, thread_name="slot-opt-2"
     )
-
-    assert action is not None
-    assert action.option_fill_texts == ((0, "补充信息"),)
+    assert a_opt is not None and a_opt.option_fill_texts == ((0, "补充信息"),)
 
 
 @pytest.mark.asyncio
 async def test_qq_builder_defaults_selected_fillable_option_text() -> None:
-    config = ExecutionConfig(survey_provider="qq")
-    config.question_config_index_map = {1: ("single", 0)}
-    config.single_prob = [[0.0, 1.0]]
-    config.single_option_fill_texts = [None]
-    state = ExecutionState(config=config)
-    question = SurveyQuestionMeta(
+    state = _make_state(
+        question_config_index_map={1: ("single", 0)},
+        single_prob=[[0.0, 1.0]],
+        single_option_fill_texts=[None],
+    )
+    q = SurveyQuestionMeta(
         num=1,
         title="其他说明",
         provider="qq",
@@ -150,9 +117,9 @@ async def test_qq_builder_defaults_selected_fillable_option_text() -> None:
         options=2,
         fillable_options=[1],
     )
-
-    action = await qq_builders.build_answer_action(None, question, state, psycho_plan=None)
-
-    assert action is not None
-    assert action.selected_indices == (1,)
-    assert action.option_fill_texts == ((1, "无"),)
+    action = await qq_builders.build_answer_action(None, q, state, psycho_plan=None)
+    assert (
+        action is not None
+        and action.selected_indices == (1,)
+        and action.option_fill_texts == ((1, "无"),)
+    )

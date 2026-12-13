@@ -29,14 +29,10 @@ class AdaptiveFlowLayout(QLayout):
         return len(self._items)
 
     def itemAt(self, index: int) -> QLayoutItem | None:
-        if 0 <= index < len(self._items):
-            return self._items[index]
-        return None
+        return self._items[index] if 0 <= index < len(self._items) else None
 
     def takeAt(self, index: int) -> QLayoutItem:
-        if 0 <= index < len(self._items):
-            return self._items.pop(index)
-        return cast(QLayoutItem, None)
+        return self._items.pop(index) if 0 <= index < len(self._items) else cast(QLayoutItem, None)
 
     def expandingDirections(self) -> Qt.Orientation:
         return Qt.Orientation(0)
@@ -55,89 +51,50 @@ class AdaptiveFlowLayout(QLayout):
         return self.minimumSize()
 
     def minimumSize(self) -> QSize:
-        margins = self.contentsMargins()
-        left = margins.left()
-        top = margins.top()
-        right = margins.right()
-        bottom = margins.bottom()
-        width = left + right
-        height = top + bottom
-
+        m = self.contentsMargins()
+        pad_w, pad_h = m.left() + m.right(), m.top() + m.bottom()
         if not self._items:
-            return QSize(width, height)
-
-        max_min_height = 0
-        for item in self._items:
-            size = item.minimumSize()
-            width = max(width, left + right + max(self._min_item_width, size.width()))
-            max_min_height = max(max_min_height, size.height())
-
-        height = top + bottom + max_min_height
-        return QSize(width, height)
-
-    def invalidate(self) -> None:
-        super().invalidate()
-
-    def _effective_rect(self, rect: QRect) -> QRect:
-        margins = self.contentsMargins()
-        left = margins.left()
-        top = margins.top()
-        right = margins.right()
-        bottom = margins.bottom()
-        return QRect(
-            rect.x() + left,
-            rect.y() + top,
-            max(0, rect.width() - left - right),
-            max(0, rect.height() - top - bottom),
-        )
-
-    def _column_count(self, available_width: int) -> int:
-        if available_width <= 0:
-            return 1
-
-        cols = (available_width + self._h_spacing) // (self._min_item_width + self._h_spacing)
-        return max(1, int(cols))
+            return QSize(pad_w, pad_h)
+        max_w = max(max(self._min_item_width, item.minimumSize().width()) for item in self._items)
+        max_h = max(item.minimumSize().height() for item in self._items)
+        return QSize(pad_w + max_w, pad_h + max_h)
 
     def _do_layout(self, rect: QRect, *, testOnly: bool) -> int:
         if not self._items:
             return 0
-
-        r = self._effective_rect(rect)
-        cols = self._column_count(r.width())
+        m = self.contentsMargins()
+        r = QRect(
+            rect.x() + m.left(),
+            rect.y() + m.top(),
+            max(0, rect.width() - m.left() - m.right()),
+            max(0, rect.height() - m.top() - m.bottom()),
+        )
+        cols = (
+            max(1, (r.width() + self._h_spacing) // (self._min_item_width + self._h_spacing))
+            if r.width() > 0
+            else 1
+        )
         rows = ceil(len(self._items) / cols)
+        item_width = (
+            r.width() if cols == 1 else max(1, (r.width() - self._h_spacing * (cols - 1)) // cols)
+        )
 
-        total_spacing = self._h_spacing * (cols - 1)
-        item_width = r.width() if cols == 1 else max(1, (r.width() - total_spacing) // cols)
-
-        row_heights: list[int] = [0] * rows
+        row_heights = [0] * rows
         for idx, item in enumerate(self._items):
             row = idx // cols
-            hint_h = item.sizeHint().height()
-            min_h = item.minimumSize().height()
-            row_heights[row] = max(row_heights[row], max(hint_h, min_h))
+            row_heights[row] = max(
+                row_heights[row], item.sizeHint().height(), item.minimumSize().height()
+            )
 
         y = r.y()
         for row in range(rows):
-            x = r.x()
-            row_h = row_heights[row]
-
+            x, row_h = r.x(), row_heights[row]
             for col in range(cols):
                 idx = row * cols + col
                 if idx >= len(self._items):
                     break
-
-                item = self._items[idx]
                 if not testOnly:
-                    item.setGeometry(QRect(x, y, item_width, row_h))
-
+                    self._items[idx].setGeometry(QRect(x, y, item_width, row_h))
                 x += item_width + self._h_spacing
-
-            y += row_h
-            if row != rows - 1:
-                y += self._v_spacing
-
-        margins = self.contentsMargins()
-        top = margins.top()
-        bottom = margins.bottom()
-        used_h = (y - r.y()) + top + bottom
-        return used_h
+            y += row_h + (self._v_spacing if row != rows - 1 else 0)
+        return (y - r.y()) + m.top() + m.bottom()

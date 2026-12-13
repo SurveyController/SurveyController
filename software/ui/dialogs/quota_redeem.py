@@ -9,14 +9,11 @@ from typing import Any
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
-    CardWidget,
     FluentIcon,
-    IconWidget,
-    IndeterminateProgressRing,
     InfoBarPosition,
     LineEdit,
     MessageBox,
@@ -27,6 +24,11 @@ from qfluentwidgets import (
 )
 
 from software.app.runtime_paths import get_resource_path
+from software.ui.helpers.layout_helpers import (
+    make_card_layout,
+    make_icon_row,
+    make_spinner,
+)
 from software.ui.helpers.message_bar import InfoBar
 from software.ui.helpers.proxy_access import (
     RandomIPAuthError,
@@ -38,6 +40,19 @@ from software.ui.helpers.proxy_access import (
 )
 from software.ui.helpers.qfluent_compat import QFluentCompat
 from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
+
+_REDEEM_ERROR_MESSAGES = {
+    "redeem_card_code_required": "卡密不能为空",
+    "invalid_redeem_card_code": "卡密格式错误，复制错了？",
+    "redeem_card_not_found": "该卡密不存在，请检查是否输错",
+    "redeem_card_already_redeemed": "这张卡密已经被兑换过了",
+}
+
+
+def _show_dialog_bar(parent, level: str, message: str, duration: int) -> None:
+    getattr(InfoBar, level)(
+        "", message, parent=parent, position=InfoBarPosition.TOP, duration=duration
+    )
 
 
 class QuotaRedeemDialog(MessageBoxBase):
@@ -53,27 +68,23 @@ class QuotaRedeemDialog(MessageBoxBase):
     ):
         super().__init__(parent)
         self._submit_async_task = submit_async_task
+        self._redeeming = False
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         self.setWindowTitle("获取随机 IP 额度")
         self.widget.setFixedWidth(520)
         self.widget.setMinimumHeight(340)
-        self._redeeming = False
-        self._redeemFinished.connect(
-            self._on_redeem_finished,
-            Qt.ConnectionType.QueuedConnection,
-        )
+        self._redeemFinished.connect(self._on_redeem_finished, Qt.ConnectionType.QueuedConnection)
 
         self.titleRow = QWidget(self.widget)
-        title_layout = QHBoxLayout(self.titleRow)
-        title_layout.setContentsMargins(0, 0, 0, 0)
-        title_layout.setSpacing(10)
-        self.heroIcon = IconWidget(FluentIcon.GLOBE, self.titleRow)
-        self.heroIcon.setFixedSize(22, 22)
-        title_layout.addWidget(self.heroIcon, 0, Qt.AlignmentFlag.AlignVCenter)
-
         self.heroLabel = SubtitleLabel("获取随机 IP 额度", self.titleRow)
-        title_layout.addWidget(self.heroLabel, 0, Qt.AlignmentFlag.AlignVCenter)
-        title_layout.addStretch(1)
+        self.heroIcon, _ = make_icon_row(
+            self.titleRow,
+            FluentIcon.GLOBE,
+            self.heroLabel,
+            icon_size=22,
+            spacing=10,
+            layout_parent=self.titleRow,
+        )
 
         self.accountHintLabel = CaptionLabel("", self.widget)
         self.accountHintLabel.setWordWrap(True)
@@ -87,55 +98,43 @@ class QuotaRedeemDialog(MessageBoxBase):
             self.widget,
         )
         self.storeButton = self.shopCard.button
-        self._apply_shop_button_icon()
-        self.storeButton.clicked.connect(self._open_shop)
+        if (icon := load_shop_icon()) is not None:
+            self.storeButton.setIcon(icon)
+        self.storeButton.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self._SHOP_URL)))
 
-        self.formCard = CardWidget(self.widget)
-        form_layout = QVBoxLayout(self.formCard)
-        form_layout.setContentsMargins(18, 14, 18, 16)
-        form_layout.setSpacing(8)
-
-        redeem_header = QHBoxLayout()
-        redeem_header.setContentsMargins(0, 0, 0, 0)
-        redeem_header.setSpacing(8)
-        redeem_icon = IconWidget(FluentIcon.TAG, self.formCard)
-        redeem_icon.setFixedSize(16, 16)
-        redeem_header.addWidget(redeem_icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.formCard, form_layout = make_card_layout(
+            self.widget, margins=(18, 14, 18, 16), spacing=8
+        )
         self.cardCodeTitleLabel = StrongBodyLabel("卡密兑换", self.formCard)
-        redeem_header.addWidget(self.cardCodeTitleLabel, 0, Qt.AlignmentFlag.AlignVCenter)
-        redeem_header.addStretch(1)
+        _, redeem_header = make_icon_row(self.formCard, FluentIcon.TAG, self.cardCodeTitleLabel)
         form_layout.addLayout(redeem_header)
 
-        self.cardCodeHintLabel = CaptionLabel(
-            "请输入额度卡密",
-            self.formCard,
-        )
+        self.cardCodeHintLabel = CaptionLabel("请输入额度卡密", self.formCard)
         self.cardCodeHintLabel.setWordWrap(True)
-        form_layout.addWidget(self.cardCodeHintLabel)
-
         self.cardCodeEdit = LineEdit(self.formCard)
         self.cardCodeEdit.setPlaceholderText("请在此处粘贴额度卡密")
         self.cardCodeEdit.setClearButtonEnabled(True)
         self.cardCodeEdit.setMaxLength(16)
         self.cardCodeEdit.setFixedHeight(36)
+        form_layout.addWidget(self.cardCodeHintLabel)
         form_layout.addWidget(self.cardCodeEdit)
 
         self.loadingLabel = BodyLabel("", self.widget)
         self.loadingLabel.hide()
 
         self.viewLayout.setSpacing(12)
-        self.viewLayout.addWidget(self.titleRow)
-        self.viewLayout.addWidget(self.accountHintLabel)
-        self.viewLayout.addWidget(self.shopCard)
-        self.viewLayout.addWidget(self.formCard)
-        self.viewLayout.addWidget(self.loadingLabel)
+        for widget in (
+            self.titleRow,
+            self.accountHintLabel,
+            self.shopCard,
+            self.formCard,
+            self.loadingLabel,
+        ):
+            self.viewLayout.addWidget(widget)
 
         self.yesButton.setText("立即兑换")
         self.yesButton.installEventFilter(self)
-        self.yesButtonSpinner = IndeterminateProgressRing(self.yesButton)
-        self.yesButtonSpinner.setFixedSize(16, 16)
-        self.yesButtonSpinner.setStrokeWidth(2)
-        self.yesButtonSpinner.hide()
+        self.yesButtonSpinner = make_spinner(self.yesButton)
         self.cancelButton.setText("取消")
         self._layout_yes_button_spinner()
         self._refresh_account_hint()
@@ -147,17 +146,11 @@ class QuotaRedeemDialog(MessageBoxBase):
         self._layout_yes_button_spinner()
 
     def eventFilter(self, obj, e) -> bool:
-        yes_button = getattr(self, "yesButton", None)
-        if (
-            yes_button is not None
-            and obj is yes_button
-            and e.type()
-            in {
-                QEvent.Type.Resize,
-                QEvent.Type.Show,
-                QEvent.Type.FontChange,
-            }
-        ):
+        if obj is getattr(self, "yesButton", None) and e.type() in {
+            QEvent.Type.Resize,
+            QEvent.Type.Show,
+            QEvent.Type.FontChange,
+        }:
             self._layout_yes_button_spinner()
         return super().eventFilter(obj, e)
 
@@ -168,40 +161,22 @@ class QuotaRedeemDialog(MessageBoxBase):
             return False
         card_code = str(self.cardCodeEdit.text() or "").strip()
         if not card_code:
-            InfoBar.warning(
-                "",
-                "请输入卡密",
-                parent=self,
-                position=InfoBarPosition.TOP,
-                duration=2000,
-            )
+            _show_dialog_bar(self, "warning", "请输入卡密", 2000)
             return False
         if re.fullmatch(r"[a-z0-9]{16}", card_code) is None:
-            InfoBar.warning(
-                "",
-                "卡密格式应为16位小写字母或数字",
-                parent=self,
-                position=InfoBarPosition.TOP,
-                duration=2200,
-            )
+            _show_dialog_bar(self, "warning", "卡密格式应为16位小写字母或数字", 2200)
             return False
 
-        confirm_box = MessageBox(
-            "确认兑换",
-            "兑换后无法撤回，确认继续？",
-            self,
-        )
+        confirm_box = MessageBox("确认兑换", "兑换后无法撤回，确认继续？", self)
         confirm_box.yesButton.setText("确认兑换")
         confirm_box.cancelButton.setText("取消")
         if not confirm_box.exec():
             return False
 
         self._set_redeeming(True)
-
         try:
             future = self._submit_async_task(
-                "quota_card_redemption",
-                lambda: redeem_card_async(card_code),
+                "quota_card_redemption", lambda: redeem_card_async(card_code)
             )
         except Exception as exc:
             self._redeemFinished.emit(False, exc)
@@ -225,16 +200,14 @@ class QuotaRedeemDialog(MessageBoxBase):
     def _refresh_account_hint(self) -> None:
         self._apply_account_hint_style()
         snapshot = get_session_snapshot()
-        if not has_authenticated_session():
-            text = (
-                "将优先恢复本机账户；账户记录失效时凭卡密重新开通"
-                if snapshot.get("has_valid_user_id")
-                else "首次兑换将自动开通随机IP账户并保存登录凭据"
-            )
-            self.accountHintLabel.setText(text)
+        if has_authenticated_session():
+            self.accountHintLabel.setText(f"用户 ID：{int(snapshot.get('user_id') or 0)}")
             return
-        user_id = int(snapshot.get("user_id") or 0)
-        self.accountHintLabel.setText(f"用户 ID：{user_id}")
+        self.accountHintLabel.setText(
+            "将优先恢复本机账户；账户记录失效时凭卡密重新开通"
+            if snapshot.get("has_valid_user_id")
+            else "首次兑换将自动开通随机IP账户并保存登录凭据"
+        )
 
     def _apply_account_hint_style(self) -> None:
         apply_font(self.accountHintLabel, px=12)
@@ -242,65 +215,38 @@ class QuotaRedeemDialog(MessageBoxBase):
 
     def _set_redeeming(self, redeeming: bool) -> None:
         self._redeeming = bool(redeeming)
-        self.cardCodeEdit.setEnabled(not redeeming)
-        self.storeButton.setEnabled(not redeeming)
-        self.cancelButton.setEnabled(not redeeming)
-        self.yesButton.setEnabled(not redeeming)
+        for widget in (self.cardCodeEdit, self.storeButton, self.cancelButton, self.yesButton):
+            widget.setEnabled(not redeeming)
         self.yesButton.setText("兑换中..." if redeeming else "立即兑换")
         self._layout_yes_button_spinner()
         QFluentCompat.set_indeterminate_progress_active(self.yesButtonSpinner, redeeming)
-        if redeeming:
-            self.loadingLabel.setText("正在兑换，请稍等...")
-            self.loadingLabel.show()
-        else:
-            self.loadingLabel.hide()
-            self.loadingLabel.clear()
+        self.loadingLabel.setText("正在兑换，请稍等..." if redeeming else "")
+        self.loadingLabel.setVisible(bool(redeeming))
 
     def _layout_yes_button_spinner(self) -> None:
-        text = self.yesButton.text() or ""
-        text_width = self.yesButton.fontMetrics().horizontalAdvance(text)
-        content_left = max(10, (self.yesButton.width() - text_width) // 2)
-        x = max(10, content_left - self.yesButtonSpinner.width() - 6)
-        y = max(0, (self.yesButton.height() - self.yesButtonSpinner.height()) // 2)
-        self.yesButtonSpinner.move(x, y)
-
-    def _show_pending_warning(self) -> None:
-        InfoBar.warning(
-            "",
-            "额度兑换还未完成，请稍等...",
-            parent=self,
-            position=InfoBarPosition.TOP,
-            duration=2200,
+        text_w = self.yesButton.fontMetrics().horizontalAdvance(self.yesButton.text() or "")
+        left = max(10, (self.yesButton.width() - text_w) // 2)
+        self.yesButtonSpinner.move(
+            max(10, left - self.yesButtonSpinner.width() - 6),
+            max(0, (self.yesButton.height() - self.yesButtonSpinner.height()) // 2),
         )
 
-    def _apply_shop_button_icon(self) -> None:
-        icon = load_shop_icon()
-        if icon is not None:
-            self.storeButton.setIcon(icon)
-
-    def _open_shop(self) -> None:
-        QDesktopServices.openUrl(QUrl(self._SHOP_URL))
+    def _show_pending_warning(self) -> None:
+        _show_dialog_bar(self, "warning", "额度兑换还未完成，请稍等...", 2200)
 
     @Slot(bool, object)
     def _on_redeem_finished(self, success: bool, payload: object) -> None:
         self._set_redeeming(False)
         self._refresh_account_hint()
-
         if success:
             data = payload if isinstance(payload, dict) else {}
             quota = format_quota_value(float(data.get("card_quota") or 0.0))
-            message = (
+            msg = (
                 f"兑换成功，已到账 {quota}！"
                 if data.get("redeemed", True)
                 else "已恢复上次兑换的账户，额度未重复增加"
             )
-            InfoBar.success(
-                "",
-                message,
-                parent=self,
-                position=InfoBarPosition.TOP,
-                duration=3200,
-            )
+            InfoBar.success("", msg, parent=self, position=InfoBarPosition.TOP, duration=3200)
             self.cardCodeEdit.clear()
             QTimer.singleShot(1400, self.accept)
             return
@@ -311,31 +257,15 @@ class QuotaRedeemDialog(MessageBoxBase):
             else RuntimeError(str(payload or "兑换失败"))
         )
         if isinstance(exc, RandomIPAuthError):
-            message = format_random_ip_error(exc)
-            detail = str(exc.detail or "").strip()
-            if detail == "redeem_card_code_required":
-                message = "卡密不能为空"
-            elif detail == "invalid_redeem_card_code":
-                message = "卡密格式错误，复制错了？"
-            elif detail == "redeem_card_not_found":
-                message = "该卡密不存在，请检查是否输错"
-            elif detail == "redeem_card_already_redeemed":
-                message = "这张卡密已经被兑换过了"
+            msg = _REDEEM_ERROR_MESSAGES.get(
+                str(exc.detail or "").strip(), format_random_ip_error(exc)
+            )
         else:
             logging.warning("额度兑换失败", exc_info=exc)
-            message = f"兑换失败：{exc}"
-        InfoBar.error(
-            "",
-            message,
-            parent=self,
-            position=InfoBarPosition.TOP,
-            duration=3200,
-        )
+            msg = f"兑换失败：{exc}"
+        InfoBar.error("", msg, parent=self, position=InfoBarPosition.TOP, duration=3200)
 
 
 def load_shop_icon() -> QIcon | None:
-
     icon_path = get_resource_path(QuotaRedeemDialog._SHOP_ICON_PATH)
-    if not os.path.exists(icon_path):
-        return None
-    return QIcon(icon_path)
+    return QIcon(icon_path) if os.path.exists(icon_path) else None

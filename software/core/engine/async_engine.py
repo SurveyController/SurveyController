@@ -24,6 +24,7 @@ from software.providers.contracts import ProviderParseResult
 from software.providers.registry import parse_survey
 
 _ResultT = TypeVar("_ResultT")
+_PROXY_SOURCE_LABELS = {"default": "默认", "benefit": "限时福利", "custom": "自定义"}
 
 
 def _format_seconds_range(value: Any) -> str:
@@ -36,21 +37,11 @@ def _format_seconds_range(value: Any) -> str:
 
 def _format_proxy_source(source: Any) -> str:
     normalized = str(source or "default").strip().lower()
-    labels = {
-        "default": "默认",
-        "benefit": "限时福利",
-        "custom": "自定义",
-    }
-    return labels.get(normalized, normalized or "默认")
+    return _PROXY_SOURCE_LABELS.get(normalized, normalized or "默认")
 
 
 class AsyncRuntimeEngine:
-    def __init__(
-        self,
-        *,
-        status_bus: AsyncStatusBus | None = None,
-        app_version: str = "",
-    ) -> None:
+    def __init__(self, *, status_bus: AsyncStatusBus | None = None, app_version: str = "") -> None:
         self._status_bus = status_bus or AsyncStatusBus()
         self._app_version = str(app_version or "")
         self._thread: threading.Thread | None = None
@@ -80,6 +71,41 @@ class AsyncRuntimeEngine:
     def _set_engine_state_locked(self, target: EngineState) -> None:
         self._engine_state = validate_engine_state_transition(self._engine_state, target)
 
+    def _signal_loop(self, callback: Callable[[], Any], label: str) -> None:
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(callback)
+            except RuntimeError:
+                logging.debug("AsyncRuntimeEngine loop 已关闭，忽略 %s 信号", label, exc_info=True)
+
+    def _teardown_loop(self, loop: asyncio.AbstractEventLoop) -> None:
+        try:
+            pending = [task for task in asyncio.all_tasks(loop) if not task.done()]
+            for task in pending:
+                task.cancel()
+            if pending:
+                _, pending = loop.run_until_complete(asyncio.wait(pending, timeout=1.0))
+            if pending:
+                logging.warning(
+                    "事件循环关闭后仍有任务未退出：%s",
+                    ", ".join(sorted(task.get_name() for task in pending)),
+                )
+        except Exception:
+            logging.warning("取消事件循环后台任务失败", exc_info=True)
+        for label, coro_fn in (
+            ("关闭事件循环异步生成器失败", loop.shutdown_asyncgens),
+            ("回收事件循环 HTTP 客户端失败", lambda: aclose_for_loop(loop)),
+        ):
+            try:
+                loop.run_until_complete(coro_fn())
+            except Exception:
+                logging.warning(label, exc_info=True)
+        try:
+            loop.close()
+        finally:
+            self._mark_stopped(loop)
+
     def start(self) -> None:
         wait_for_existing_loop = False
         with self._start_lock:
@@ -98,8 +124,9 @@ class AsyncRuntimeEngine:
             if wait_for_existing_loop:
                 self._loop_ready.wait()
                 if self._loop_start_error is not None:
-                    error = self._loop_start_error
-                    raise RuntimeError("AsyncRuntimeEngine loop 启动失败") from error
+                    raise RuntimeError(
+                        "AsyncRuntimeEngine loop 启动失败"
+                    ) from self._loop_start_error
                 return
 
             self._loop_ready.clear()
@@ -120,32 +147,7 @@ class AsyncRuntimeEngine:
                 finally:
                     self._loop_ready.set()
                     if loop is not None:
-                        try:
-                            pending = [task for task in asyncio.all_tasks(loop) if not task.done()]
-                            for task in pending:
-                                task.cancel()
-                            if pending:
-                                _, pending = loop.run_until_complete(
-                                    asyncio.wait(pending, timeout=1.0)
-                                )
-                            if pending:
-                                names = ", ".join(sorted(task.get_name() for task in pending))
-                                logging.warning("事件循环关闭后仍有任务未退出：%s", names)
-                        except Exception:
-                            logging.warning("取消事件循环后台任务失败", exc_info=True)
-                        try:
-                            loop.run_until_complete(loop.shutdown_asyncgens())
-                        except Exception:
-                            logging.warning("关闭事件循环异步生成器失败", exc_info=True)
-                        try:
-                            loop.run_until_complete(aclose_for_loop(loop))
-                        except Exception:
-                            logging.warning("回收事件循环 HTTP 客户端失败", exc_info=True)
-                        finally:
-                            try:
-                                loop.close()
-                            finally:
-                                self._mark_stopped(loop)
+                        self._teardown_loop(loop)
                     else:
                         with self._lifecycle_lock:
                             self._thread = None
@@ -165,8 +167,7 @@ class AsyncRuntimeEngine:
                 raise
         self._loop_ready.wait()
         if self._loop_start_error is not None:
-            error = self._loop_start_error
-            raise RuntimeError("AsyncRuntimeEngine loop 启动失败") from error
+            raise RuntimeError("AsyncRuntimeEngine loop 启动失败") from self._loop_start_error
 
     def _mark_stopped(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
         with self._lifecycle_lock:
@@ -179,21 +180,16 @@ class AsyncRuntimeEngine:
         try:
             self.start()
             with self._lifecycle_lock:
-                if self._engine_state in {EngineState.STOPPING, EngineState.CLOSED}:
+                if self._engine_state is not EngineState.RUNNING:
                     raise RuntimeError(
                         f"AsyncRuntimeEngine 不接受新任务：{self._engine_state.value}"
                     )
                 loop = self._loop
                 if loop is None or loop.is_closed():
                     raise RuntimeError("AsyncRuntimeEngine loop 未启动")
-                if self._engine_state is not EngineState.RUNNING:
-                    raise RuntimeError(
-                        f"AsyncRuntimeEngine 不接受新任务：{self._engine_state.value}"
-                    )
                 return asyncio.run_coroutine_threadsafe(coro, loop)
         except Exception:
-            close = getattr(coro, "close", None)
-            if callable(close):
+            if callable(close := getattr(coro, "close", None)):
                 close()
             raise
 
@@ -238,9 +234,11 @@ class AsyncRuntimeEngine:
                 self._pause_event.set()
         worker_count = max(1, int(config.num_threads or 1))
         state.ensure_worker_threads(worker_count, prefix="Slot")
-        active_slot_count = worker_count
-        if config.target_num > 0:
-            active_slot_count = min(worker_count, max(1, config.target_num - state.cur_num))
+        active_slot_count = (
+            min(worker_count, max(1, config.target_num - state.cur_num))
+            if config.target_num > 0
+            else worker_count
+        )
         scheduler = AsyncScheduler(concurrency=active_slot_count)
         run_context = AsyncRunContext(
             state=state,
@@ -264,9 +262,7 @@ class AsyncRuntimeEngine:
         try:
             async with async_client_scope():
                 precomputed_block_reason = AsyncHttpSubmitter(
-                    config=config,
-                    state=state,
-                    slot_label="Slot-1",
+                    config=config, state=state, slot_label="Slot-1"
                 ).resolve_block_reason()
                 try:
                     async with asyncio.TaskGroup() as task_group:
@@ -311,57 +307,39 @@ class AsyncRuntimeEngine:
     def stop_run(self) -> None:
         with self._run_lock:
             stop_event = self._stop_event
-            state = self._state
-            if state is not None:
-                state.stop_event.set()
-            future = self._run_future
-            if future is not None and future.done():
+            if self._state is not None:
+                self._state.stop_event.set()
+            if self._run_future is not None and self._run_future.done():
                 self._run_future = None
-        loop = self._loop
-        if loop is not None and stop_event is not None and not loop.is_closed():
-            try:
-                loop.call_soon_threadsafe(stop_event.set)
-            except RuntimeError:
-                logging.debug("AsyncRuntimeEngine loop 已关闭，忽略 stop 信号", exc_info=True)
+        if stop_event is not None:
+            self._signal_loop(stop_event.set, "stop")
 
     def pause_run(self, reason: str = "") -> None:
         del reason
         with self._run_lock:
             self._pause_requested = True
             pause_event = self._pause_event
-        loop = self._loop
-        if loop is not None and pause_event is not None and not loop.is_closed():
-            try:
-                loop.call_soon_threadsafe(pause_event.set)
-            except RuntimeError:
-                logging.debug("AsyncRuntimeEngine loop 已关闭，忽略 pause 信号", exc_info=True)
+        if pause_event is not None:
+            self._signal_loop(pause_event.set, "pause")
 
     def resume_run(self) -> None:
         with self._run_lock:
             self._pause_requested = False
             pause_event = self._pause_event
-        loop = self._loop
-        if loop is not None and pause_event is not None and not loop.is_closed():
-            try:
-                loop.call_soon_threadsafe(pause_event.clear)
-            except RuntimeError:
-                logging.debug("AsyncRuntimeEngine loop 已关闭，忽略 resume 信号", exc_info=True)
+        if pause_event is not None:
+            self._signal_loop(pause_event.clear, "resume")
 
     def parse_survey(self, url: str) -> concurrent.futures.Future[ProviderParseResult]:
         return self._submit(parse_survey(url))
 
     def submit_ui_task[T](
-        self,
-        task_name: str,
-        coro_factory: Callable[[], Coroutine[Any, Any, T]],
+        self, task_name: str, coro_factory: Callable[[], Coroutine[Any, Any, T]]
     ) -> concurrent.futures.Future[T]:
         async def _run_task() -> T:
             logging.debug("AsyncUiTaskService 执行任务：%s", task_name)
-            registry = self._ui_task_registry
-            if registry is None:
+            if self._ui_task_registry is None:
                 raise RuntimeError("AsyncRuntimeEngine 后台任务注册表未初始化")
-            task = registry.create_task(coro_factory(), name=task_name)
-            return await task
+            return await self._ui_task_registry.create_task(coro_factory(), name=task_name)
 
         return self._submit(_run_task())
 
@@ -372,9 +350,7 @@ class AsyncRuntimeEngine:
             if self._engine_state is EngineState.CLOSED:
                 return
             self._set_engine_state_locked(EngineState.STOPPING)
-            thread = self._thread
-            loop = self._loop
-            future = self._run_future
+            thread, loop, future = self._thread, self._loop, self._run_future
         if loop is None and thread is not None:
             self._loop_ready.wait(timeout=max(0.0, deadline - time.monotonic()))
             with self._lifecycle_lock:
@@ -387,25 +363,20 @@ class AsyncRuntimeEngine:
             except Exception:
                 logging.debug("AsyncRuntimeEngine shutdown 等待运行结束失败", exc_info=True)
         if loop is not None and not loop.is_closed():
-            registry = self._ui_task_registry
-            if registry is not None and not called_from_engine_thread:
+            if self._ui_task_registry is not None and not called_from_engine_thread:
                 try:
-                    drain_future = asyncio.run_coroutine_threadsafe(
-                        registry.drain(grace_seconds=1.0), loop
-                    )
-                    drain_future.result(timeout=max(0.0, deadline - time.monotonic()))
+                    asyncio.run_coroutine_threadsafe(
+                        self._ui_task_registry.drain(grace_seconds=1.0), loop
+                    ).result(timeout=max(0.0, deadline - time.monotonic()))
                 except Exception:
                     logging.warning("等待后台 UI 任务收尾失败", exc_info=True)
-            try:
-                loop.call_soon_threadsafe(loop.stop)
-            except RuntimeError:
-                logging.debug("AsyncRuntimeEngine loop 已关闭，无法发送 stop", exc_info=True)
-        if thread is not None and thread is not threading.current_thread() and thread.is_alive():
+            self._signal_loop(loop.stop, "stop")
+        if thread is not None and not called_from_engine_thread and thread.is_alive():
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
         if thread is None or not thread.is_alive():
             self._mark_stopped(loop)
             close_sync_http_clients()
-        elif thread is not None:
+        else:
             logging.warning("AsyncRuntimeEngine 在 %.1f 秒关闭期限内未退出", timeout_seconds)
 
 
@@ -443,9 +414,7 @@ class AsyncEngineClient:
         return self._engine.parse_survey(url)
 
     def submit_ui_task[T](
-        self,
-        task_name: str,
-        coro_factory: Callable[[], Coroutine[Any, Any, T]],
+        self, task_name: str, coro_factory: Callable[[], Coroutine[Any, Any, T]]
     ) -> concurrent.futures.Future[T]:
         return self._engine.submit_ui_task(task_name, coro_factory)
 

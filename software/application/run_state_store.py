@@ -6,11 +6,7 @@ from typing import Any, cast
 
 from software.application.models import RuntimeSnapshot, SurveySnapshot
 from software.application.runtime_settings_state import RuntimeSettingsState
-from software.core.config.codec import (
-    _clone_plain,
-    clone_question_entries,
-    clone_questions_info,
-)
+from software.core.config.codec import _clone_plain, clone_question_entries, clone_questions_info
 from software.core.config.schema import RuntimeConfig
 from software.providers.common import (
     detect_survey_provider,
@@ -23,8 +19,7 @@ def _clone_survey_snapshot(snapshot: Mapping[str, Any]) -> SurveySnapshot:
     cloned: dict[str, Any] = dict(snapshot)
     provider = normalize_survey_provider(cloned.get("survey_provider"), default="wjx")
     cloned["questions_info"] = clone_questions_info(
-        cloned.get("questions_info"),
-        default_provider=provider,
+        cloned.get("questions_info"), default_provider=provider
     )
     cloned["question_entries"] = clone_question_entries(cloned.get("question_entries"))
     return cast(SurveySnapshot, cloned)
@@ -34,10 +29,11 @@ def _deep_merge(base: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, 
     merged = dict(base)
     for key, value in patch.items():
         current = merged.get(key)
-        if isinstance(current, dict) and isinstance(value, dict):
-            merged[key] = _deep_merge(current, value)
-        else:
-            merged[key] = value
+        merged[key] = (
+            _deep_merge(current, value)
+            if isinstance(current, dict) and isinstance(value, dict)
+            else value
+        )
     return merged
 
 
@@ -80,15 +76,8 @@ class RunStateStore:
                 "consecutive_failures": 0,
                 "device_quota_fail_count": 0,
             },
-            "threads": {
-                "rows": [],
-                "num_threads": 0,
-                "per_thread_target": 0,
-            },
-            "initialization": {
-                "active": False,
-                "stage": "",
-            },
+            "threads": {"rows": [], "num_threads": 0, "per_thread_target": 0},
+            "initialization": {"active": False, "stage": ""},
             "scheduled": {
                 "active": False,
                 "opens_at": "",
@@ -105,11 +94,7 @@ class RunStateStore:
                 "total_quota": 0.0,
                 "custom_api": False,
             },
-            "terminal_stop": {
-                "category": "",
-                "failure_reason": "",
-                "message": "",
-            },
+            "terminal_stop": {"category": "", "failure_reason": "", "message": ""},
         }
 
     @staticmethod
@@ -136,37 +121,23 @@ class RunStateStore:
         return _clone_survey_snapshot(self._survey_snapshot)
 
     def update_runtime_settings(
-        self,
-        *,
-        emit: bool = True,
-        lock_threads: bool = False,
-        **updates: Any,
+        self, *, emit: bool = True, lock_threads: bool = False, **updates: Any
     ) -> dict[str, Any]:
-        state, changed = self._runtime_settings_state.update(
-            lock_threads=lock_threads,
-            **updates,
-        )
+        state, changed = self._runtime_settings_state.update(lock_threads=lock_threads, **updates)
         return self._publish_settings(state, emit=emit and changed)
 
     def sync_runtime_settings_from_config(
-        self,
-        config: RuntimeConfig,
-        *,
-        emit: bool = True,
-        lock_threads: bool = False,
+        self, config: RuntimeConfig, *, emit: bool = True, lock_threads: bool = False
     ) -> dict[str, Any]:
         state, changed = self._runtime_settings_state.sync_from_config(
-            config,
-            lock_threads=lock_threads,
+            config, lock_threads=lock_threads
         )
         return self._publish_settings(state, emit=emit and changed)
 
     def _publish_settings(self, state: dict[str, Any], *, emit: bool) -> dict[str, Any]:
         patch = {
             "settings": dict(state),
-            "random_ip": {
-                "enabled": bool(state.get("random_ip_enabled", False)),
-            },
+            "random_ip": {"enabled": bool(state.get("random_ip_enabled", False))},
         }
         self._set_runtime_snapshot(
             cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, _clone_plain(patch))),
@@ -186,8 +157,7 @@ class RunStateStore:
                 normalized_patch.get("questions_info"),
                 default_provider=normalize_survey_provider(
                     normalized_patch.get(
-                        "survey_provider",
-                        self._survey_snapshot.get("survey_provider"),
+                        "survey_provider", self._survey_snapshot.get("survey_provider")
                     ),
                     default="wjx",
                 ),
@@ -212,8 +182,7 @@ class RunStateStore:
         self.sync_runtime_settings_from_config(config, emit=emit)
         normalized_url = normalize_survey_parse_url(config.url)
         provider = normalize_survey_provider(
-            config.survey_provider,
-            default=detect_survey_provider(normalized_url),
+            config.survey_provider, default=detect_survey_provider(normalized_url)
         )
         self.apply_survey_patch(
             {
@@ -235,11 +204,7 @@ class RunStateStore:
             self._emit_survey_snapshot()
 
     def replace_question_entries(
-        self,
-        entries: Any,
-        *,
-        questions_info: Any = None,
-        emit: bool = True,
+        self, entries: Any, *, questions_info: Any = None, emit: bool = True
     ) -> SurveySnapshot:
         patch: dict[str, Any] = {"question_entries": list(entries or [])}
         if questions_info is not None:
@@ -247,28 +212,24 @@ class RunStateStore:
         return self.apply_survey_patch(patch, emit=emit)
 
     def _set_runtime_snapshot(self, snapshot: RuntimeSnapshot, *, emit: bool) -> None:
-        if snapshot == self._runtime_snapshot:
-            return
-        self._runtime_snapshot = snapshot
-        if emit:
-            self._emit_runtime_snapshot()
+        if snapshot != self._runtime_snapshot:
+            self._runtime_snapshot = snapshot
+            if emit:
+                self._emit_runtime_snapshot()
 
     def _set_survey_snapshot(self, snapshot: SurveySnapshot, *, emit: bool) -> None:
-        if snapshot == self._survey_snapshot:
-            return
-        self._survey_snapshot = snapshot
-        if emit:
-            self._emit_survey_snapshot()
+        if snapshot != self._survey_snapshot:
+            self._survey_snapshot = snapshot
+            if emit:
+                self._emit_survey_snapshot()
 
     def _emit_runtime_snapshot(self) -> None:
-        callback = self._on_runtime_snapshot_changed
-        if callable(callback):
-            callback(self.get_runtime_snapshot())
+        if callable(self._on_runtime_snapshot_changed):
+            self._on_runtime_snapshot_changed(self.get_runtime_snapshot())
 
     def _emit_survey_snapshot(self) -> None:
-        callback = self._on_survey_snapshot_changed
-        if callable(callback):
-            callback(self.get_survey_snapshot())
+        if callable(self._on_survey_snapshot_changed):
+            self._on_survey_snapshot_changed(self.get_survey_snapshot())
 
 
 __all__ = ["RunStateStore"]

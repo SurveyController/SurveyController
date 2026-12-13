@@ -4,13 +4,11 @@ import contextlib
 import json
 import logging
 import os
+import re
 import tempfile
 from pathlib import Path
 
-from software.core.config.codec import (
-    deserialize_runtime_config,
-    serialize_runtime_config,
-)
+from software.core.config.codec import deserialize_runtime_config, serialize_runtime_config
 from software.core.config.schema import RuntimeConfig
 from software.io.runtime_environment import (
     default_config_path as get_default_runtime_config_path,
@@ -26,14 +24,13 @@ __all__ = [
     "save_config",
 ]
 
+_JSON_COMMENT_RE = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
+
 
 def _sanitize_filename(value: str | None, max_length: int = 80) -> str:
-    normalized = "".join(ch for ch in (value or "") if ch.isprintable())
-    normalized = normalized.strip().replace(" ", "_")
+    normalized = "".join(ch for ch in (value or "") if ch.isprintable()).strip().replace(" ", "_")
     sanitized = "".join(ch for ch in normalized if ch not in '\\/:*?"<>|')
-    if not sanitized:
-        return "wjx_config"
-    return sanitized[:max_length]
+    return sanitized[:max_length] if sanitized else "wjx_config"
 
 
 def _default_config_path() -> str:
@@ -45,97 +42,32 @@ def _default_config_read_path() -> str:
     if os.path.exists(current_path):
         return current_path
     legacy_path = get_legacy_runtime_config_path()
-    if legacy_path and os.path.exists(legacy_path):
-        return legacy_path
-    return current_path
+    return legacy_path if legacy_path and os.path.exists(legacy_path) else current_path
 
 
 def build_default_config_filename(survey_title: str | None = None) -> str:
     title = _sanitize_filename(survey_title or "")
-    if title:
-        return f"{title}.json"
-    return "wjx_config.json"
+    return f"{title}.json" if title else "wjx_config.json"
 
 
 def _strip_json_comments(raw_text: str) -> str:
     text = str(raw_text or "").lstrip("\ufeff")
     if not text:
         return ""
-
-    out: list[str] = []
-    in_string = False
-    escaped = False
-    in_line_comment = False
-    in_block_comment = False
-    quote = '"'
-    i = 0
-    n = len(text)
-
-    while i < n:
-        ch = text[i]
-        nxt = text[i + 1] if i + 1 < n else ""
-
-        if in_line_comment:
-            if ch == "\n":
-                in_line_comment = False
-                out.append(ch)
-            i += 1
-            continue
-
-        if in_block_comment:
-            if ch == "*" and nxt == "/":
-                in_block_comment = False
-                i += 2
-            else:
-                i += 1
-            continue
-
-        if in_string:
-            out.append(ch)
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == quote:
-                in_string = False
-            i += 1
-            continue
-
-        if ch == '"':
-            in_string = True
-            quote = ch
-            out.append(ch)
-            i += 1
-            continue
-
-        if ch == "/" and nxt == "/":
-            in_line_comment = True
-            i += 2
-            continue
-
-        if ch == "/" and nxt == "*":
-            in_block_comment = True
-            i += 2
-            continue
-
-        out.append(ch)
-        i += 1
-    return "".join(out)
+    return _JSON_COMMENT_RE.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
 
 
 def load_config(path: str | None = None, *, strict: bool = False) -> RuntimeConfig:
-
     config_path = os.fspath(path or _default_config_read_path())
     if not os.path.exists(config_path):
         return RuntimeConfig()
     try:
         with open(config_path, encoding="utf-8") as fp:
-            raw_text = fp.read()
-        clean_text = _strip_json_comments(raw_text)
+            clean_text = _strip_json_comments(fp.read())
         if not clean_text.strip():
-            default_path = os.path.abspath(_default_config_path())
-            current_path = os.path.abspath(config_path)
-            if not strict and current_path == default_path:
+            if not strict and os.path.abspath(config_path) == os.path.abspath(
+                _default_config_path()
+            ):
                 try:
                     with open(config_path, "w", encoding="utf-8") as fp:
                         fp.write("{}\n")
@@ -169,21 +101,14 @@ def load_config(path: str | None = None, *, strict: bool = False) -> RuntimeConf
 
 
 def save_config(
-    config: RuntimeConfig,
-    path: str | None = None,
-    *,
-    include_secrets: bool = False,
+    config: RuntimeConfig, path: str | None = None, *, include_secrets: bool = False
 ) -> str:
-
     config_path = os.fspath(path or _default_config_path())
-    os.makedirs(os.path.dirname(config_path) or ".", exist_ok=True)
-    payload = serialize_runtime_config(config, include_secrets=include_secrets)
     parent = os.path.dirname(config_path) or "."
-    file_name = Path(config_path).name
+    os.makedirs(parent, exist_ok=True)
+    payload = serialize_runtime_config(config, include_secrets=include_secrets)
     descriptor, temporary_path = tempfile.mkstemp(
-        prefix=f".{file_name}.",
-        suffix=".tmp",
-        dir=parent,
+        prefix=f".{Path(config_path).name}.", suffix=".tmp", dir=parent
     )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as fp:

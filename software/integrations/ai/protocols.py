@@ -15,9 +15,25 @@ _AI_REQUEST_TIMEOUT_SECONDS = 30
 _AI_MAX_RETRY_ATTEMPTS = 2
 _AI_RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
 _AI_RETRY_BACKOFF_SECONDS = 1.0
+_ENDPOINT_MISMATCH_MARKERS = (
+    "404",
+    "405",
+    "410",
+    "not found",
+    "no route",
+    "no handler",
+    "unsupported path",
+    "invalid url",
+    "method not allowed",
+)
+_RETRYABLE_HTTP_ERRORS = (
+    http_client.Timeout,
+    http_client.ConnectTimeout,
+    http_client.ReadTimeout,
+    http_client.ConnectionError,
+)
 
 logger = logging.getLogger(__name__)
-
 
 __all__ = [
     "_AI_REQUEST_TIMEOUT_SECONDS",
@@ -38,14 +54,18 @@ def _normalize_endpoint_url(raw_url: str) -> str:
 
 
 def _path_endswith(path: str, suffix: str) -> bool:
-    normalized_path = (path or "").rstrip("/").lower()
-    return normalized_path.endswith(suffix)
+    return (path or "").rstrip("/").lower().endswith(suffix)
 
 
-def _replace_path_suffix(parts, suffix: str) -> str:
-    normalized_path = (parts.path or "").rstrip("/")
+def _replace_path_suffix(parts: Any, suffix: str) -> str:
     return urlunsplit(
-        (parts.scheme, parts.netloc, normalized_path + suffix, parts.query, parts.fragment)
+        (
+            parts.scheme,
+            parts.netloc,
+            (parts.path or "").rstrip("/") + suffix,
+            parts.query,
+            parts.fragment,
+        )
     )
 
 
@@ -53,17 +73,14 @@ def _resolve_custom_endpoint(base_url: str, api_protocol: str) -> tuple[str, str
     normalized_base_url = _normalize_endpoint_url(base_url)
     if not normalized_base_url:
         raise RuntimeError("自定义模式需要配置 Base URL")
-
     parts = urlsplit(normalized_base_url)
     path = parts.path or ""
-
     if _path_endswith(path, _CHAT_COMPLETIONS_SUFFIX):
         return "chat_completions", normalized_base_url, True
     if _path_endswith(path, _RESPONSES_SUFFIX):
         return "responses", normalized_base_url, True
     if _path_endswith(path, _LEGACY_COMPLETIONS_SUFFIX):
         raise RuntimeError("暂不支持旧版 /completions 协议，请改用 /chat/completions 或 /responses")
-
     if str(api_protocol or "auto").strip().lower() == "responses":
         return "responses", _replace_path_suffix(parts, _RESPONSES_SUFFIX), False
     return "chat_completions", _replace_path_suffix(parts, _CHAT_COMPLETIONS_SUFFIX), False
@@ -71,92 +88,56 @@ def _resolve_custom_endpoint(base_url: str, api_protocol: str) -> tuple[str, str
 
 def _is_endpoint_mismatch_error(exc: Exception) -> bool:
     message = str(exc or "").lower()
-    mismatch_markers = (
-        "404",
-        "405",
-        "410",
-        "not found",
-        "no route",
-        "no handler",
-        "unsupported path",
-        "invalid url",
-        "method not allowed",
-    )
-    return any(marker in message for marker in mismatch_markers)
+    return any(marker in message for marker in _ENDPOINT_MISMATCH_MARKERS)
 
 
 def _extract_text_parts(content: Any) -> Iterable[str]:
     if isinstance(content, str):
-        text = content.strip()
-        if text:
+        if text := content.strip():
             yield text
         return
-
     if not isinstance(content, list):
         return
-
     for item in content:
         if isinstance(item, str):
-            text = item.strip()
-            if text:
+            if text := item.strip():
                 yield text
-            continue
-        if not isinstance(item, dict):
-            continue
-        item_type = str(item.get("type") or "").strip().lower()
-        text = str(item.get("text") or item.get("content") or "").strip()
-        if item_type in {"text", "output_text", "input_text"} and text:
-            yield text
+        elif isinstance(item, dict):
+            item_type = str(item.get("type") or "").strip().lower()
+            text = str(item.get("text") or item.get("content") or "").strip()
+            if item_type in {"text", "output_text", "input_text"} and text:
+                yield text
 
 
 def _extract_chat_completion_text(data: dict[str, Any]) -> str:
     choices = data.get("choices")
     if not isinstance(choices, list) or not choices:
         raise RuntimeError("API 返回中缺少 choices")
-
     message = choices[0].get("message", {}) if isinstance(choices[0], dict) else {}
-    content = message.get("content")
-    parts = list(_extract_text_parts(content))
+    parts = list(_extract_text_parts(message.get("content")))
     if parts:
         return "\n".join(parts).strip()
     raise RuntimeError("API 返回内容为空")
 
 
 def _extract_responses_text(data: dict[str, Any]) -> str:
-    top_level_text = str(data.get("output_text") or "").strip()
-    if top_level_text:
+    if top_level_text := str(data.get("output_text") or "").strip():
         return top_level_text
-
     output = data.get("output")
     if isinstance(output, list):
         for item in output:
-            if not isinstance(item, dict):
-                continue
-            parts = list(_extract_text_parts(item.get("content")))
-            if parts:
+            if isinstance(item, dict) and (parts := list(_extract_text_parts(item.get("content")))):
                 return "\n".join(parts).strip()
-
     raise RuntimeError("Responses API 返回内容为空")
 
 
 def _should_retry_ai_request(exc: Exception) -> bool:
-    if isinstance(
-        exc,
-        (
-            http_client.Timeout,
-            http_client.ConnectTimeout,
-            http_client.ReadTimeout,
-            http_client.ConnectionError,
-        ),
-    ):
-        return True
-    if isinstance(exc, http_client.RequestException) and not isinstance(exc, http_client.HTTPError):
+    if isinstance(exc, _RETRYABLE_HTTP_ERRORS):
         return True
     if isinstance(exc, http_client.HTTPError):
         response = getattr(exc, "response", None)
-        status_code = int(getattr(response, "status_code", 0) or 0)
-        return status_code in _AI_RETRYABLE_STATUS_CODES
-    return False
+        return int(getattr(response, "status_code", 0) or 0) in _AI_RETRYABLE_STATUS_CODES
+    return isinstance(exc, http_client.RequestException)
 
 
 async def _aexecute_ai_request_with_retry[ResponseT](
@@ -169,8 +150,7 @@ async def _aexecute_ai_request_with_retry[ResponseT](
             return await request_func()
         except Exception as exc:
             last_error = exc
-            should_retry = attempt < _AI_MAX_RETRY_ATTEMPTS and _should_retry_ai_request(exc)
-            if not should_retry:
+            if attempt >= _AI_MAX_RETRY_ATTEMPTS or not _should_retry_ai_request(exc):
                 raise
             logger.warning(
                 "AI 请求临时失败，准备重试 | request=%s | attempt=%s/%s | error=%s",
@@ -185,6 +165,30 @@ async def _aexecute_ai_request_with_retry[ResponseT](
     raise RuntimeError(f"AI 请求执行失败：{request_name}")
 
 
+async def _acall_ai_protocol(
+    request_name: str,
+    url: str,
+    api_key: str,
+    payload: dict[str, Any],
+    request_timeout: int,
+    extractor: Callable[[dict[str, Any]], str],
+) -> str:
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+
+    async def request():
+        response = await http_client.apost(
+            url, headers=headers, json=payload, timeout=request_timeout, proxies={}
+        )
+        response.raise_for_status()
+        return response
+
+    try:
+        response = await _aexecute_ai_request_with_retry(request_name, request)
+        return extractor(response.json())
+    except Exception as exc:
+        raise RuntimeError(f"API 调用失败: {exc}") from exc
+
+
 async def acall_chat_completions(
     url: str,
     api_key: str,
@@ -197,10 +201,6 @@ async def acall_chat_completions(
     max_tokens: int = 200,
     temperature: float = 0.7,
 ) -> str:
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {api_key}",
-    }
     user_content = question if raw_user_message else f"请简短回答这个问卷问题：{question}"
     payload = {
         "model": model,
@@ -211,19 +211,9 @@ async def acall_chat_completions(
         "max_tokens": max_tokens,
         "temperature": temperature,
     }
-
-    async def request():
-        response = await http_client.apost(
-            url, headers=headers, json=payload, timeout=request_timeout, proxies={}
-        )
-        response.raise_for_status()
-        return response
-
-    try:
-        response = await _aexecute_ai_request_with_retry("chat_completions", request)
-        return _extract_chat_completion_text(response.json())
-    except Exception as exc:
-        raise RuntimeError(f"API 调用失败: {exc}") from exc
+    return await _acall_ai_protocol(
+        "chat_completions", url, api_key, payload, request_timeout, _extract_chat_completion_text
+    )
 
 
 async def acall_responses_api(
@@ -238,10 +228,6 @@ async def acall_responses_api(
     max_tokens: int = 200,
     temperature: float = 0.7,
 ) -> str:
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {api_key}",
-    }
     user_input = question if raw_user_message else f"请简短回答这个问卷问题：{question}"
     payload = {
         "model": model,
@@ -250,16 +236,6 @@ async def acall_responses_api(
         "max_output_tokens": max_tokens,
         "temperature": temperature,
     }
-
-    async def request():
-        response = await http_client.apost(
-            url, headers=headers, json=payload, timeout=request_timeout, proxies={}
-        )
-        response.raise_for_status()
-        return response
-
-    try:
-        response = await _aexecute_ai_request_with_retry("responses", request)
-        return _extract_responses_text(response.json())
-    except Exception as exc:
-        raise RuntimeError(f"API 调用失败: {exc}") from exc
+    return await _acall_ai_protocol(
+        "responses", url, api_key, payload, request_timeout, _extract_responses_text
+    )

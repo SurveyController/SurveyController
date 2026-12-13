@@ -24,11 +24,10 @@ class SubmitProxyUnavailableError(RuntimeError):
 
 def _ensure_proxy_pool_deque_locked(ctx: ExecutionState) -> deque[ProxyLease]:
     pool = ctx.app_config.proxy_ip_pool
-    if isinstance(pool, deque):
-        return pool
-    normalized_pool = deque[ProxyLease](pool or [])
-    ctx.app_config.proxy_ip_pool = normalized_pool
-    return normalized_pool
+    if not isinstance(pool, deque):
+        pool = deque[ProxyLease](pool or [])
+        ctx.app_config.proxy_ip_pool = pool
+    return pool
 
 
 def _get_proxy_fetch_async_lock(ctx: ExecutionState) -> asyncio.Lock:
@@ -45,15 +44,12 @@ def release_proxy_fetch_lock(ctx: ExecutionState) -> None:
 
 
 def _blocked_proxy_addresses_locked(ctx: ExecutionState) -> set[str]:
-    blocked = ctx.active_proxy_addresses_locked()
-    blocked.update(ctx.successful_proxy_addresses_locked())
-    return blocked
+    return ctx.active_proxy_addresses_locked() | ctx.successful_proxy_addresses_locked()
 
 
 def _resolve_proxy_fetch_max_batch_size(ctx: ExecutionState) -> int:
     worker_count = max(1, int(getattr(ctx.config, "num_threads", 1) or 1))
-    dynamic_limit = worker_count
-    return max(1, min(int(PROXY_MAX_PROXIES or dynamic_limit), dynamic_limit))
+    return max(1, min(int(PROXY_MAX_PROXIES or worker_count), worker_count))
 
 
 def _required_proxy_ttl_seconds(ctx: ExecutionState) -> int:
@@ -83,45 +79,59 @@ def _mark_proxy_temporarily_bad(
     )
 
 
-def _purge_unusable_proxy_pool_locked(
+def _lease_usable_locked(
     ctx: ExecutionState,
+    lease: ProxyLease | None,
+    required_ttl: int,
     *,
-    required_ttl: int | None = None,
+    excluded: set[str],
+    require_poolable: bool = True,
+    cooldown_msg: str,
+    expired_msg: str,
+    excluded_msg: str = "",
+) -> bool:
+    if lease is None or (require_poolable and not lease.poolable):
+        return False
+    if ctx._is_proxy_in_cooldown_locked(lease.address):
+        logging.info(cooldown_msg, mask_proxy_for_log(lease.address))
+        return False
+    if not proxy_lease_has_sufficient_ttl(lease, required_ttl_seconds=required_ttl):
+        logging.info(expired_msg, mask_proxy_for_log(lease.address))
+        return False
+    if lease.address in excluded:
+        if excluded_msg:
+            logging.info(excluded_msg, mask_proxy_for_log(lease.address))
+        return False
+    return True
+
+
+def _purge_unusable_proxy_pool_locked(
+    ctx: ExecutionState, *, required_ttl: int | None = None
 ) -> set[str]:
     ctx._purge_expired_proxy_cooldowns_locked()
-    required_ttl_seconds = (
-        _required_proxy_ttl_seconds(ctx) if required_ttl is None else int(required_ttl)
-    )
+    ttl = _required_proxy_ttl_seconds(ctx) if required_ttl is None else int(required_ttl)
     pool = _ensure_proxy_pool_deque_locked(ctx)
-    kept = deque()
-    seen = set()
+    kept: deque[ProxyLease] = deque()
+    seen: set[str] = set()
     removed = 0
     while pool:
-        item = pool.popleft()
-        lease = coerce_proxy_lease(item)
-        if lease is None:
+        lease = coerce_proxy_lease(pool.popleft())
+        if _lease_usable_locked(
+            ctx,
+            lease,
+            ttl,
+            excluded=seen,
+            cooldown_msg="已移除本地临时屏蔽中的代理：%s",
+            expired_msg="已丢弃即将过期的代理：%s",
+        ):
+            assert lease is not None
+            seen.add(lease.address)
+            kept.append(lease)
+        else:
             removed += 1
-            continue
-        if not lease.poolable:
-            removed += 1
-            continue
-        if lease.address in seen:
-            removed += 1
-            continue
-        if ctx._is_proxy_in_cooldown_locked(lease.address):
-            removed += 1
-            logging.info("已移除本地临时屏蔽中的代理：%s", mask_proxy_for_log(lease.address))
-            continue
-        if not proxy_lease_has_sufficient_ttl(lease, required_ttl_seconds=required_ttl_seconds):
-            removed += 1
-            logging.info("已丢弃即将过期的代理：%s", mask_proxy_for_log(lease.address))
-            continue
-        seen.add(lease.address)
-        kept.append(lease)
-    if removed:
-        logging.info("代理池已清理无效/重复代理 %s 个", removed)
     ctx.app_config.proxy_ip_pool = kept
     if removed:
+        logging.info("代理池已清理无效/重复代理 %s 个", removed)
         ctx.notify_runtime_change()
     return seen
 
@@ -129,70 +139,59 @@ def _purge_unusable_proxy_pool_locked(
 def _pop_available_proxy_lease_locked(ctx: ExecutionState) -> ProxyLease | None:
     ctx._purge_expired_proxy_cooldowns_locked()
     required_ttl = _required_proxy_ttl_seconds(ctx)
-    blocked_addresses = _blocked_proxy_addresses_locked(ctx)
+    blocked = _blocked_proxy_addresses_locked(ctx)
     pool = _ensure_proxy_pool_deque_locked(ctx)
     removed = 0
     selected: ProxyLease | None = None
     while pool:
         lease = coerce_proxy_lease(pool.popleft())
-        if lease is None or not lease.poolable:
-            removed += 1
-            continue
-        if ctx._is_proxy_in_cooldown_locked(lease.address):
-            removed += 1
-            logging.info("已跳过本地临时屏蔽中的代理：%s", mask_proxy_for_log(lease.address))
-            continue
-        if not proxy_lease_has_sufficient_ttl(lease, required_ttl_seconds=required_ttl):
-            removed += 1
-            logging.info("已跳过即将过期的代理：%s", mask_proxy_for_log(lease.address))
-            continue
-        if lease.address in blocked_addresses:
-            removed += 1
-            logging.info("已跳过已占用或已成功使用过的代理：%s", mask_proxy_for_log(lease.address))
-            continue
-        selected = lease
-        break
+        if _lease_usable_locked(
+            ctx,
+            lease,
+            required_ttl,
+            excluded=blocked,
+            cooldown_msg="已跳过本地临时屏蔽中的代理：%s",
+            expired_msg="已跳过即将过期的代理：%s",
+            excluded_msg="已跳过已占用或已成功使用过的代理：%s",
+        ):
+            selected = lease
+            break
+        removed += 1
     if removed:
         ctx.notify_runtime_change()
     return selected
 
 
 def _merge_fetched_proxy_leases_locked(
-    ctx: ExecutionState,
-    fetched: Iterable[object],
+    ctx: ExecutionState, fetched: Iterable[object]
 ) -> ProxyLease | None:
     required_ttl = _required_proxy_ttl_seconds(ctx)
-    blocked_addresses = _blocked_proxy_addresses_locked(ctx)
-    existing = _purge_unusable_proxy_pool_locked(
-        ctx,
-        required_ttl=required_ttl,
-    )
-    existing.update(blocked_addresses)
+    existing = _purge_unusable_proxy_pool_locked(ctx, required_ttl=required_ttl)
+    existing.update(_blocked_proxy_addresses_locked(ctx))
     pool = _ensure_proxy_pool_deque_locked(ctx)
     selected: ProxyLease | None = None
     changed = False
 
     for item in fetched or []:
         lease = coerce_proxy_lease(item)
-        if lease is None:
+        if not _lease_usable_locked(
+            ctx,
+            lease,
+            required_ttl,
+            excluded=existing,
+            require_poolable=False,
+            cooldown_msg="已跳过本地临时屏蔽中的新代理：%s",
+            expired_msg="已丢弃即将过期的新代理：%s",
+        ):
             continue
-        if not proxy_lease_has_sufficient_ttl(lease, required_ttl_seconds=required_ttl):
-            logging.info("已丢弃即将过期的新代理：%s", mask_proxy_for_log(lease.address))
-            continue
-        if ctx._is_proxy_in_cooldown_locked(lease.address):
-            logging.info("已跳过本地临时屏蔽中的新代理：%s", mask_proxy_for_log(lease.address))
-            continue
-        if lease.address in existing:
-            continue
+        assert lease is not None
         if selected is None:
             selected = lease
             existing.add(lease.address)
-            continue
-        if not lease.poolable:
-            continue
-        pool.append(lease)
-        existing.add(lease.address)
-        changed = True
+        elif lease.poolable:
+            pool.append(lease)
+            existing.add(lease.address)
+            changed = True
 
     if changed or selected is not None:
         ctx.notify_runtime_change()
@@ -213,38 +212,30 @@ def _mark_proxy_in_use(ctx: ExecutionState, thread_name: str, lease: ProxyLease)
 
 def _resolve_proxy_request_num_locked(ctx: ExecutionState) -> int:
     waiting_count = max(1, int(ctx.proxy_waiting_threads or 0))
-    active_count = len(ctx.proxy_in_use_by_thread)
-    remaining_to_start = max(
-        0, int(ctx.config.target_num or 0) - int(ctx.cur_num or 0) - active_count
+    remaining = max(
+        0, int(ctx.config.target_num or 0) - int(ctx.cur_num or 0) - len(ctx.proxy_in_use_by_thread)
     )
-    if remaining_to_start <= 0:
+    if remaining <= 0:
         return 0
-    request_capacity = min(waiting_count, _resolve_proxy_fetch_max_batch_size(ctx))
-    return max(1, min(request_capacity, remaining_to_start))
+    return max(1, min(waiting_count, _resolve_proxy_fetch_max_batch_size(ctx), remaining))
 
 
-def _should_stop_proxy_wait(
-    ctx: ExecutionState,
-    stop_signal: StopSignalLike | None,
-) -> bool:
-    if stop_signal is not None and stop_signal.is_set():
-        return True
-    return bool(getattr(ctx, "stop_event", None) and ctx.stop_event.is_set())
+def _should_stop_proxy_wait(ctx: ExecutionState, stop_signal: StopSignalLike | None) -> bool:
+    return (stop_signal is not None and stop_signal.is_set()) or bool(
+        getattr(ctx, "stop_event", None) and ctx.stop_event.is_set()
+    )
 
 
 async def _wait_for_next_proxy_cycle_async(
-    ctx: ExecutionState,
-    stop_signal: StopSignalLike | None,
+    ctx: ExecutionState, stop_signal: StopSignalLike | None
 ) -> bool:
     return await ctx.wait_for_runtime_change_async(
-        stop_signal=stop_signal,
-        wait_seconds=_PROXY_WAIT_POLL_SECONDS,
+        stop_signal=stop_signal, wait_seconds=_PROXY_WAIT_POLL_SECONDS
     )
 
 
 async def _acquire_proxy_fetch_lock_async(
-    ctx: ExecutionState,
-    stop_signal: StopSignalLike | None,
+    ctx: ExecutionState, stop_signal: StopSignalLike | None
 ) -> bool:
     lock = _get_proxy_fetch_async_lock(ctx)
     while not _should_stop_proxy_wait(ctx, stop_signal):
@@ -265,7 +256,6 @@ async def _select_proxy_for_session_async(
 ) -> ProxyLease | None:
     if not ctx.app_config.random_proxy_ip_enabled:
         return None
-    selected: ProxyLease | None = None
     with ctx.lock:
         selected = _pop_available_proxy_lease_locked(ctx)
     if selected is not None:
@@ -273,9 +263,7 @@ async def _select_proxy_for_session_async(
 
     ctx.register_proxy_waiter()
     try:
-        while True:
-            if _should_stop_proxy_wait(ctx, stop_signal):
-                return None
+        while not _should_stop_proxy_wait(ctx, stop_signal):
             with ctx.lock:
                 selected = _pop_available_proxy_lease_locked(ctx)
             if selected is not None:
@@ -284,9 +272,7 @@ async def _select_proxy_for_session_async(
                 if await _wait_for_next_proxy_cycle_async(ctx, stop_signal):
                     return None
                 continue
-
-            fetch_lock_acquired = await _acquire_proxy_fetch_lock_async(ctx, stop_signal)
-            if not fetch_lock_acquired:
+            if not await _acquire_proxy_fetch_lock_async(ctx, stop_signal):
                 return None
             try:
                 with ctx.lock:
@@ -294,18 +280,14 @@ async def _select_proxy_for_session_async(
                     request_num = _resolve_proxy_request_num_locked(ctx) if selected is None else 0
                 if selected is not None:
                     return _mark_proxy_in_use(ctx, thread_name, selected)
-
                 if request_num > 0:
                     try:
                         fetched = await fetch_proxy_batch_async(
-                            expected_count=request_num,
-                            stop_signal=ctx.stop_event,
+                            expected_count=request_num, stop_signal=ctx.stop_event
                         )
                     except ProxyApiFatalError as exc:
                         ctx.mark_terminal_stop(
-                            "proxy_api_error",
-                            failure_reason="proxy_unavailable",
-                            message=str(exc),
+                            "proxy_api_error", failure_reason="proxy_unavailable", message=str(exc)
                         )
                         ctx.stop_event.set()
                         if stop_signal is not None:
@@ -321,11 +303,9 @@ async def _select_proxy_for_session_async(
                             return _mark_proxy_in_use(ctx, thread_name, selected)
             finally:
                 release_proxy_fetch_lock(ctx)
-
-            if not wait:
+            if not wait or await _wait_for_next_proxy_cycle_async(ctx, stop_signal):
                 return None
-            if await _wait_for_next_proxy_cycle_async(ctx, stop_signal):
-                return None
+        return None
     finally:
         ctx.unregister_proxy_waiter()
 
@@ -338,14 +318,13 @@ async def acquire_submit_proxy(
     wait: bool = True,
 ) -> SubmitProxyLease:
     lease = await _select_proxy_for_session_async(
-        ctx,
-        thread_name,
-        stop_signal=stop_signal,
-        wait=wait,
+        ctx, thread_name, stop_signal=stop_signal, wait=wait
     )
-    if lease is None:
-        return SubmitProxyLease(address=None)
-    return SubmitProxyLease(address=lease.address, expire_ts=lease.expire_ts)
+    return (
+        SubmitProxyLease(address=None)
+        if lease is None
+        else SubmitProxyLease(address=lease.address, expire_ts=lease.expire_ts)
+    )
 
 
 def release_submit_proxy(ctx: ExecutionState, thread_name: str, proxy_address: str | None) -> None:
@@ -375,20 +354,19 @@ def _select_user_agent_for_session(ctx: ExecutionState) -> UserAgentProfile | No
 def _discard_unresponsive_proxy(ctx: ExecutionState, proxy_address: str) -> None:
     if not proxy_address:
         return
+    normalized = str(proxy_address).strip()
     with ctx.lock:
         removed = False
-        normalized = str(proxy_address or "").strip()
-        retained = deque()
+        retained: deque[ProxyLease] = deque()
         pool = _ensure_proxy_pool_deque_locked(ctx)
         while pool:
-            item = pool.popleft()
-            lease = coerce_proxy_lease(item)
+            lease = coerce_proxy_lease(pool.popleft())
             if lease is None:
                 continue
             if lease.address == normalized:
                 removed = True
-                continue
-            retained.append(lease)
+            else:
+                retained.append(lease)
         ctx.app_config.proxy_ip_pool = retained
         if removed:
             logging.info(f"已移除无响应代理：{mask_proxy_for_log(proxy_address)}")

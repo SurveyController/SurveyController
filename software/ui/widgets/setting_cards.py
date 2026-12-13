@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 from qfluentwidgets import (
     BodyLabel,
     ComboBox,
@@ -9,16 +9,13 @@ from qfluentwidgets import (
     SwitchButton,
 )
 
+from software.ui.helpers.layout_helpers import make_hbox, make_vbox
 from software.ui.widgets.value_slider import ValueSlider
 
 
 def set_widget_enabled_with_opacity(
-    widget: QWidget,
-    enabled: bool,
-    *,
-    disabled_opacity: float = 0.4,
+    widget: QWidget, enabled: bool, *, disabled_opacity: float = 0.4
 ) -> None:
-
     widget.setEnabled(bool(enabled))
     effect = widget.graphicsEffect()
     if not isinstance(effect, QGraphicsOpacityEffect):
@@ -27,17 +24,16 @@ def set_widget_enabled_with_opacity(
     effect.setOpacity(1.0 if enabled else float(disabled_opacity))
 
 
+def _make_zh_switch(parent: QWidget) -> SwitchButton:
+    button = SwitchButton(parent, IndicatorPosition.RIGHT)
+    button.setOnText("开")
+    button.setOffText("关")
+    return button
+
+
 class SliderSettingCard(SettingCard):
     def __init__(
-        self,
-        icon,
-        title,
-        content,
-        min_val=1,
-        max_val=99999,
-        default=10,
-        suffix="",
-        parent=None,
+        self, icon, title, content, min_val=1, max_val=99999, default=10, suffix="", parent=None
     ):
         super().__init__(icon, title, content, parent)
         self.slider = ValueSlider(min_val, max_val, default, suffix=suffix, parent=self)
@@ -58,9 +54,7 @@ class SliderSettingCard(SettingCard):
 class SwitchSettingCard(SettingCard):
     def __init__(self, icon, title, content, parent=None):
         super().__init__(icon, title, content, parent)
-        self.switchButton = SwitchButton(self, IndicatorPosition.RIGHT)
-        self.switchButton.setOnText("开")
-        self.switchButton.setOffText("关")
+        self.switchButton = _make_zh_switch(self)
         self.hBoxLayout.addWidget(self.switchButton, 0, Qt.AlignmentFlag.AlignRight)
         self.hBoxLayout.addSpacing(16)
 
@@ -87,19 +81,12 @@ class ExpandComboSwitchSettingCard(ExpandGroupSettingCard):
         parent=None,
     ):
         super().__init__(icon, title, content, parent)
-        self.switchButton = SwitchButton(self, IndicatorPosition.RIGHT)
-        self.switchButton.setOnText("开")
-        self.switchButton.setOffText("关")
+        self.switchButton = _make_zh_switch(self)
         self.addWidget(self.switchButton)
 
         self._groupContainer = QWidget(self)
-        layout = QVBoxLayout(self._groupContainer)
-        layout.setContentsMargins(48, 12, 48, 12)
-        layout.setSpacing(12)
-
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(8)
+        layout = make_vbox(self._groupContainer, margins=(48, 12, 48, 12), spacing=12)
+        row = make_hbox(spacing=8)
         row.addWidget(BodyLabel(combo_label, self._groupContainer))
         row.addStretch(1)
 

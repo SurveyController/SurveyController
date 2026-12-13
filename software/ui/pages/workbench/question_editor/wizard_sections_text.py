@@ -1,20 +1,14 @@
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import (
-    BodyLabel,
-    CardWidget,
-    HorizontalSeparator,
-    LineEdit,
-    PushButton,
-)
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
+from qfluentwidgets import BodyLabel, CardWidget, HorizontalSeparator, LineEdit, PushButton
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.utils import try_parse_random_int_range
-from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.app.config import DEFAULT_FILL_TEXT
 from software.ui.helpers.theme_style import apply_font
+from software.ui.pages.workbench.shared.layout_helpers import hbox, make_button, vbox
 
 from .fill_mode_selector import (
     FILL_MODE_AI,
@@ -26,7 +20,12 @@ from .fill_mode_selector import (
     FillModeSelector,
 )
 from .utils import _apply_label_color
-from .wizard_sections_common import _TEXT_RANDOM_NONE
+from .wizard_sections_common import (
+    _TEXT_RANDOM_NONE,
+    WizardSectionsCommonMixin,
+    make_index_label,
+    make_transparent_widget,
+)
 
 _MODE_PLACEHOLDERS = {
     FILL_MODE_NONE: DEFAULT_FILL_TEXT,
@@ -38,7 +37,14 @@ _MODE_PLACEHOLDERS = {
 }
 
 
-class WizardSectionsTextMixin:
+def _pad_list(raw: Any, length: int, default_factory: Any) -> list[Any]:
+    result = list(raw) if isinstance(raw, list) else []
+    while len(result) < length:
+        result.append(default_factory())
+    return result
+
+
+class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else object):
     if TYPE_CHECKING:
         text_container_map: dict[int, QWidget]
         text_add_btn_map: dict[int, PushButton]
@@ -51,58 +57,25 @@ class WizardSectionsTextMixin:
         multi_text_blank_radio_groups: dict[int, list[Any]]
         multi_text_blank_ai_checkboxes: dict[int, list[Any]]
 
-        def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
-        @staticmethod
-        def _resolve_text_random_int_range(
-            entry: QuestionEntry,
-        ) -> tuple[int | None, int | None]: ...
-        @staticmethod
-        def _resolve_text_random_mode(entry: QuestionEntry) -> str: ...
-        @staticmethod
-        def _renumber_rows(layout: QVBoxLayout) -> None: ...
-        @staticmethod
-        def _build_single_fill_list_editor(
-            parent: QWidget,
-            target_layout: QVBoxLayout,
-            *,
-            list_label: str,
-            initial_mode: str,
-            min_value: int | None,
-            max_value: int | None,
-            initial_texts: list[str],
-            placeholder_text: str,
-            symbolic_placeholders: dict[str, str],
-            strip_default_text: str | None = None,
-            on_mode_changed: Any = None,
-        ) -> tuple[FillModeSelector, PushButton, QWidget, LineEdit, list[LineEdit]]: ...
-
     def _build_text_section(
-        self,
-        idx: int,
-        entry: QuestionEntry,
-        card: CardWidget,
-        card_layout: QVBoxLayout,
+        self, idx: int, entry: QuestionEntry, card: CardWidget, card_layout: QVBoxLayout
     ) -> None:
-
         info_entry = self._get_entry_info(idx)
-        text_input_count = info_entry.get("text_inputs", 0)
-        is_multi_text_flag = info_entry.get("is_multi_text", False)
-        if is_multi_text_flag or entry.question_type == "multi_text":
-            blank_count = max(1, text_input_count)
-            self._build_multi_text_matrix_input(idx, entry, card, card_layout, blank_count)
+        if info_entry.get("is_multi_text", False) or entry.question_type == "multi_text":
+            self._build_multi_text_matrix_input(
+                idx, entry, card, card_layout, max(1, info_entry.get("text_inputs", 0))
+            )
             return
 
         random_mode = self._resolve_text_random_mode(entry)
         random_int_min, random_int_max = self._resolve_text_random_int_range(entry)
         ai_enabled = bool(getattr(entry, "ai_enabled", False)) and random_mode == _TEXT_RANDOM_NONE
-        initial_mode = FILL_MODE_AI if ai_enabled else random_mode
-
         selector, add_btn, text_rows_container, _symbolic_edit, edits = (
             self._build_single_fill_list_editor(
                 card,
                 card_layout,
                 list_label="答案列表",
-                initial_mode=initial_mode,
+                initial_mode=FILL_MODE_AI if ai_enabled else random_mode,
                 min_value=random_int_min,
                 max_value=random_int_max,
                 initial_texts=list(entry.texts or [DEFAULT_FILL_TEXT]),
@@ -116,7 +89,6 @@ class WizardSectionsTextMixin:
                 idx, _sel.random_mode()
             )
         )
-
         self.text_container_map[idx] = text_rows_container
         self.text_add_btn_map[idx] = add_btn
         self.text_random_mode_map[idx] = selector.random_mode()
@@ -135,46 +107,26 @@ class WizardSectionsTextMixin:
     ) -> None:
         from surveycore.core.questions.text_shared import MULTI_TEXT_DELIMITER
 
-        saved_modes = getattr(entry, "multi_text_blank_modes", None) or []
-        if not isinstance(saved_modes, list):
-            saved_modes = []
-        while len(saved_modes) < blank_count:
-            saved_modes.append(_TEXT_RANDOM_NONE)
+        saved_modes = _pad_list(
+            getattr(entry, "multi_text_blank_modes", None), blank_count, lambda: _TEXT_RANDOM_NONE
+        )
+        saved_ai_flags = _pad_list(
+            getattr(entry, "multi_text_blank_ai_flags", None), blank_count, lambda: False
+        )
+        saved_int_ranges = _pad_list(
+            getattr(entry, "multi_text_blank_int_ranges", None), blank_count, list
+        )
 
-        saved_ai_flags = getattr(entry, "multi_text_blank_ai_flags", None) or []
-        if not isinstance(saved_ai_flags, list):
-            saved_ai_flags = []
-        while len(saved_ai_flags) < blank_count:
-            saved_ai_flags.append(False)
-
-        saved_int_ranges = getattr(entry, "multi_text_blank_int_ranges", None) or []
-        if not isinstance(saved_int_ranges, list):
-            saved_int_ranges = []
-        while len(saved_int_ranges) < blank_count:
-            saved_int_ranges.append([])
-
-        selectors_container = QWidget(card)
-        selectors_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        selectors_container.setAutoFillBackground(False)
-        selectors_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        selectors_layout = QVBoxLayout(selectors_container)
-        selectors_layout.setContentsMargins(0, 0, 0, 0)
-        selectors_layout.setSpacing(6)
-
+        selectors_container = make_transparent_widget(card)
+        selectors_layout = vbox(selectors_container, margins=0, spacing=6)
         blank_selectors: list[FillModeSelector] = []
         for blank_idx in range(blank_count):
-            parsed_range = try_parse_random_int_range(saved_int_ranges[blank_idx])
-            range_min, range_max = parsed_range if parsed_range is not None else (None, None)
-            current_mode = (
-                str(saved_modes[blank_idx] or _TEXT_RANDOM_NONE).strip().lower()
-                if blank_idx < len(saved_modes)
-                else _TEXT_RANDOM_NONE
+            range_min, range_max = try_parse_random_int_range(saved_int_ranges[blank_idx]) or (
+                None,
+                None,
             )
-            ai_flag = bool(saved_ai_flags[blank_idx]) if blank_idx < len(saved_ai_flags) else False
-            initial_mode = (
-                FILL_MODE_AI if ai_flag and current_mode == _TEXT_RANDOM_NONE else current_mode
-            )
-
+            current_mode = str(saved_modes[blank_idx] or _TEXT_RANDOM_NONE).strip().lower()
+            ai_flag = bool(saved_ai_flags[blank_idx])
             selector = FillModeSelector(
                 selectors_container,
                 leading_label=f"填空{blank_idx + 1}",
@@ -183,60 +135,46 @@ class WizardSectionsTextMixin:
                 min_value=range_min,
                 max_value=range_max,
             )
-            selector.set_mode(initial_mode, emit=False)
+            selector.set_mode(
+                FILL_MODE_AI if ai_flag and current_mode == _TEXT_RANDOM_NONE else current_mode,
+                emit=False,
+            )
             selectors_layout.addWidget(selector)
             blank_selectors.append(selector)
-
         card_layout.addWidget(selectors_container)
 
-        matrix_panel = QWidget(card)
-        matrix_panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        matrix_panel.setAutoFillBackground(False)
-        matrix_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        matrix_layout = QVBoxLayout(matrix_panel)
-        matrix_layout.setContentsMargins(0, 4, 0, 0)
-        matrix_layout.setSpacing(4)
+        matrix_panel = make_transparent_widget(card)
+        matrix_layout = vbox(
+            matrix_panel,
+            margins=(0, 4, 0, 0),
+            spacing=4,
+            items=(HorizontalSeparator(matrix_panel),),
+        )
 
-        matrix_layout.addWidget(HorizontalSeparator(matrix_panel))
-
-        header_widget = QWidget(matrix_panel)
-        header_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        header_widget.setAutoFillBackground(False)
-        header_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        header_layout = QHBoxLayout(header_widget)
-        header_layout.setContentsMargins(0, 4, 0, 2)
-        header_layout.setSpacing(8)
-
-        num_spacer = QWidget(header_widget)
+        header_widget = make_transparent_widget(matrix_panel)
+        num_spacer, del_spacer = QWidget(header_widget), QWidget(header_widget)
         num_spacer.setFixedWidth(24)
-        header_layout.addWidget(num_spacer)
-
+        del_spacer.setFixedWidth(32)
+        header_items: list[Any] = [num_spacer]
         for i in range(blank_count):
             col_label = BodyLabel(f"填空{i + 1}", header_widget)
             apply_font(col_label, px=11, bold=True)
             _apply_label_color(col_label, "#888888", "#a6a6a6")
-            header_layout.addWidget(col_label, 1)
-
-        del_spacer = QWidget(header_widget)
-        del_spacer.setFixedWidth(32)
-        header_layout.addWidget(del_spacer)
+            header_items.append((col_label, 1))
+        header_items.append(del_spacer)
+        hbox(header_widget, margins=(0, 4, 0, 2), spacing=8, items=header_items)
         matrix_layout.addWidget(header_widget)
 
-        rows_container = QWidget(matrix_panel)
-        rows_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-        rows_container.setAutoFillBackground(False)
-        rows_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        rows_layout = QVBoxLayout(rows_container)
-        rows_layout.setContentsMargins(0, 0, 0, 0)
-        rows_layout.setSpacing(4)
+        rows_container = make_transparent_widget(matrix_panel)
+        rows_layout = vbox(rows_container, margins=0, spacing=4)
         matrix_layout.addWidget(rows_container)
 
         row_edits: list[list[LineEdit]] = []
-        texts = list(entry.texts or [DEFAULT_FILL_TEXT])
 
         def sync_column_states() -> None:
-            any_list = any(sel.current_mode() == FILL_MODE_NONE for sel in blank_selectors)
-            matrix_panel.setVisible(any_list)
+            matrix_panel.setVisible(
+                any(s.current_mode() == FILL_MODE_NONE for s in blank_selectors)
+            )
             for col_idx, sel in enumerate(blank_selectors):
                 mode = sel.current_mode()
                 use_list = mode == FILL_MODE_NONE
@@ -247,37 +185,22 @@ class WizardSectionsTextMixin:
                         row[col_idx].setPlaceholderText(placeholder)
 
         def add_row(initial_values: list[str] | None = None) -> None:
-            values: list[str] = initial_values if initial_values is not None else [""] * blank_count
-
-            row_widget = QWidget(rows_container)
-            row_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-            row_widget.setAutoFillBackground(False)
-            row_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-            row_layout = QHBoxLayout(row_widget)
-            row_layout.setContentsMargins(0, 2, 0, 2)
-            row_layout.setSpacing(8)
-
-            num_lbl = BodyLabel(f"{len(row_edits) + 1}.", row_widget)
-            num_lbl.setFixedWidth(24)
-            apply_font(num_lbl, px=12)
-            _apply_label_color(num_lbl, "#888888", "#a6a6a6")
-            row_layout.addWidget(num_lbl)
-
+            values = initial_values if initial_values is not None else [""] * blank_count
+            row_widget = make_transparent_widget(rows_container)
             edits_in_row: list[LineEdit] = []
+            row_items: list[Any] = [make_index_label(len(row_edits) + 1, row_widget)]
             for i in range(blank_count):
                 edit = LineEdit(row_widget)
-                normalized_value = str(values[i] if i < len(values) else "").strip()
-                edit.setText("" if normalized_value == DEFAULT_FILL_TEXT else normalized_value)
+                val = str(values[i] if i < len(values) else "").strip()
+                edit.setText("" if val == DEFAULT_FILL_TEXT else val)
                 edit.setPlaceholderText(DEFAULT_FILL_TEXT)
                 edit.setMinimumWidth(72)
                 edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-                row_layout.addWidget(edit, 1)
+                row_items.append((edit, 1))
                 edits_in_row.append(edit)
-
-            del_btn = PushButton("×", row_widget)
-            del_btn.setFixedWidth(32)
-            row_layout.addWidget(del_btn)
-
+            del_btn = make_button("×", row_widget, fixed_width=32)
+            row_items.append(del_btn)
+            hbox(row_widget, margins=(0, 2, 0, 2), spacing=8, items=row_items)
             rows_layout.addWidget(row_widget)
             row_edits.append(edits_in_row)
 
@@ -290,33 +213,27 @@ class WizardSectionsTextMixin:
             del_btn.clicked.connect(remove_row)
             sync_column_states()
 
-        for text in texts:
+        for text in list(entry.texts or [DEFAULT_FILL_TEXT]):
             parts = text.split(MULTI_TEXT_DELIMITER) if MULTI_TEXT_DELIMITER in text else [text]
-            while len(parts) < blank_count:
-                parts.append("")
-            parts = parts[:blank_count]
-            add_row(parts)
+            add_row((parts + [""] * blank_count)[:blank_count])
 
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(8)
-        add_btn = PushButton("+ 添加答案组", matrix_panel)
-        add_btn.setFixedWidth(120)
-        add_btn.clicked.connect(lambda checked=False: add_row(None))
-        btn_row.addWidget(add_btn)
-        btn_row.addStretch(1)
-        matrix_layout.addLayout(btn_row)
+        add_btn = make_button(
+            "+ 添加答案组", matrix_panel, fixed_width=120, on_click=lambda _c=False: add_row(None)
+        )
+        matrix_layout.addLayout(hbox(spacing=8, items=(add_btn, None)))
         card_layout.addWidget(matrix_panel)
 
         for sel in blank_selectors:
             sel.modeChanged.connect(lambda _mode: sync_column_states())
         sync_column_states()
 
-        if not hasattr(self, "multi_text_blank_radio_groups"):
-            self.multi_text_blank_radio_groups = {}
-        if not hasattr(self, "multi_text_blank_ai_checkboxes"):
-            self.multi_text_blank_ai_checkboxes = {}
-        if not hasattr(self, "multi_text_blank_integer_range_edits"):
-            self.multi_text_blank_integer_range_edits = {}
+        for attr in (
+            "multi_text_blank_radio_groups",
+            "multi_text_blank_ai_checkboxes",
+            "multi_text_blank_integer_range_edits",
+        ):
+            if not hasattr(self, attr):
+                setattr(self, attr, {})
 
         self.text_edit_map[idx] = row_edits
         self.text_container_map[idx] = rows_container

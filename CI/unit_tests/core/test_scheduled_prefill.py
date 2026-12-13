@@ -11,69 +11,55 @@ from software.core.scheduled_prefill import (
     normalize_scheduled_prefill_rules,
 )
 
+_URL = "https://v.wjx.cn/vm/demo123.aspx"
+
 
 def _sample_definition() -> SurveyDefinition:
-    questions = (
-        SurveyQuestionMeta(
-            num=1,
-            title="1. 您的姓名*",
-            type_code="1",
-            is_text_like=True,
-        ),
-        SurveyQuestionMeta(
-            num=2,
-            title="2. 您的学号",
-            type_code="1",
-            is_text_like=True,
-        ),
-        SurveyQuestionMeta(
-            num=3,
-            title="3. 请选择第一志愿部门",
-            type_code="3",
-            options=3,
-            option_texts=["宣传部", "技术部", "其他"],
-            fillable_options=[2],
-        ),
-        SurveyQuestionMeta(
-            num=4,
-            title="4. 您可参加的时间段（多选）",
-            type_code="4",
-            options=3,
-            option_texts=["周六上午", "周六下午", "周日下午"],
-        ),
-        SurveyQuestionMeta(
-            num=5,
-            title="5. 个人联系方式",
-            type_code="9",
-            is_multi_text=True,
-            text_inputs=2,
-            text_input_labels=["手机号", "微信号"],
-        ),
-        SurveyQuestionMeta(
-            num=6,
-            title="6. 所在地区",
-            type_code="1",
-            is_location=True,
-            is_text_like=True,
-        ),
-        SurveyQuestionMeta(
-            num=7,
-            title="7. 我已阅读并同意本次报名知情同意书",
-            type_code="3",
-            options=2,
-            option_texts=["不同意", "我已阅读并同意"],
-        ),
-    )
     return SurveyDefinition(
         provider="wjx",
         title="2026 社团招新抢志愿",
-        questions=questions,
+        questions=(
+            SurveyQuestionMeta(num=1, title="1. 您的姓名*", type_code="1", is_text_like=True),
+            SurveyQuestionMeta(num=2, title="2. 您的学号", type_code="1", is_text_like=True),
+            SurveyQuestionMeta(
+                num=3,
+                title="3. 请选择第一志愿部门",
+                type_code="3",
+                options=3,
+                option_texts=["宣传部", "技术部", "其他"],
+                fillable_options=[2],
+            ),
+            SurveyQuestionMeta(
+                num=4,
+                title="4. 您可参加的时间段（多选）",
+                type_code="4",
+                options=3,
+                option_texts=["周六上午", "周六下午", "周日下午"],
+            ),
+            SurveyQuestionMeta(
+                num=5,
+                title="5. 个人联系方式",
+                type_code="9",
+                is_multi_text=True,
+                text_inputs=2,
+                text_input_labels=["手机号", "微信号"],
+            ),
+            SurveyQuestionMeta(
+                num=6, title="6. 所在地区", type_code="1", is_location=True, is_text_like=True
+            ),
+            SurveyQuestionMeta(
+                num=7,
+                title="7. 我已阅读并同意本次报名知情同意书",
+                type_code="3",
+                options=2,
+                option_texts=["不同意", "我已阅读并同意"],
+            ),
+        ),
         allow_weixin=True,
     )
 
 
 def test_apply_prefill_rules_matches_multiple_question_types_without_auto_agreement():
-    definition = _sample_definition()
     rules = [
         {"keyword": "姓名", "answer": "张三"},
         {"keyword": "学号", "answer": "20260001"},
@@ -83,31 +69,24 @@ def test_apply_prefill_rules_matches_multiple_question_types_without_auto_agreem
         {"keyword": "微信", "answer": "zhangsan_wx"},
         {"keyword": "地区", "answer": "北京市/北京市/海淀区"},
     ]
-
     questions_info, entries, report = apply_prefill_rules_to_survey(
-        definition,
-        rules,
-        survey_url="https://v.wjx.cn/vm/demo123.aspx",
+        _sample_definition(), rules, survey_url=_URL
     )
-
-    assert len(questions_info) == 7
-    assert len(entries) == 7
-    assert report.total_questions == 7
-    assert report.matched_questions == 5
-    assert report.unmatched_question_nums == (4, 7)
-    assert report.failed_items == ()
-
-    assert entries[0].texts == ["张三"]
-    assert entries[0].text_random_mode == "none"
+    assert len(questions_info) == len(entries) == report.total_questions == 7
+    assert (report.matched_questions, report.unmatched_question_nums, report.failed_items) == (
+        5,
+        (4, 7),
+        (),
+    )
+    assert entries[0].texts == ["张三"] and entries[0].text_random_mode == "none"
     assert entries[1].texts == ["20260001"]
-
-    assert entries[2].custom_weights == [0.0, 0.0, 100.0]
-    assert entries[2].option_fill_texts == ["", "", "外联部"]
-
+    assert entries[2].custom_weights == [0.0, 0.0, 100.0] and entries[2].option_fill_texts == [
+        "",
+        "",
+        "外联部",
+    ]
     assert entries[4].texts == ["13800138000", "zhangsan_wx"]
-
     assert entries[5].location_parts == ["北京市", "北京市", "海淀区"]
-
     assert entries[6].custom_weights != [0.0, 100.0]
 
 
@@ -133,18 +112,14 @@ def test_apply_prefill_rules_reports_unmatched_or_ambiguous_rule_without_auto_ag
         ),
         allow_weixin=True,
     )
-
     _, entries, report = apply_prefill_rules_to_survey(
         definition,
-        [
-            {"keyword": "隐私", "answer": "不同意提交"},
-            {"keyword": "志愿部门", "answer": "部门"},
-        ],
-        survey_url="https://v.wjx.cn/vm/demo123.aspx",
+        [{"keyword": "隐私", "answer": "不同意提交"}, {"keyword": "志愿部门", "answer": "部门"}],
+        survey_url=_URL,
     )
-
-    assert report.matched_questions == 0
-    assert [item.question_num for item in report.failed_items] == [1, 2]
+    assert report.matched_questions == 0 and [
+        item.question_num for item in report.failed_items
+    ] == [1, 2]
     assert report.failed_items[0].error_detail == "未找到匹配选项"
     assert "无法唯一" in report.failed_items[1].error_detail
     assert entries[0].custom_weights != [100.0, 0.0]
@@ -152,13 +127,10 @@ def test_apply_prefill_rules_reports_unmatched_or_ambiguous_rule_without_auto_ag
 
 def test_build_scheduled_submit_config_enforces_wechat_ua_100_and_single_submit():
     definition = _sample_definition()
-    questions_info, entries, _ = apply_prefill_rules_to_survey(
-        definition,
-        [{"keyword": "姓名", "answer": "张三"}],
-        survey_url="https://v.wjx.cn/vm/demo123.aspx",
-    )
+    rules = [{"keyword": "姓名", "answer": "张三"}]
+    questions_info, entries, _ = apply_prefill_rules_to_survey(definition, rules, survey_url=_URL)
     base_cfg = RuntimeConfig(
-        url="https://v.wjx.cn/vm/demo123.aspx",
+        url=_URL,
         target=50,
         threads=8,
         answer_duration=(1, 3),
@@ -166,36 +138,37 @@ def test_build_scheduled_submit_config_enforces_wechat_ua_100_and_single_submit(
         random_ua_ratios={"wechat": 10, "mobile": 40, "pc": 50},
         reverse_fill_enabled=True,
     )
-
-    submit_cfg = build_scheduled_submit_config(
+    cfg = build_scheduled_submit_config(
         base_cfg,
-        url="https://v.wjx.cn/vm/demo123.aspx",
+        url=_URL,
         definition=definition,
         questions_info=questions_info,
         question_entries=entries,
-        rules=[{"keyword": "姓名", "answer": "张三"}],
+        rules=rules,
     )
-
-    assert submit_cfg.target == 1
-    assert submit_cfg.threads == 1
-    assert submit_cfg.max_submit_attempts == 1
-    assert submit_cfg.answer_duration == (1, 3)
-    assert submit_cfg.reverse_fill_enabled is False
-    assert submit_cfg.allow_weixin is True
-    assert submit_cfg.weixin_only is True
-    assert submit_cfg.weixin_random_ua_enabled is True
-    assert submit_cfg.weixin_random_ua_ratios == WECHAT_ONLY_USER_AGENT_RATIOS
-    assert submit_cfg.random_ua_enabled is True
-    assert submit_cfg.random_ua_ratios == {"wechat": 100, "mobile": 0, "pc": 0}
-    assert submit_cfg.scheduled_prefill_rules == [{"keyword": "姓名", "answer": "张三"}]
-
+    assert (cfg.target, cfg.threads, cfg.max_submit_attempts, cfg.answer_duration) == (
+        1,
+        1,
+        1,
+        (1, 3),
+    )
+    assert (
+        cfg.reverse_fill_enabled,
+        cfg.allow_weixin,
+        cfg.weixin_only,
+        cfg.weixin_random_ua_enabled,
+        cfg.random_ua_enabled,
+    ) == (False, True, True, True, True)
+    assert cfg.weixin_random_ua_ratios == WECHAT_ONLY_USER_AGENT_RATIOS
+    assert cfg.random_ua_ratios == {"wechat": 100, "mobile": 0, "pc": 0}
+    assert cfg.scheduled_prefill_rules == rules
     override_cfg = build_scheduled_submit_config(
         base_cfg,
-        url="https://v.wjx.cn/vm/demo123.aspx",
+        url=_URL,
         definition=definition,
         questions_info=questions_info,
         question_entries=entries,
-        rules=[{"keyword": "姓名", "answer": "张三"}],
+        rules=rules,
         answer_duration_override=(0, 0),
     )
     assert override_cfg.answer_duration == (0, 0)
@@ -203,7 +176,7 @@ def test_build_scheduled_submit_config_enforces_wechat_ua_100_and_single_submit(
 
 def test_runtime_config_codec_preserves_scheduled_prefill_rules():
     cfg = RuntimeConfig(
-        url="https://v.wjx.cn/vm/demo123.aspx",
+        url=_URL,
         scheduled_prefill_rules=normalize_scheduled_prefill_rules(
             [
                 {"keyword": "姓名", "answer": "李四"},
@@ -213,10 +186,7 @@ def test_runtime_config_codec_preserves_scheduled_prefill_rules():
         ),
         scheduled_wait_manual_completion=False,
     )
-
-    payload = serialize_runtime_config(cfg)
-    restored = deserialize_runtime_config(payload)
-
+    restored = deserialize_runtime_config(serialize_runtime_config(cfg))
     assert restored.scheduled_prefill_rules == [
         {"keyword": "姓名", "answer": "李四"},
         {"keyword": "志愿", "answer": "技术部"},

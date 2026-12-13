@@ -1,72 +1,47 @@
 from __future__ import annotations
 
-import types
-from unittest.mock import patch
+import sys
+from types import SimpleNamespace
+
+import pytest
 
 from software.ui.workers.ai_test_worker import ai_test_result
 from software.ui.workers.update_worker import UpdateCheckWorker
 
 
-class WorkerTests:
-    def test_update_check_worker_emits_success_result(self) -> None:
-        worker = UpdateCheckWorker()
-        received: list[tuple[bool, dict]] = []
-        worker.finished.connect(lambda has_update, payload: received.append((has_update, payload)))
-        fake_module = types.SimpleNamespace(
-            UpdateManager=types.SimpleNamespace(
-                check_updates=lambda: {"has_update": True, "status": "ok", "version": "1.2.3"}
-            )
+@pytest.mark.parametrize(
+    ("check_fn", "interrupted", "expected"),
+    [
+        (
+            lambda: {"has_update": True, "status": "ok", "version": "1.2.3"},
+            False,
+            [(True, {"has_update": True, "status": "ok", "version": "1.2.3"})],
+        ),
+        (lambda: None, False, [(False, {"has_update": False, "status": "unknown"})]),
+        (
+            lambda: (_ for _ in ()).throw(RuntimeError("network down")),
+            False,
+            [(False, {"has_update": False, "status": "unknown"})],
+        ),
+        (lambda: {"has_update": True, "status": "ok", "version": "1.2.3"}, True, []),
+    ],
+)
+def test_update_check_worker_emits_expected_results(
+    monkeypatch, check_fn, interrupted: bool, expected: list
+) -> None:
+    worker, received = UpdateCheckWorker(), []
+    worker.finished.connect(lambda has_update, payload: received.append((has_update, payload)))
+    fake_mod = SimpleNamespace(UpdateManager=SimpleNamespace(check_updates=check_fn))
+    monkeypatch.setitem(sys.modules, "software.update.updater", fake_mod)
+    if interrupted:
+        monkeypatch.setattr(
+            worker, "thread", lambda: SimpleNamespace(isInterruptionRequested=lambda: True)
         )
-        with patch.dict("sys.modules", {"software.update.updater": fake_module}):
-            worker.run()
-        assert received == [(True, {"has_update": True, "status": "ok", "version": "1.2.3"})]
+    worker.run()
+    assert received == expected
 
-    def test_update_check_worker_uses_fallback_when_dependency_returns_none(self) -> None:
-        worker = UpdateCheckWorker()
-        received: list[tuple[bool, dict]] = []
-        worker.finished.connect(lambda has_update, payload: received.append((has_update, payload)))
-        fake_module = types.SimpleNamespace(
-            UpdateManager=types.SimpleNamespace(check_updates=lambda: None)
-        )
-        with patch.dict("sys.modules", {"software.update.updater": fake_module}):
-            worker.run()
-        assert received == [(False, {"has_update": False, "status": "unknown"})]
 
-    def test_update_check_worker_emits_safe_fallback_on_exception(self) -> None:
-        worker = UpdateCheckWorker()
-        received: list[tuple[bool, dict]] = []
-        worker.finished.connect(lambda has_update, payload: received.append((has_update, payload)))
-        fake_module = types.SimpleNamespace(
-            UpdateManager=types.SimpleNamespace(
-                check_updates=lambda: (_ for _ in ()).throw(RuntimeError("network down"))
-            )
-        )
-        with patch.dict("sys.modules", {"software.update.updater": fake_module}):
-            worker.run()
-        assert received == [(False, {"has_update": False, "status": "unknown"})]
-
-    def test_update_check_worker_skips_emit_when_thread_interrupted(self) -> None:
-        worker = UpdateCheckWorker()
-        received: list[tuple[bool, dict]] = []
-        worker.finished.connect(lambda has_update, payload: received.append((has_update, payload)))
-        fake_thread = types.SimpleNamespace(isInterruptionRequested=lambda: True)
-        fake_module = types.SimpleNamespace(
-            UpdateManager=types.SimpleNamespace(
-                check_updates=lambda: {"has_update": True, "status": "ok", "version": "1.2.3"}
-            )
-        )
-        with (
-            patch.object(worker, "thread", return_value=fake_thread),
-            patch.dict("sys.modules", {"software.update.updater": fake_module}),
-        ):
-            worker.run()
-        assert received == []
-
-    def test_ai_test_result_treats_connection_success_prefix_as_success(self) -> None:
-        assert ai_test_result("连接成功：延迟 120ms") == (True, "连接成功：延迟 120ms")
-
-    def test_ai_test_result_treats_non_success_as_failure(self) -> None:
-        assert ai_test_result("服务暂时不可用") == (False, "服务暂时不可用")
-
-    def test_ai_test_result_formats_exception(self) -> None:
-        assert ai_test_result(error=RuntimeError("timeout")) == (False, "连接失败: timeout")
+def test_ai_test_result_formats_success_failure_and_exception() -> None:
+    assert ai_test_result("连接成功：延迟 120ms") == (True, "连接成功：延迟 120ms")
+    assert ai_test_result("服务暂时不可用") == (False, "服务暂时不可用")
+    assert ai_test_result(error=RuntimeError("timeout")) == (False, "连接失败: timeout")

@@ -5,19 +5,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QStackedWidget,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QStackedWidget, QWidget
 from qfluentwidgets import (
-    BodyLabel,
     HorizontalSeparator,
     InfoBarPosition,
     MessageBox,
     PrimaryPushButton,
-    PushButton,
     ScrollArea,
     SegmentedWidget,
     TableWidget,
@@ -32,6 +25,7 @@ from software.ui.helpers.theme_style import (
     apply_transparent_stacked_widget,
     apply_transparent_surface,
 )
+from software.ui.pages.workbench.shared.layout_helpers import hbox, make_button, make_label, vbox
 from software.ui.pages.workbench.shared.table_helpers import set_table_text
 
 from .dimension_panel import DimensionGroupingPanel
@@ -47,6 +41,13 @@ from .rule_dialog import (
 )
 
 
+def _opt_row_index(raw: Any) -> int | None:
+    if raw is None:
+        return None
+    val = to_int(raw, -1)
+    return val if val >= 0 else None
+
+
 class ConditionRulePanel(QWidget):
     changed = Signal()
 
@@ -58,39 +59,22 @@ class ConditionRulePanel(QWidget):
         self._build_ui()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-
-        hint_label = BodyLabel(
+        hint_label = make_label(
             "适用于“选择了该选项，那么下一题就只能从这些选项中选”或“选择了该选项，那么下一题就不能从这些选项中选”的条件规则设置",
             self,
+            word_wrap=True,
         )
-        hint_label.setWordWrap(True)
-        layout.addWidget(hint_label)
-
-        btn_row = QHBoxLayout()
-        self.add_btn = PrimaryPushButton("新增条件规则", self)
-        self.edit_btn = PushButton("编辑选中", self)
-        self.del_btn = PushButton("删除选中", self)
-        btn_row.addWidget(self.add_btn)
-        btn_row.addWidget(self.edit_btn)
-        btn_row.addWidget(self.del_btn)
-        btn_row.addStretch(1)
-        layout.addLayout(btn_row)
+        self.add_btn = make_button(
+            "新增条件规则", self, cls=PrimaryPushButton, on_click=self._on_add_rule
+        )
+        self.edit_btn = make_button("编辑选中", self, on_click=self._on_edit_rule)
+        self.del_btn = make_button("删除选中", self, on_click=self._on_delete_rule)
 
         self.table = TableWidget(self)
         self.table.setRowCount(0)
         self.table.setColumnCount(6)
         self.table.setHorizontalHeaderLabels(
-            [
-                "条件题目",
-                "条件类型",
-                "条件选项",
-                "目标题目",
-                "动作类型",
-                "目标选项",
-            ]
+            ["条件题目", "条件类型", "条件选项", "目标题目", "动作类型", "目标选项"]
         )
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(TableWidget.SelectionBehavior.SelectRows)
@@ -98,26 +82,35 @@ class ConditionRulePanel(QWidget):
         self.table.setAlternatingRowColors(True)
         self.table.setMinimumHeight(420)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, header.ResizeMode.Stretch)
-        header.setSectionResizeMode(1, header.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, header.ResizeMode.Stretch)
-        header.setSectionResizeMode(3, header.ResizeMode.Stretch)
-        header.setSectionResizeMode(4, header.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(5, header.ResizeMode.Stretch)
-        layout.addWidget(self.table, 1)
-
-        self.add_btn.clicked.connect(self._on_add_rule)
-        self.edit_btn.clicked.connect(self._on_edit_rule)
-        self.del_btn.clicked.connect(self._on_delete_rule)
+        for col, mode in enumerate(
+            (
+                header.ResizeMode.Stretch,
+                header.ResizeMode.ResizeToContents,
+                header.ResizeMode.Stretch,
+                header.ResizeMode.Stretch,
+                header.ResizeMode.ResizeToContents,
+                header.ResizeMode.Stretch,
+            )
+        ):
+            header.setSectionResizeMode(col, mode)
         self.table.doubleClicked.connect(lambda _idx: self._on_edit_rule())
+
+        vbox(
+            self,
+            margins=0,
+            spacing=12,
+            items=(
+                hint_label,
+                hbox(items=(self.add_btn, self.edit_btn, self.del_btn, None)),
+                (self.table, 1),
+            ),
+        )
 
     def set_questions_info(self, info: Sequence[SurveyQuestionMeta]) -> None:
         self._questions_info = ensure_survey_question_metas(info or [])
-        self._question_map.clear()
-        for question in self._questions_info:
-            q_num = to_int(question.get("num"), 0)
-            if q_num > 0:
-                self._question_map[q_num] = question
+        self._question_map = {
+            q_num: q for q in self._questions_info if (q_num := to_int(q.get("num"), 0)) > 0
+        }
         self._rules = self._sanitize_rules(self._rules, show_removed_toast=True)
         self._refresh_table()
 
@@ -132,76 +125,40 @@ class ConditionRulePanel(QWidget):
         self, rules: list[dict[str, Any]], show_removed_toast: bool = False
     ) -> list[dict[str, Any]]:
         sanitized, stats = sanitize_answer_rules(rules or [], self._questions_info or None)
-        if show_removed_toast and stats.get("unsupported", 0):
-            count = int(stats["unsupported"])
-            suffix = (
-                "已自动移除 1 条不再支持的条件规则"
-                if count == 1
-                else f"已自动移除 {count} 条不再支持的条件规则"
-            )
-            self._toast(suffix, "warning")
+        if show_removed_toast and (count := int(stats.get("unsupported", 0))):
+            self._toast(f"已自动移除 {count} 条不再支持的条件规则", "warning")
         return sanitized
 
     def _toast(self, message: str, level: str = "warning") -> None:
-        parent = self.window() or self
-        if level == "error":
-            InfoBar.error(
-                "",
-                message,
-                parent=parent,
-                position=InfoBarPosition.TOP,
-                duration=2200,
-            )
-            return
-        if level == "success":
-            InfoBar.success(
-                "",
-                message,
-                parent=parent,
-                position=InfoBarPosition.TOP,
-                duration=1800,
-            )
-            return
-        InfoBar.warning(
+        fn = {"error": InfoBar.error, "success": InfoBar.success}.get(level, InfoBar.warning)
+        fn(
             "",
             message,
-            parent=parent,
+            parent=self.window() or self,
             position=InfoBarPosition.TOP,
-            duration=2200,
+            duration=1800 if level == "success" else 2200,
         )
 
     def _selected_rows(self) -> list[int]:
-        selection = self.table.selectionModel()
-        if selection is None:
-            return []
-        return sorted({idx.row() for idx in selection.selectedRows()})
-
-    def _get_selectable_questions(self) -> list[SurveyQuestionMeta]:
-        result: list[SurveyQuestionMeta] = []
-        for question in self._questions_info:
-            type_code = normalize_question_type_code(question.get("type_code"))
-            if type_code not in ALLOWED_RULE_TYPE_CODES:
-                continue
-            result.append(question)
-        return result
+        sel = self.table.selectionModel()
+        return sorted({idx.row() for idx in sel.selectedRows()}) if sel is not None else []
 
     def _on_add_rule(self) -> None:
-        selectable = self._get_selectable_questions()
+        selectable = [
+            q
+            for q in self._questions_info
+            if normalize_question_type_code(q.get("type_code")) in ALLOWED_RULE_TYPE_CODES
+        ]
         if len(selectable) < 2:
             self._toast(
-                "当前问卷可用题目不足（需要至少 2 道单选/多选/量表/评价/矩阵题）",
-                "warning",
+                "当前问卷可用题目不足（需要至少 2 道单选/多选/量表/评价/矩阵题）", "warning"
             )
             return
         dialog = ConditionRuleDialog(self._questions_info, parent=self.window() or self)
-        if dialog.exec() != ConditionRuleDialog.DialogCode.Accepted:
-            return
-        rule = dialog.get_rule()
-        if not rule:
-            return
-        self._rules.append(rule)
-        self._refresh_table()
-        self.changed.emit()
+        if dialog.exec() == ConditionRuleDialog.DialogCode.Accepted and (rule := dialog.get_rule()):
+            self._rules.append(rule)
+            self._refresh_table()
+            self.changed.emit()
 
     def _on_edit_rule(self) -> None:
         rows = self._selected_rows()
@@ -212,31 +169,24 @@ class ConditionRulePanel(QWidget):
             self._toast("一次只能编辑一条条件规则", "warning")
             return
         row = rows[0]
-        if row < 0 or row >= len(self._rules):
+        if not (0 <= row < len(self._rules)):
             return
         dialog = ConditionRuleDialog(
-            self._questions_info,
-            parent=self.window() or self,
-            rule_data=self._rules[row],
+            self._questions_info, parent=self.window() or self, rule_data=self._rules[row]
         )
-        if dialog.exec() != ConditionRuleDialog.DialogCode.Accepted:
-            return
-        rule = dialog.get_rule()
-        if not rule:
-            return
-        self._rules[row] = rule
-        self._refresh_table()
-        self.changed.emit()
+        if dialog.exec() == ConditionRuleDialog.DialogCode.Accepted and (rule := dialog.get_rule()):
+            self._rules[row] = rule
+            self._refresh_table()
+            self.changed.emit()
 
     def _on_delete_rule(self) -> None:
         rows = self._selected_rows()
         if not rows:
             self._toast("请先选择要删除的条件规则", "warning")
             return
-        count = len(rows)
         msg = MessageBox(
             "确认删除",
-            f"确定要删除选中的 {count} 条条件规则吗？此操作不可撤销。",
+            f"确定要删除选中的 {len(rows)} 条条件规则吗？此操作不可撤销。",
             self.window() or self,
         )
         msg.yesButton.setText("确认删除")
@@ -254,97 +204,59 @@ class ConditionRulePanel(QWidget):
         if not info:
             return f"第{question_num}题（题目不存在）"
         base = build_question_label(info)
-        if row_index is not None:
-            raw_row_texts = info.get("row_texts")
-            row_texts: list[Any] = raw_row_texts if isinstance(raw_row_texts, list) else []
-            if row_index < len(row_texts):
-                row_label = str(row_texts[row_index] or "").strip() or f"第{row_index + 1}行"
-            else:
-                row_label = f"第{row_index + 1}行"
-            return f"{base} / {row_label}"
-        return base
+        if row_index is None:
+            return base
+        row_texts = info.get("row_texts") if isinstance(info.get("row_texts"), list) else []
+        row_label = (
+            str(row_texts[row_index] or "").strip() if row_index < len(row_texts) else ""
+        ) or f"第{row_index + 1}行"
+        return f"{base} / {row_label}"
 
     def _option_label_text(self, question_num: int, option_indices: list[int]) -> str:
-        info = self._question_map.get(question_num) or {}
-        raw_texts = info.get("option_texts")
-        option_texts: list[Any] = raw_texts if isinstance(raw_texts, list) else []
         if not option_indices:
             return "-"
-        labels: list[str] = []
-        for idx in option_indices:
-            if isinstance(idx, int) and 0 <= idx < len(option_texts):
-                text = str(option_texts[idx] or "").strip() or f"选项{idx + 1}"
-                labels.append(f"{idx + 1}. {text}")
-            else:
-                labels.append(f"{idx + 1}")
-        return "；".join(labels)
+        info = self._question_map.get(question_num) or {}
+        raw_texts = info.get("option_texts")
+        opt_texts: list[Any] = raw_texts if isinstance(raw_texts, list) else []
+        return "；".join(
+            f"{idx + 1}. {str(opt_texts[idx] or '').strip() or f'选项{idx + 1}'}"
+            if isinstance(idx, int) and 0 <= idx < len(opt_texts)
+            else f"{idx + 1}"
+            for idx in option_indices
+        )
 
     def _refresh_table(self) -> None:
-        previous_updates_enabled = self.table.updatesEnabled()
-        previous_sorting_enabled = self.table.isSortingEnabled()
+        prev_updates, prev_sorting = self.table.updatesEnabled(), self.table.isSortingEnabled()
         self.table.setUpdatesEnabled(False)
         self.table.setSortingEnabled(False)
         self.table.blockSignals(True)
         try:
             self.table.setRowCount(len(self._rules))
             for row, rule in enumerate(self._rules):
-                condition_num = to_int(rule.get("condition_question_num"), 0)
-                target_num = to_int(rule.get("target_question_num"), 0)
-                condition_mode = str(rule.get("condition_mode") or "selected").strip()
-                action_mode = str(rule.get("action_mode") or "must_select").strip()
-                condition_options = to_int_list(rule.get("condition_option_indices"))
-                target_options = to_int_list(rule.get("target_option_indices"))
-                raw_cri = rule.get("condition_row_index")
-                condition_row_index: int | None = (
-                    to_int(raw_cri, -1) if raw_cri is not None else None
+                c_num = to_int(rule.get("condition_question_num"), 0)
+                t_num = to_int(rule.get("target_question_num"), 0)
+                c_mode = str(rule.get("condition_mode") or "selected").strip()
+                a_mode = str(rule.get("action_mode") or "must_select").strip()
+                cells = (
+                    self._question_label_by_num(
+                        c_num, _opt_row_index(rule.get("condition_row_index"))
+                    ),
+                    CONDITION_MODE_LABELS.get(c_mode, c_mode),
+                    self._option_label_text(
+                        c_num, to_int_list(rule.get("condition_option_indices"))
+                    ),
+                    self._question_label_by_num(
+                        t_num, _opt_row_index(rule.get("target_row_index"))
+                    ),
+                    ACTION_MODE_LABELS.get(a_mode, a_mode),
+                    self._option_label_text(t_num, to_int_list(rule.get("target_option_indices"))),
                 )
-                if condition_row_index is not None and condition_row_index < 0:
-                    condition_row_index = None
-                raw_tri = rule.get("target_row_index")
-                target_row_index: int | None = to_int(raw_tri, -1) if raw_tri is not None else None
-                if target_row_index is not None and target_row_index < 0:
-                    target_row_index = None
-
-                set_table_text(
-                    self.table,
-                    row,
-                    0,
-                    self._question_label_by_num(condition_num, condition_row_index),
-                )
-                set_table_text(
-                    self.table,
-                    row,
-                    1,
-                    CONDITION_MODE_LABELS.get(condition_mode, condition_mode),
-                )
-                set_table_text(
-                    self.table,
-                    row,
-                    2,
-                    self._option_label_text(condition_num, condition_options),
-                )
-                set_table_text(
-                    self.table,
-                    row,
-                    3,
-                    self._question_label_by_num(target_num, target_row_index),
-                )
-                set_table_text(
-                    self.table,
-                    row,
-                    4,
-                    ACTION_MODE_LABELS.get(action_mode, action_mode),
-                )
-                set_table_text(
-                    self.table,
-                    row,
-                    5,
-                    self._option_label_text(target_num, target_options),
-                )
+                for col, text in enumerate(cells):
+                    set_table_text(self.table, row, col, text)
         finally:
             self.table.blockSignals(False)
-            self.table.setSortingEnabled(previous_sorting_enabled)
-            self.table.setUpdatesEnabled(previous_updates_enabled)
+            self.table.setSortingEnabled(prev_sorting)
+            self.table.setUpdatesEnabled(prev_updates)
 
 
 class QuestionStrategyPage(ScrollArea):
@@ -360,22 +272,13 @@ class QuestionStrategyPage(ScrollArea):
         self._build_ui()
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self.view)
-        layout.setContentsMargins(0, 4, 0, 0)
-        layout.setSpacing(10)
-
-        switch_row = QHBoxLayout()
         self.segmented = SegmentedWidget(self.view)
         self.segmented.addItem(routeKey="rules", text="条件规则")
         self.segmented.addItem(routeKey="dimensions", text="维度分组")
         self.segmented.setFixedHeight(34)
         self.segmented.setItemFontSize(14)
         apply_segmented_item_style(self.segmented)
-        switch_row.addWidget(self.segmented)
-        switch_row.addStretch(1)
-        layout.addLayout(switch_row)
         self.section_separator = HorizontalSeparator(self.view)
-        layout.addWidget(self.section_separator)
 
         self.stack = QStackedWidget(self.view)
         apply_transparent_stacked_widget(self.stack)
@@ -383,7 +286,12 @@ class QuestionStrategyPage(ScrollArea):
         self.dimension_panel = DimensionGroupingPanel(self.stack)
         self.stack.addWidget(self.rule_panel)
         self.stack.addWidget(self.dimension_panel)
-        layout.addWidget(self.stack, 1)
+        vbox(
+            self.view,
+            margins=(0, 4, 0, 0),
+            spacing=10,
+            items=(hbox(items=(self.segmented, None)), self.section_separator, (self.stack, 1)),
+        )
 
         self.segmented.currentItemChanged.connect(self._on_segment_changed)
         self.rule_panel.changed.connect(self.strategyChanged.emit)
@@ -392,10 +300,9 @@ class QuestionStrategyPage(ScrollArea):
         self.stack.setCurrentWidget(self.rule_panel)
 
     def _on_segment_changed(self, route_key: str) -> None:
-        if route_key == "dimensions":
-            self.stack.setCurrentWidget(self.dimension_panel)
-            return
-        self.stack.setCurrentWidget(self.rule_panel)
+        self.stack.setCurrentWidget(
+            self.dimension_panel if route_key == "dimensions" else self.rule_panel
+        )
 
     def set_questions_info(self, info: Sequence[SurveyQuestionMeta]) -> None:
         questions = ensure_survey_question_metas(info or [])
@@ -403,9 +310,7 @@ class QuestionStrategyPage(ScrollArea):
         self.dimension_panel.set_entries(self.dimension_panel._entries, questions)
 
     def set_entries(
-        self,
-        entries: Sequence[Any],
-        info: Sequence[SurveyQuestionMeta] | None = None,
+        self, entries: Sequence[Any], info: Sequence[SurveyQuestionMeta] | None = None
     ) -> None:
         self.dimension_panel.set_entries(entries, info)
 

@@ -10,20 +10,15 @@ import httpx
 
 from software.logging.log_utils import log_suppressed_exception
 from software.network.http.client_policy import (
-    CLIENT_LIMITS,
     CLIENT_TTL_SECONDS,
     MAX_CLIENTS,
     BaseClientPool,
     BaseStreamResponse,
+    ClientEntry,
+    ClientKey,
+    build_httpx_client_kwargs,
     normalize_timeout,
     resolve_proxy,
-    resolve_ssl_verify,
-)
-from software.network.http.client_policy import (
-    ClientEntry as _AsyncClientEntry,
-)
-from software.network.http.client_policy import (
-    ClientKey as _AsyncClientKey,
 )
 
 _MAX_CLIENTS = MAX_CLIENTS
@@ -54,28 +49,9 @@ class _AsyncStreamResponse(BaseStreamResponse):
                 )
 
 
-class _AsyncClientManager(BaseClientPool[tuple[int, _AsyncClientKey], httpx.AsyncClient]):
-    def _make_storage_key(
-        self, loop: asyncio.AbstractEventLoop, key: _AsyncClientKey
-    ) -> tuple[int, _AsyncClientKey]:
-        return id(loop), key
-
-    def _create_client(
-        self,
-        *,
-        proxy: str | None,
-        verify: bool | str,
-        follow_redirects: bool,
-        trust_env: bool,
-    ) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
-            timeout=None,
-            verify=resolve_ssl_verify(verify),
-            proxy=proxy,
-            follow_redirects=follow_redirects,
-            trust_env=trust_env,
-            limits=CLIENT_LIMITS,
-        )
+class _AsyncClientManager(BaseClientPool[tuple[int, ClientKey], httpx.AsyncClient]):
+    def _create_client(self, **kwargs: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(**build_httpx_client_kwargs(**kwargs))
 
     async def _close_clients(self, clients: list[httpx.AsyncClient]) -> None:
         for client in clients:
@@ -94,34 +70,25 @@ class _AsyncClientManager(BaseClientPool[tuple[int, _AsyncClientKey], httpx.Asyn
         verify: bool | str,
         follow_redirects: bool,
         trust_env: bool,
-    ) -> tuple[
-        tuple[int, _AsyncClientKey], _AsyncClientEntry[httpx.AsyncClient], list[httpx.AsyncClient]
-    ]:
-        key = _AsyncClientKey(
-            proxy=proxy,
-            verify=verify,
-            follow_redirects=follow_redirects,
-            trust_env=trust_env,
+    ) -> tuple[tuple[int, ClientKey], ClientEntry[httpx.AsyncClient], list[httpx.AsyncClient]]:
+        key = ClientKey(
+            proxy=proxy, verify=verify, follow_redirects=follow_redirects, trust_env=trust_env
         )
-        storage_key = self._make_storage_key(loop, key)
+        storage_key = (id(loop), key)
         entry, clients_to_close = self._acquire_entry(
             storage_key,
             lambda: self._create_client(
-                proxy=proxy,
-                verify=verify,
-                follow_redirects=follow_redirects,
-                trust_env=trust_env,
+                proxy=proxy, verify=verify, follow_redirects=follow_redirects, trust_env=trust_env
             ),
             max_clients=_MAX_CLIENTS,
             ttl_seconds=_CLIENT_TTL,
         )
         return storage_key, entry, clients_to_close
 
-    async def release(self, storage_key: tuple[int, _AsyncClientKey]) -> None:
-        clients_to_close = self._release_entry(
+    async def release(self, storage_key: tuple[int, ClientKey]) -> None:
+        if clients_to_close := self._release_entry(
             storage_key, cleanup_stale=True, ttl_seconds=_CLIENT_TTL
-        )
-        if clients_to_close:
+        ):
             await self._close_clients(clients_to_close)
 
     async def request(
@@ -133,9 +100,8 @@ class _AsyncClientManager(BaseClientPool[tuple[int, _AsyncClientKey], httpx.Asyn
         proxies = kwargs.pop("proxies", None)
         proxy, trust_env = resolve_proxy(proxies, url)
         timeout = normalize_timeout(kwargs.pop("timeout", None))
-        loop = asyncio.get_running_loop()
         storage_key, entry, clients_to_close = self.acquire(
-            loop=loop,
+            loop=asyncio.get_running_loop(),
             proxy=proxy,
             verify=verify,
             follow_redirects=allow_redirects,
@@ -166,8 +132,7 @@ class _AsyncClientManager(BaseClientPool[tuple[int, _AsyncClientKey], httpx.Asyn
 
 _client_manager = _AsyncClientManager()
 _scoped_client_manager: contextvars.ContextVar[_AsyncClientManager | None] = contextvars.ContextVar(
-    "surveycontroller_async_client_manager",
-    default=None,
+    "surveycontroller_async_client_manager", default=None
 )
 
 
@@ -194,45 +159,28 @@ async def aclose_for_loop(loop: asyncio.AbstractEventLoop | None = None) -> None
 async def request(
     method: str, url: str, *, stream: Literal[True], **kwargs: Any
 ) -> _AsyncStreamResponse: ...
-
-
 @overload
 async def request(
     method: str, url: str, *, stream: Literal[False] = False, **kwargs: Any
 ) -> httpx.Response: ...
-
-
 async def request(method: str, url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse:
     return await _current_client_manager().request(method, url, **kwargs)
 
 
 @overload
 async def get(url: str, *, stream: Literal[True], **kwargs: Any) -> _AsyncStreamResponse: ...
-
-
 @overload
 async def get(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-
-
 async def get(url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse:
     return cast(httpx.Response | _AsyncStreamResponse, await request("GET", url, **kwargs))
 
 
 @overload
 async def post(url: str, *, stream: Literal[True], **kwargs: Any) -> _AsyncStreamResponse: ...
-
-
 @overload
 async def post(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-
-
 async def post(url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse:
     return cast(httpx.Response | _AsyncStreamResponse, await request("POST", url, **kwargs))
 
 
-__all__ = [
-    "async_client_scope",
-    "get",
-    "post",
-    "request",
-]
+__all__ = ["async_client_scope", "get", "post", "request"]

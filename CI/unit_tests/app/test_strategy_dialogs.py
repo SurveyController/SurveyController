@@ -28,7 +28,7 @@ def _questions() -> list[SurveyQuestionMeta]:
     ]
 
 
-def _select_combo_data(combo, value: int) -> None:
+def _select(combo, value: int) -> None:
     idx = combo.findData(value)
     assert idx >= 0
     combo.setCurrentIndex(idx)
@@ -41,18 +41,14 @@ def _dialog_parent(qtbot) -> QWidget:
     return parent
 
 
-def test_rule_dialog_helpers_normalize_mixed_values() -> None:
-    assert to_int("12") == 12
-    assert to_int("bad", 5) == 5
-    assert to_int_list(["2", -1, "x", 2, 0]) == [0, 2]
+def test_rule_helpers_and_question_selector(qtbot) -> None:
+    assert (to_int("12"), to_int("bad", 5), to_int_list(["2", -1, "x", 2, 0])) == (12, 5, [0, 2])
     assert normalize_question_type_code(None) == ""
     assert (
         build_question_label(SurveyQuestionMeta(num=1, title="", type_code="5", is_rating=True))
         == "第1题 [评价题]"
     )
 
-
-def test_question_selector_filters_and_returns_unique_selected_indices(qtbot) -> None:
     parent = _dialog_parent(qtbot)
     dialog = QuestionSelectorDialog(
         "添加题目",
@@ -70,94 +66,68 @@ def test_question_selector_filters_and_returns_unique_selected_indices(qtbot) ->
         parent=parent,
     )
     qtbot.addWidget(dialog)
-
     dialog._on_search("满意")
     assert dialog.table.rowCount() == 2
-
     dialog.table.selectRow(0)
     dialog.table.selectRow(1)
-    assert dialog.validate() is True
-    assert dialog.get_selected_indices() == [1]
-
+    assert dialog.validate() is True and dialog.get_selected_indices() == [1]
     dialog._on_search("年龄")
-    assert dialog.table.rowCount() == 1
-    assert dialog.table.item(0, 3).text() == "人口"
+    assert dialog.table.rowCount() == 1 and dialog.table.item(0, 3).text() == "人口"
     dialog.close()
     dialog.deleteLater()
     qtbot.wait(0)
 
 
-def test_condition_rule_dialog_builds_valid_rule_and_preserves_existing_id(qtbot) -> None:
+def test_condition_rule_dialog_builds_valid_rule_and_validation_failures(
+    monkeypatch, qtbot
+) -> None:
     parent = _dialog_parent(qtbot)
-    dialog = ConditionRuleDialog(
-        _questions(),
-        parent=parent,
-        rule_data={
-            "id": "rule-1",
-            "condition_question_num": 1,
-            "condition_option_indices": [0],
-            "target_question_num": 2,
-            "target_option_indices": [1],
-            "condition_mode": "not_selected",
-            "action_mode": "must_not_select",
-        },
+    expected = {
+        "id": "rule-1",
+        "condition_question_num": 1,
+        "condition_mode": "not_selected",
+        "target_question_num": 2,
+        "action_mode": "must_not_select",
+        "target_option_indices": [1],
+    }
+    edit_dlg = ConditionRuleDialog(
+        _questions(), parent=parent, rule_data={**expected, "condition_option_indices": [0]}
     )
+    rule = edit_dlg._build_rule()
+    assert rule is not None and {k: rule[k] for k in expected} == expected
 
-    rule = dialog._build_rule()
-
-    assert rule is not None
-    assert rule["id"] == "rule-1"
-    assert rule["condition_question_num"] == 1
-    assert rule["condition_mode"] == "not_selected"
-    assert rule["target_question_num"] == 2
-    assert rule["action_mode"] == "must_not_select"
-    assert rule["target_option_indices"] == [1]
-
-
-def test_condition_rule_dialog_matrix_rows_and_validation_failures(monkeypatch, qtbot) -> None:
     warnings: list[str] = []
-    monkeypatch.setattr(
-        ConditionRuleDialog, "_warn", lambda self, message: warnings.append(message)
-    )
-    parent = _dialog_parent(qtbot)
+    monkeypatch.setattr(ConditionRuleDialog, "_warn", lambda _self, msg: warnings.append(msg))
     dialog = ConditionRuleDialog(_questions(), parent=parent)
+    assert dialog._build_rule() is None and warnings[-1] == "请先选择条件题目"
 
-    assert dialog._build_rule() is None
-    assert warnings[-1] == "请先选择条件题目"
+    _select(dialog.condition_question_combo, 3)
+    assert not dialog._condition_row_widget.isHidden() and dialog.condition_row_combo.count() == 3
+    assert dialog._build_rule() is None and warnings[-1] == "请先选择目标题目"
 
-    _select_combo_data(dialog.condition_question_combo, 3)
-    dialog._on_condition_question_changed()
-    assert not dialog._condition_row_widget.isHidden()
-    assert dialog.condition_row_combo.count() == 3
-    assert dialog._build_rule() is None
-    assert warnings[-1] == "请先选择目标题目"
+    _select(dialog.target_question_combo, 2)
+    assert (
+        dialog._build_rule() is None and warnings[-1] == "仅支持前置条件：条件题号必须小于目标题号"
+    )
 
-    _select_combo_data(dialog.target_question_combo, 2)
-    dialog._on_target_question_changed()
-    assert dialog._build_rule() is None
-    assert warnings[-1] == "仅支持前置条件：条件题号必须小于目标题号"
+    _select(dialog.condition_question_combo, 1)
+    _select(dialog.target_question_combo, 3)
+    assert dialog._build_rule() is None and warnings[-1] == "请先选择目标行"
 
-    _select_combo_data(dialog.condition_question_combo, 1)
-    dialog._on_condition_question_changed()
-    _select_combo_data(dialog.target_question_combo, 3)
-    dialog._on_target_question_changed()
-    assert dialog._build_rule() is None
-    assert warnings[-1] == "请先选择目标行"
-
-    _select_combo_data(dialog.target_row_combo, 0)
-    dialog._on_target_row_changed()
-    assert dialog._build_rule() is None
-    assert warnings[-1] == "请至少勾选一个条件选项"
+    _select(dialog.target_row_combo, 0)
+    assert dialog._build_rule() is None and warnings[-1] == "请至少勾选一个条件选项"
 
     dialog._condition_checks[0].setChecked(True)
-    assert dialog._build_rule() is None
-    assert warnings[-1] == "请至少勾选一个目标选项"
+    assert dialog._build_rule() is None and warnings[-1] == "请至少勾选一个目标选项"
 
     dialog._target_checks[1].setChecked(True)
-    rule = dialog._build_rule()
-    assert rule is not None
-    assert rule["condition_question_num"] == 1
-    assert rule["target_question_num"] == 3
-    assert rule["target_row_index"] == 0
-    assert rule["condition_option_indices"] == [0]
-    assert rule["target_option_indices"] == [1]
+    built = dialog._build_rule()
+    assert built is not None
+    expected2 = {
+        "condition_question_num": 1,
+        "target_question_num": 3,
+        "target_row_index": 0,
+        "condition_option_indices": [0],
+        "target_option_indices": [1],
+    }
+    assert {k: built[k] for k in expected2} == expected2

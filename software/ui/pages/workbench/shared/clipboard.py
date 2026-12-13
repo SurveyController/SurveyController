@@ -4,56 +4,52 @@ import logging
 import os
 from typing import TYPE_CHECKING, cast
 
-from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QTimer
-from PySide6.QtGui import QClipboard, QDragEnterEvent, QDropEvent, QImage
-from PySide6.QtWidgets import QFileDialog, QWidget
+from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, Qt, QTimer
+from PySide6.QtGui import QClipboard, QDragEnterEvent, QDropEvent, QImage, QKeyEvent
+from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 
 from software.app.user_paths import get_user_local_data_root
 from software.io.qr.utils import decode_qrcode
 from software.logging.log_utils import log_suppressed_exception
 from software.ui.adapters.qr_image import qr_pixel_buffer
 
+_ENCODED_IMAGE_FORMATS = (
+    'application/x-qt-windows-mime;value="PNG"',
+    "image/png",
+    "image/bmp",
+    "image/jpeg",
+)
+
 
 def _decode_windows_dib(raw_data: bytes) -> QImage | None:
     if len(raw_data) < 4:
         return None
-
     header_size = int.from_bytes(raw_data[:4], "little", signed=False)
-    if header_size < 12 or len(raw_data) < header_size:
+    bit_offset = 10 if header_size == 12 else 14
+    if header_size < 12 or len(raw_data) < max(header_size, bit_offset + 2):
         return None
-
-    bit_count_offset = 10 if header_size == 12 else 14
-    if len(raw_data) < bit_count_offset + 2:
-        return None
-    bit_count = int.from_bytes(
-        raw_data[bit_count_offset : bit_count_offset + 2], "little", signed=False
+    bit_count = int.from_bytes(raw_data[bit_offset : bit_offset + 2], "little", signed=False)
+    compression = (
+        int.from_bytes(raw_data[16:20], "little", signed=False)
+        if header_size >= 40 and len(raw_data) >= 20
+        else 0
     )
-
-    compression = 0
-    colors_used = 0
-    if header_size >= 40:
-        if len(raw_data) >= 20:
-            compression = int.from_bytes(raw_data[16:20], "little", signed=False)
-        if len(raw_data) >= 36:
-            colors_used = int.from_bytes(raw_data[32:36], "little", signed=False)
-
-    palette_size = 0
+    colors_used = (
+        int.from_bytes(raw_data[32:36], "little", signed=False)
+        if header_size >= 40 and len(raw_data) >= 36
+        else 0
+    )
     if bit_count <= 8:
-        color_count = colors_used or (1 << bit_count)
-        palette_entry_size = 3 if header_size == 12 else 4
-        palette_size = color_count * palette_entry_size
-    elif compression == 3 and header_size == 40:
-        palette_size = 12
-    elif compression == 6 and header_size == 40:
-        palette_size = 16
-
-    pixel_offset = 14 + header_size + palette_size
-    file_size = 14 + len(raw_data)
+        palette_size = (colors_used or (1 << bit_count)) * (3 if header_size == 12 else 4)
+    elif header_size == 40 and compression in (3, 6):
+        palette_size = 12 if compression == 3 else 16
+    else:
+        palette_size = 0
     bmp_header = (
         b"BM"
-        + file_size.to_bytes(4, "little")
+        + (14 + len(raw_data)).to_bytes(4, "little")
         + b"\x00\x00\x00\x00"
-        + pixel_offset.to_bytes(4, "little")
+        + (14 + header_size + palette_size).to_bytes(4, "little")
     )
     image = QImage.fromData(QByteArray(bmp_header + raw_data))
     return image if not image.isNull() else None
@@ -86,168 +82,113 @@ class SurveyClipboardMixin:
 
     def eventFilter(self, watched, event):
         if watched in getattr(self, "_link_entry_widgets", ()):
-            if event.type() == QEvent.Type.DragEnter:
-                if isinstance(event, QDragEnterEvent):
-                    mime_data = event.mimeData()
-                    if mime_data.hasUrls() or mime_data.hasImage():
-                        event.acceptProposedAction()
-                        return True
-                return False
-
-            if event.type() == QEvent.Type.Drop:
-                if isinstance(event, QDropEvent):
-                    mime_data = event.mimeData()
-
-                    if path := _first_image_path(mime_data):
-                        self._process_qrcode_image(path)
-                        event.acceptProposedAction()
-                        return True
-
-                    image_data = self._extract_image_from_clipboard(mime_data)
-                    if image_data is not None:
-                        self._process_qrcode_image(image_data)
-                        event.acceptProposedAction()
-                        return True
-                return False
-
-            if event.type() == QEvent.Type.KeyPress:
-                from PySide6.QtCore import Qt
-                from PySide6.QtGui import QKeyEvent
-                from PySide6.QtWidgets import QApplication
-
-                if isinstance(event, QKeyEvent) and (
-                    event.key() == Qt.Key.Key_V
-                    and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+            etype = event.type()
+            if etype == QEvent.Type.DragEnter:
+                if isinstance(event, QDragEnterEvent) and (
+                    event.mimeData().hasUrls() or event.mimeData().hasImage()
                 ):
-                    clipboard = QApplication.clipboard()
-                    mime_data = clipboard.mimeData(QClipboard.Mode.Clipboard)
-                    image_data = self._extract_image_from_clipboard(mime_data, clipboard)
-                    if image_data is not None:
-                        self._clipboard_parse_ticket += 1
-                        self._process_qrcode_image(image_data)
+                    event.acceptProposedAction()
+                    return True
+                return False
+            if etype == QEvent.Type.Drop:
+                if isinstance(event, QDropEvent):
+                    mime = event.mimeData()
+                    source = _first_image_path(mime) or self._extract_image_from_clipboard(mime)
+                    if source is not None:
+                        self._process_qrcode_image(source)
+                        event.acceptProposedAction()
                         return True
-                    if path := _first_image_path(mime_data):
-                        self._process_qrcode_image(path)
-                        return True
-
+                return False
+            if (
+                etype == QEvent.Type.KeyPress
+                and isinstance(event, QKeyEvent)
+                and event.key() == Qt.Key.Key_V
+                and (event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+            ):
+                clipboard = QApplication.clipboard()
+                mime = clipboard.mimeData(QClipboard.Mode.Clipboard)
+                if (img := self._extract_image_from_clipboard(mime, clipboard)) is not None:
+                    self._clipboard_parse_ticket += 1
+                    self._process_qrcode_image(img)
+                    return True
+                if path := _first_image_path(mime):
+                    self._process_qrcode_image(path)
+                    return True
         return QObject.eventFilter(cast(QObject, self), cast(QObject, watched), event)
 
     def _on_clipboard_changed(self):
-        if not self._is_focus_in_link_entry():
-            return
-        self._schedule_clipboard_parse(delay_ms=30, retries=3)
+        if self._is_focus_in_link_entry():
+            self._schedule_clipboard_parse(delay_ms=30, retries=3)
 
     def _schedule_clipboard_parse(self, delay_ms: int = 30, retries: int = 3):
         self._clipboard_parse_ticket += 1
         ticket = self._clipboard_parse_ticket
-
-        def _run():
-            self._try_process_clipboard_image(ticket, retries)
-
-        QTimer.singleShot(delay_ms, _run)
+        QTimer.singleShot(delay_ms, lambda: self._try_process_clipboard_image(ticket, retries))
 
     def _try_process_clipboard_image(self, ticket: int, retries: int):
-        if ticket != self._clipboard_parse_ticket:
+        if ticket != self._clipboard_parse_ticket or not self._is_focus_in_link_entry():
             return
-        if not self._is_focus_in_link_entry():
-            return
-
-        from PySide6.QtWidgets import QApplication
-
         clipboard = QApplication.clipboard()
-        mime_data = clipboard.mimeData(QClipboard.Mode.Clipboard)
-        if mime_data is None:
+        mime = clipboard.mimeData(QClipboard.Mode.Clipboard)
+        if mime is None:
             if retries > 0:
                 self._schedule_clipboard_parse(delay_ms=50, retries=retries - 1)
             return
-
-        image_data = self._extract_image_from_clipboard(mime_data, clipboard)
-        if image_data is not None:
-            self._process_qrcode_image(image_data)
+        if (img := self._extract_image_from_clipboard(mime, clipboard)) is not None:
+            self._process_qrcode_image(img)
 
     def _is_focus_in_link_entry(self) -> bool:
-        from PySide6.QtWidgets import QApplication
-
-        focus_widget = QApplication.focusWidget()
-        if focus_widget is None:
-            return False
-        current = focus_widget
+        current = QApplication.focusWidget()
         while current is not None:
             if current is self.link_card:
                 return True
             current = current.parentWidget()
         return False
 
-    def _extract_qimage(self, image) -> QImage | None:
-        if not isinstance(image, QImage) or image.isNull():
-            return None
-        return image
+    @staticmethod
+    def _extract_qimage(image) -> QImage | None:
+        return image if isinstance(image, QImage) and not image.isNull() else None
 
     def _extract_image_from_clipboard(
         self, mime_data: QMimeData, clipboard: QClipboard | None = None
     ):
-        if mime_data.hasImage():
-            image = mime_data.imageData()
-            qimage = self._extract_qimage(image)
-            if qimage is not None:
-                return qimage
-
-        encoded_image_formats = [
-            'application/x-qt-windows-mime;value="PNG"',
-            "image/png",
-            "image/bmp",
-            "image/jpeg",
-        ]
-        for fmt in encoded_image_formats:
+        if (
+            mime_data.hasImage()
+            and (qimg := self._extract_qimage(mime_data.imageData())) is not None
+        ):
+            return qimg
+        for fmt in _ENCODED_IMAGE_FORMATS:
             try:
                 raw = mime_data.data(fmt)
-                if raw.isEmpty():
-                    continue
-                qimage = QImage.fromData(raw.data())
-                if not qimage.isNull():
-                    return qimage
+                if not raw.isEmpty() and not (qimg := QImage.fromData(raw.data())).isNull():
+                    return qimg
             except Exception:
                 continue
-
         try:
             raw = mime_data.data('application/x-qt-windows-mime;value="DeviceIndependentBitmap"')
-            if not raw.isEmpty():
-                dib_image = _decode_windows_dib(bytes(raw.data()))
-                if dib_image is not None:
-                    return dib_image
+            if not raw.isEmpty() and (dib := _decode_windows_dib(bytes(raw.data()))) is not None:
+                return dib
         except Exception as exc:
             log_suppressed_exception(
-                "_extract_image_from_clipboard: DeviceIndependentBitmap",
-                exc,
-                level=logging.INFO,
+                "_extract_image_from_clipboard: DeviceIndependentBitmap", exc, level=logging.INFO
             )
-
         if clipboard is not None:
             try:
-                image = clipboard.image()
-                qimage = self._extract_qimage(image)
-                if qimage is not None:
-                    return qimage
+                if (qimg := self._extract_qimage(clipboard.image())) is not None:
+                    return qimg
             except Exception as exc:
                 log_suppressed_exception(
-                    "_extract_image_from_clipboard: clipboard.image()",
-                    exc,
-                    level=logging.INFO,
+                    "_extract_image_from_clipboard: clipboard.image()", exc, level=logging.INFO
                 )
-
         return None
 
     def _process_qrcode_image(self, image_source):
         try:
             pixels = qr_pixel_buffer(image_source)
-            if pixels is None:
-                self._toast("未能识别二维码中的链接", "error")
-                return
-            url = decode_qrcode(pixels)
+            url = decode_qrcode(pixels) if pixels is not None else None
             if not url:
                 self._toast("未能识别二维码中的链接", "error")
                 return
-
             self.url_edit.setText(url)
             self._on_parse_clicked()
         except Exception as exc:
@@ -262,6 +203,5 @@ class SurveyClipboardMixin:
             get_user_local_data_root(),
             "含有二维码的图片 (*.png *.jpg *.jpeg *.bmp)",
         )
-        if not path:
-            return
-        self._process_qrcode_image(path)
+        if path:
+            self._process_qrcode_image(path)

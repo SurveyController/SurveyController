@@ -6,11 +6,7 @@ from typing import Any
 from software.application.ports import PreferencesStorePort
 from software.io.runtime_environment import preference_store
 
-AI_PROVIDERS = {
-    "custom": {
-        "label": "OpenAI 兼容",
-    },
-}
+AI_PROVIDERS = {"custom": {"label": "OpenAI 兼容"}}
 
 CUSTOM_API_PROTOCOLS = {
     "auto": {
@@ -33,7 +29,6 @@ UI_AI_PROTOCOLS: tuple[tuple[str, str], ...] = (
 )
 
 AI_MODE_PROVIDER = "provider"
-
 QUESTION_TYPE_FILL = "fill_blank"
 QUESTION_TYPE_MULTI = "multi_fill_blank"
 
@@ -69,6 +64,14 @@ _DEFAULT_AI_SETTINGS: dict[str, Any] = {
 }
 _RUNTIME_AI_SETTINGS: dict[str, Any] | None = None
 _AI_SETTINGS_KEY_PREFIX = "ai/"
+_PERSISTED_FIELDS: tuple[tuple[str, str], ...] = (
+    ("mode", "ai_mode"),
+    ("provider", "provider"),
+    ("base_url", "base_url"),
+    ("api_protocol", "api_protocol"),
+    ("model", "model"),
+    ("system_prompt", "system_prompt"),
+)
 _SETTINGS_STORE_FACTORY: Callable[[], PreferencesStorePort] | None = None
 
 __all__ = [
@@ -103,9 +106,32 @@ def configure_ai_settings_store(
 
 
 def _get_settings_store() -> PreferencesStorePort:
-    if _SETTINGS_STORE_FACTORY is None:
-        return preference_store()
-    return _SETTINGS_STORE_FACTORY()
+    return preference_store() if _SETTINGS_STORE_FACTORY is None else _SETTINGS_STORE_FACTORY()
+
+
+def _normalize_ai_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    provider = str(settings.get("provider") or "custom").strip()
+    prompt = str(settings.get("system_prompt") or "").strip()
+    settings["ai_mode"] = AI_MODE_PROVIDER
+    settings["provider"] = provider if provider in AI_PROVIDERS else "custom"
+    settings["api_key"] = str(settings.get("api_key") or "")
+    settings["base_url"] = str(settings.get("base_url") or "").strip()
+    settings["api_protocol"] = _normalize_custom_api_protocol(settings.get("api_protocol"))
+    settings["model"] = str(settings.get("model") or "").strip()
+    settings["system_prompt"] = (
+        DEFAULT_SYSTEM_PROMPT_PROVIDER if not prompt or prompt == _SYSTEM_PROMPT_BASE else prompt
+    )
+    return settings
+
+
+def _load_ai_settings_from_store() -> dict[str, Any]:
+    settings = dict(_DEFAULT_AI_SETTINGS)
+    store = _get_settings_store()
+    for store_key, field_key in _PERSISTED_FIELDS[1:]:
+        settings[field_key] = store.value(
+            f"{_AI_SETTINGS_KEY_PREFIX}{store_key}", settings[field_key]
+        )
+    return _normalize_ai_settings(settings)
 
 
 def _ensure_runtime_settings() -> dict[str, Any]:
@@ -115,67 +141,20 @@ def _ensure_runtime_settings() -> dict[str, Any]:
     return _RUNTIME_AI_SETTINGS
 
 
-def _load_ai_settings_from_store() -> dict[str, Any]:
-    settings = dict(_DEFAULT_AI_SETTINGS)
-    store = _get_settings_store()
-    provider = str(
-        store.value(f"{_AI_SETTINGS_KEY_PREFIX}provider", settings["provider"]) or "custom"
-    ).strip()
-    settings["provider"] = provider if provider in AI_PROVIDERS else "custom"
-    settings["base_url"] = str(
-        store.value(f"{_AI_SETTINGS_KEY_PREFIX}base_url", settings["base_url"]) or ""
-    ).strip()
-    settings["api_protocol"] = _normalize_custom_api_protocol(
-        store.value(f"{_AI_SETTINGS_KEY_PREFIX}api_protocol", settings["api_protocol"])
-    )
-    settings["model"] = str(
-        store.value(f"{_AI_SETTINGS_KEY_PREFIX}model", settings["model"]) or ""
-    ).strip()
-    prompt = str(
-        store.value(f"{_AI_SETTINGS_KEY_PREFIX}system_prompt", settings["system_prompt"]) or ""
-    ).strip()
-    settings["system_prompt"] = (
-        DEFAULT_SYSTEM_PROMPT_PROVIDER if not prompt or prompt == _SYSTEM_PROMPT_BASE else prompt
-    )
-    return settings
-
-
 def _persist_ai_settings(settings: dict[str, Any]) -> None:
     store = _get_settings_store()
-    store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}mode", settings["ai_mode"])
-    store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}provider", settings["provider"])
-    store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}base_url", settings["base_url"])
-    store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}api_protocol", settings["api_protocol"])
-    store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}model", settings["model"])
-    store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}system_prompt", settings["system_prompt"])
+    for store_key, field_key in _PERSISTED_FIELDS:
+        store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}{store_key}", settings[field_key])
     store.sync()
 
 
 def get_ai_settings() -> dict[str, Any]:
-
-    settings = dict(_ensure_runtime_settings())
-    settings["ai_mode"] = AI_MODE_PROVIDER
-    provider = str(settings.get("provider") or "custom").strip()
-    settings["provider"] = provider if provider in AI_PROVIDERS else "custom"
-    settings["api_protocol"] = _normalize_custom_api_protocol(settings.get("api_protocol"))
-    prompt = str(settings.get("system_prompt") or "").strip()
-    settings["system_prompt"] = prompt or get_default_system_prompt()
-    return settings
+    return _normalize_ai_settings(dict(_ensure_runtime_settings()))
 
 
 def update_ai_session(config: dict[str, Any]) -> dict[str, Any]:
     global _RUNTIME_AI_SETTINGS
-    normalized = dict(_DEFAULT_AI_SETTINGS)
-    normalized.update(config)
-    provider = str(normalized.get("provider") or "custom").strip()
-    normalized["provider"] = provider if provider in AI_PROVIDERS else "custom"
-    normalized["api_key"] = str(normalized.get("api_key") or "")
-    normalized["base_url"] = str(normalized.get("base_url") or "").strip()
-    normalized["api_protocol"] = _normalize_custom_api_protocol(normalized.get("api_protocol"))
-    normalized["model"] = str(normalized.get("model") or "").strip()
-    prompt = str(normalized.get("system_prompt") or "").strip()
-    normalized["system_prompt"] = prompt or get_default_system_prompt()
-    normalized["ai_mode"] = AI_MODE_PROVIDER
+    normalized = _normalize_ai_settings({**_DEFAULT_AI_SETTINGS, **config})
     _RUNTIME_AI_SETTINGS = normalized
     _persist_ai_settings(normalized)
     return dict(normalized)
@@ -189,75 +168,45 @@ def save_ai_settings(
     api_protocol: str | None = None,
     model: str | None = None,
     system_prompt: str | None = None,
-):
-
-    settings = _ensure_runtime_settings()
+) -> None:
     del ai_mode
-    if provider is not None:
-        settings["provider"] = str(provider)
-    if api_key is not None:
-        settings["api_key"] = str(api_key)
-    if base_url is not None:
-        settings["base_url"] = str(base_url)
-    if api_protocol is not None:
-        settings["api_protocol"] = _normalize_custom_api_protocol(api_protocol)
-    if model is not None:
-        settings["model"] = str(model)
-    if system_prompt is not None:
-        settings["system_prompt"] = str(system_prompt)
-    settings["ai_mode"] = AI_MODE_PROVIDER
-    provider_value = str(settings.get("provider") or "custom").strip()
-    settings["provider"] = provider_value if provider_value in AI_PROVIDERS else "custom"
-    settings["api_key"] = str(settings.get("api_key") or "")
-    settings["base_url"] = str(settings.get("base_url") or "").strip()
-    settings["api_protocol"] = _normalize_custom_api_protocol(settings.get("api_protocol"))
-    settings["model"] = str(settings.get("model") or "").strip()
-    prompt = str(settings.get("system_prompt") or "").strip()
-    settings["system_prompt"] = prompt or get_default_system_prompt()
+    settings = _ensure_runtime_settings()
+    for key, val in (
+        ("provider", provider),
+        ("api_key", api_key),
+        ("base_url", base_url),
+        ("api_protocol", api_protocol),
+        ("model", model),
+        ("system_prompt", system_prompt),
+    ):
+        if val is not None:
+            settings[key] = str(val)
+    _normalize_ai_settings(settings)
     _persist_ai_settings(settings)
 
 
 def reset_ai_settings() -> None:
-
     global _RUNTIME_AI_SETTINGS
     store = _get_settings_store()
-    for key in (
-        f"{_AI_SETTINGS_KEY_PREFIX}mode",
-        f"{_AI_SETTINGS_KEY_PREFIX}provider",
-        f"{_AI_SETTINGS_KEY_PREFIX}base_url",
-        f"{_AI_SETTINGS_KEY_PREFIX}api_protocol",
-        f"{_AI_SETTINGS_KEY_PREFIX}model",
-        f"{_AI_SETTINGS_KEY_PREFIX}system_prompt",
-    ):
-        store.remove(key)
+    for store_key, _ in _PERSISTED_FIELDS:
+        store.remove(f"{_AI_SETTINGS_KEY_PREFIX}{store_key}")
     store.sync()
     _RUNTIME_AI_SETTINGS = dict(_DEFAULT_AI_SETTINGS)
 
 
 def get_ai_readiness_error(config: dict[str, Any] | None = None) -> str:
-
     settings = get_ai_settings() if config is None else dict(config)
     provider = str(settings.get("provider") or "custom").strip() or "custom"
-    provider_config = AI_PROVIDERS.get(provider)
-    if provider_config is None:
+    if provider not in AI_PROVIDERS:
         return "服务提供商无效"
-
-    missing_fields: list[str] = []
-    if not str(settings.get("api_key") or "").strip():
-        missing_fields.append("API Key")
-
-    if not str(settings.get("base_url") or "").strip():
-        missing_fields.append("Base URL")
-    if not str(settings.get("model") or "").strip():
-        missing_fields.append("模型 ID")
-
-    if missing_fields:
-        return f"缺少 {'、'.join(missing_fields)}"
-    return ""
+    missing = [
+        label
+        for field, label in (("api_key", "API Key"), ("base_url", "Base URL"), ("model", "模型 ID"))
+        if not str(settings.get(field) or "").strip()
+    ]
+    return f"缺少 {'、'.join(missing)}" if missing else ""
 
 
 def _normalize_custom_api_protocol(value: Any) -> str:
     protocol = str(value or "auto").strip().lower()
-    if protocol in CUSTOM_API_PROTOCOLS:
-        return protocol
-    return "auto"
+    return protocol if protocol in CUSTOM_API_PROTOCOLS else "auto"

@@ -32,6 +32,18 @@ TextEditsValue = list[LineEdit] | list[list[LineEdit]]
 OptionFillState = dict[str, Any]
 AttachedSelectConfig = dict[str, Any]
 
+_ID_TO_TOKEN = {
+    1: _TEXT_RANDOM_NAME_TOKEN,
+    2: _TEXT_RANDOM_MOBILE_TOKEN,
+    3: _TEXT_RANDOM_ID_CARD_TOKEN,
+}
+_ID_TO_MODE = {
+    1: _TEXT_RANDOM_NAME,
+    2: _TEXT_RANDOM_MOBILE,
+    3: _TEXT_RANDOM_ID_CARD,
+    4: _TEXT_RANDOM_INTEGER,
+}
+
 
 class WizardResultSource(Protocol):
     slider_map: dict[int, list[NoWheelSlider]]
@@ -54,25 +66,27 @@ class WizardResultSource(Protocol):
 
 
 def get_results(source: WizardResultSource) -> dict[int, Any]:
-    result: dict[int, Any] = {}
-    for idx, editor in source.multilevel_map.items():
-        result[idx] = editor.get_weights()
+    result: dict[int, Any] = {idx: ed.get_weights() for idx, ed in source.multilevel_map.items()}
     for idx, sliders in source.slider_map.items():
-        weights = [max(0, slider.value()) for slider in sliders]
-        if weights and not any(weight > 0 for weight in weights):
+        weights = [max(0, s.value()) for s in sliders]
+        if weights and not any(w > 0 for w in weights):
             entry = source.entries[idx] if 0 <= idx < len(getattr(source, "entries", [])) else None
-            question_type = str(getattr(entry, "question_type", "") or "").strip()
-            label = "多选概率" if question_type == "multiple" else "选项配比"
+            label = (
+                "多选概率"
+                if str(getattr(entry, "question_type", "") or "").strip() == "multiple"
+                else "选项配比"
+            )
             raise ValueError(f"{source._format_question_label(idx)}的{label}不能全为0。")
         result[idx] = weights
 
     for idx, row_sliders in source.matrix_row_slider_map.items():
         row_weights: list[list[int]] = []
         for row_idx, row in enumerate(row_sliders):
-            weights = [max(0, slider.value()) for slider in row]
-            if weights and not any(weight > 0 for weight in weights):
-                question_label = source._format_question_label(idx)
-                raise ValueError(f"{question_label}的第{row_idx + 1}行配比不能全为0。")
+            weights = [max(0, s.value()) for s in row]
+            if weights and not any(w > 0 for w in weights):
+                raise ValueError(
+                    f"{source._format_question_label(idx)}的第{row_idx + 1}行配比不能全为0。"
+                )
             row_weights.append(weights)
         result[idx] = row_weights
     return result
@@ -84,21 +98,15 @@ def get_text_results(source: WizardResultSource) -> dict[int, list[str]]:
     result: dict[int, list[str]] = {}
     for idx, edits in source.text_edit_map.items():
         if edits and isinstance(edits[0], list):
-            texts = []
-            matrix_edits = cast(list[list[LineEdit]], edits)
-            for row_edits in matrix_edits:
-                row_values = [edit.text().strip() for edit in row_edits]
-                if not any(row_values):
-                    continue
-                merged = MULTI_TEXT_DELIMITER.join(row_values)
-                if merged:
-                    texts.append(merged)
+            texts = [
+                merged
+                for row_edits in cast(list[list[LineEdit]], edits)
+                if any(row_vals := [e.text().strip() for e in row_edits])
+                and (merged := MULTI_TEXT_DELIMITER.join(row_vals))
+            ]
         else:
-            flat_edits = cast(list[LineEdit], edits)
-            texts = [edit.text().strip() for edit in flat_edits if edit.text().strip()]
-        if not texts:
-            texts = [DEFAULT_FILL_TEXT]
-        result[idx] = texts
+            texts = [t for e in cast(list[LineEdit], edits) if (t := e.text().strip())]
+        result[idx] = texts or [DEFAULT_FILL_TEXT]
     return result
 
 
@@ -107,17 +115,12 @@ def get_location_results(source: WizardResultSource) -> dict[int, list[str]]:
     for idx, combos in getattr(source, "location_combo_map", {}).items():
         parts: list[str] = []
         for combo in list(combos or [])[:3]:
-            text = ""
             try:
                 text = str(combo.currentText() or "").strip()
             except Exception:
                 text = ""
-            if text == "自动选择":
-                text = ""
-            parts.append(text)
-        while len(parts) < 3:
-            parts.append("")
-        result[idx] = parts[:3]
+            parts.append("" if text == "自动选择" else text)
+        result[idx] = [*parts, "", "", ""][:3]
     return result
 
 
@@ -126,13 +129,11 @@ def get_option_fill_results(source: WizardResultSource) -> dict[int, list[Option
     for idx, state_map in source.option_fill_state_map.items():
         if not state_map:
             continue
-        info = source._get_entry_info(idx)
-        option_count = int(info.get("options") or 0)
-        max_index = max(state_map.keys()) if state_map else -1
-        normalized_count = max(option_count, max_index + 1, 0)
-        values: list[OptionFillText] = [None] * normalized_count
+        option_count = int(source._get_entry_info(idx).get("options") or 0)
+        count = max(option_count, max(state_map.keys()) + 1, 0)
+        values: list[OptionFillText] = [None] * count
         for option_index, state in state_map.items():
-            if 0 <= option_index < normalized_count:
+            if 0 <= option_index < count:
                 values[option_index] = _build_option_fill_value(state)
         result[idx] = values
     return result
@@ -143,71 +144,63 @@ def get_text_random_modes(source: WizardResultSource) -> dict[int, str]:
 
 
 def get_text_random_int_ranges(source: WizardResultSource) -> dict[int, list[int]]:
-    result: dict[int, list[int]] = {}
-    for idx, min_edit in source.text_random_int_min_edit_map.items():
-        max_edit = source.text_random_int_max_edit_map.get(idx)
-        raw_range = [min_edit.text().strip(), max_edit.text().strip() if max_edit else ""]
-        result[idx] = serialize_random_int_range(raw_range)
-    return result
+    return {
+        idx: serialize_random_int_range(
+            [
+                min_edit.text().strip(),
+                max_edit.text().strip()
+                if (max_edit := source.text_random_int_max_edit_map.get(idx))
+                else "",
+            ]
+        )
+        for idx, min_edit in source.text_random_int_min_edit_map.items()
+    }
 
 
 def get_multi_text_blank_modes(source: WizardResultSource) -> dict[int, list[str]]:
-    result: dict[int, list[str]] = {}
-    groups_map = getattr(source, "multi_text_blank_radio_groups", None)
-    if not groups_map:
-        return result
-    for idx, groups in groups_map.items():
-        result[idx] = [_resolve_random_mode(group) for group in groups]
-    return result
+    groups_map = getattr(source, "multi_text_blank_radio_groups", None) or {}
+    return {idx: [_resolve_random_mode(g) for g in groups] for idx, groups in groups_map.items()}
 
 
 def get_multi_text_blank_int_ranges(source: WizardResultSource) -> dict[int, list[list[int]]]:
-    result: dict[int, list[list[int]]] = {}
-    for idx, edit_pairs in source.multi_text_blank_integer_range_edits.items():
-        ranges: list[list[int]] = []
-        for min_edit, max_edit in edit_pairs:
-            ranges.append(
-                serialize_random_int_range([min_edit.text().strip(), max_edit.text().strip()])
-            )
-        result[idx] = ranges
-    return result
+    return {
+        idx: [
+            serialize_random_int_range([lo.text().strip(), hi.text().strip()])
+            for lo, hi in edit_pairs
+        ]
+        for idx, edit_pairs in source.multi_text_blank_integer_range_edits.items()
+    }
 
 
 def get_multi_text_blank_ai_flags(source: WizardResultSource) -> dict[int, list[bool]]:
-    result: dict[int, list[bool]] = {}
-    checkboxes_map = getattr(source, "multi_text_blank_ai_checkboxes", None)
-    if not checkboxes_map:
-        return result
-    for idx, checkboxes in checkboxes_map.items():
-        result[idx] = [checkbox.isChecked() for checkbox in checkboxes]
-    return result
+    cb_map = getattr(source, "multi_text_blank_ai_checkboxes", None) or {}
+    return {idx: [cb.isChecked() for cb in cbs] for idx, cbs in cb_map.items()}
 
 
 def get_ai_flags(source: WizardResultSource) -> dict[int, bool]:
-    result: dict[int, bool] = {}
-    for idx, checkbox in source.ai_check_map.items():
-        random_mode = source.text_random_mode_map.get(idx, _TEXT_RANDOM_NONE)
-        result[idx] = False if random_mode != _TEXT_RANDOM_NONE else checkbox.isChecked()
-    return result
+    return {
+        idx: False
+        if source.text_random_mode_map.get(idx, _TEXT_RANDOM_NONE) != _TEXT_RANDOM_NONE
+        else cb.isChecked()
+        for idx, cb in source.ai_check_map.items()
+    }
 
 
-def get_attached_select_results(
-    source: WizardResultSource,
-) -> dict[int, list[dict[str, Any]]]:
+def get_attached_select_results(source: WizardResultSource) -> dict[int, list[dict[str, Any]]]:
     result: dict[int, list[dict[str, Any]]] = {}
     for idx, config_items in source.attached_select_slider_map.items():
-        serialized_items: list[dict[str, Any]] = []
+        serialized: list[dict[str, Any]] = []
         for item in config_items:
-            sliders = item.get("sliders") or []
-            weights = [max(0, slider.value()) for slider in sliders]
-            if weights and not any(weight > 0 for weight in weights):
-                option_text = str(item.get("option_text") or "").strip()
-                if not option_text:
-                    option_text = f"第{int(item.get('option_index', 0)) + 1}项"
-                raise ValueError(
-                    f"{source._format_question_label(idx)}里“{option_text}”对应的嵌入式下拉配比不能全为0。"
+            weights = [max(0, s.value()) for s in (item.get("sliders") or [])]
+            if weights and not any(w > 0 for w in weights):
+                opt = (
+                    str(item.get("option_text") or "").strip()
+                    or f"第{int(item.get('option_index', 0)) + 1}项"
                 )
-            serialized_items.append(
+                raise ValueError(
+                    f"{source._format_question_label(idx)}里“{opt}”对应的嵌入式下拉配比不能全为0。"
+                )
+            serialized.append(
                 {
                     "option_index": int(item.get("option_index", 0)),
                     "option_text": str(item.get("option_text") or "").strip(),
@@ -215,18 +208,17 @@ def get_attached_select_results(
                     "weights": weights,
                 }
             )
-        result[idx] = serialized_items
+        result[idx] = serialized
     return result
 
 
 def get_bias_presets(source: WizardResultSource) -> dict[int, Any]:
-    result: dict[int, Any] = {}
-    for idx, seg in source.bias_preset_map.items():
-        if isinstance(seg, list):
-            result[idx] = [str(_current_bias_value(widget)) for widget in seg]
-        else:
-            result[idx] = str(_current_bias_value(seg))
-    return result
+    return {
+        idx: [_current_bias_value(w) for w in seg]
+        if isinstance(seg, list)
+        else _current_bias_value(seg)
+        for idx, seg in source.bias_preset_map.items()
+    }
 
 
 def get_dimensions(source: WizardResultSource) -> dict[int, str | None]:
@@ -240,19 +232,21 @@ def get_dimensions(source: WizardResultSource) -> dict[int, str | None]:
     return result
 
 
+def _collapse_candidates(candidates: list[str]) -> OptionFillText:
+    if len(candidates) > 1:
+        return candidates
+    return candidates[0] if candidates else None
+
+
 def _build_option_fill_value(state: OptionFillState) -> OptionFillText:
-    ai_checkbox = cast(SwitchButton | None, state.get("ai_cb"))
-    if ai_checkbox is not None and ai_checkbox.isChecked():
+    ai_cb = cast(SwitchButton | None, state.get("ai_cb"))
+    if ai_cb is not None and ai_cb.isChecked():
         return OPTION_FILL_AI_TOKEN
 
     group = cast(QButtonGroup | None, state.get("group"))
     checked_id = group.checkedId() if group is not None else 0
-    if checked_id == 1:
-        return _TEXT_RANDOM_NAME_TOKEN
-    if checked_id == 2:
-        return _TEXT_RANDOM_MOBILE_TOKEN
-    if checked_id == 3:
-        return _TEXT_RANDOM_ID_CARD_TOKEN
+    if checked_id in _ID_TO_TOKEN:
+        return _ID_TO_TOKEN[checked_id]
     if checked_id == 4:
         min_edit = cast(LineEdit | None, state.get("min_edit"))
         max_edit = cast(LineEdit | None, state.get("max_edit"))
@@ -261,41 +255,25 @@ def _build_option_fill_value(state: OptionFillState) -> OptionFillText:
             max_edit.text().strip() if max_edit is not None else "",
         )
 
+    initial_value = state.get("initial_value")
     edits = cast(list[LineEdit] | None, state.get("edits"))
     if edits is not None:
-        current_texts = [edit.text() for edit in edits]
-        initial_value = state.get("initial_value")
+        current_texts = [e.text() for e in edits]
         if current_texts == state.get("initial_texts") and initial_value is not None:
             return initial_value
-        candidates = [text for raw in current_texts if (text := raw.strip())]
-        if len(candidates) > 1:
-            return candidates
-        return candidates[0] if candidates else None
+        return _collapse_candidates([t for raw in current_texts if (t := raw.strip())])
 
     edit = cast(PlainTextEdit | None, state.get("edit"))
     if edit is None:
         return None
     raw_value = edit.toPlainText()
-    initial_value = state.get("initial_value")
     if raw_value == state.get("initial_text") and initial_value is not None:
         return initial_value
-    candidates = [text for line in raw_value.splitlines() if (text := line.strip())]
-    if len(candidates) > 1:
-        return candidates
-    return candidates[0] if candidates else None
+    return _collapse_candidates([t for line in raw_value.splitlines() if (t := line.strip())])
 
 
 def _resolve_random_mode(group: QButtonGroup) -> str:
-    checked_id = group.checkedId()
-    if checked_id == 1:
-        return _TEXT_RANDOM_NAME
-    if checked_id == 2:
-        return _TEXT_RANDOM_MOBILE
-    if checked_id == 3:
-        return _TEXT_RANDOM_ID_CARD
-    if checked_id == 4:
-        return _TEXT_RANDOM_INTEGER
-    return _TEXT_RANDOM_NONE
+    return _ID_TO_MODE.get(group.checkedId(), _TEXT_RANDOM_NONE)
 
 
 def _current_bias_value(widget: Any) -> str:

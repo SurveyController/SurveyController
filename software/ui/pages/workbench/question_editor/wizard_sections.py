@@ -2,12 +2,13 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, CardWidget, InfoBadge, LineEdit, PushButton
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.ui.helpers.theme_style import apply_font
+from software.ui.pages.workbench.shared.layout_helpers import hbox, vbox
 from software.ui.widgets.no_wheel import NoWheelSlider
 
 from .constants import ANSWER_WEIGHT_MAX, ANSWER_WEIGHT_MIN
@@ -23,6 +24,7 @@ from .wizard_sections_common import (
     _TEXT_RANDOM_NAME_TOKEN,
     _TEXT_RANDOM_NONE,
     WizardSectionsCommonMixin,
+    make_transparent_widget,
 )
 from .wizard_sections_location import WizardSectionsLocationMixin
 from .wizard_sections_slider import WizardSectionsSliderMixin
@@ -30,10 +32,10 @@ from .wizard_sections_text import WizardSectionsTextMixin
 
 
 class WizardSectionsMixin(
-    WizardSectionsCommonMixin,
     WizardSectionsLocationMixin,
     WizardSectionsTextMixin,
     WizardSectionsSliderMixin,
+    WizardSectionsCommonMixin,
 ):
     text_container_map: dict[int, QWidget]
     text_add_btn_map: dict[int, PushButton]
@@ -77,9 +79,8 @@ class WizardSectionsMixin(
         option_texts: list[str],
         row_texts: list[str],
     ) -> None:
-        info_rows = self._get_entry_info(idx).get("rows", 0)
         try:
-            info_rows = int(info_rows or 0)
+            info_rows = int(self._get_entry_info(idx).get("rows", 0) or 0)
         except Exception:
             info_rows = 0
         rows = max(1, int(entry.rows or 1), info_rows)
@@ -93,23 +94,18 @@ class WizardSectionsMixin(
 
         per_row_view = QWidget(card)
         per_row_view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-        per_row_layout = QVBoxLayout(per_row_view)
-        per_row_layout.setContentsMargins(0, 0, 0, 0)
-        per_row_layout.setSpacing(4)
+        per_row_layout = vbox(per_row_view, margins=0, spacing=4)
         per_row_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
         card_layout.addWidget(per_row_view)
 
-        matrix_weights = self._resolve_matrix_weights(entry, rows, columns)
+        per_row_values = self._resolve_matrix_weights(entry, rows, columns) or [
+            [1.0] * columns for _ in range(rows)
+        ]
         per_row_sliders: list[list[NoWheelSlider]] = []
-        per_row_values = (
-            matrix_weights if matrix_weights else [[1.0] * columns for _ in range(rows)]
-        )
         for row_idx in range(rows):
             row_card = CardWidget(per_row_view)
             row_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-            row_card_layout = QVBoxLayout(row_card)
-            row_card_layout.setContentsMargins(10, 6, 10, 4)
-            row_card_layout.setSpacing(3)
+            row_card_layout = vbox(row_card, margins=(10, 6, 10, 4), spacing=3)
             row_card_layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetMinimumSize)
             row_label_text = row_texts[row_idx] if row_idx < len(row_texts) else ""
             row_label = BodyLabel(
@@ -177,37 +173,21 @@ class WizardSectionsMixin(
                 self._wire_bias_preset_sliders(seg, row_sliders)
 
     def _build_order_section(
-        self,
-        idx: int,
-        card: CardWidget,
-        card_layout: QVBoxLayout,
-        option_texts: list[str],
+        self, idx: int, card: CardWidget, card_layout: QVBoxLayout, option_texts: list[str]
     ) -> None:
-        status_row = QHBoxLayout()
-        status_row.setContentsMargins(0, 2, 0, 2)
-        status_row.setSpacing(8)
         order_badge = InfoBadge.custom(
-            "强制随机排列",
-            QColor("#9a6700"),
-            QColor("#f2c94c"),
-            parent=card,
+            "强制随机排列", QColor("#9a6700"), QColor("#f2c94c"), parent=card
         )
         order_hint = BodyLabel("不支持手动配置", card)
         apply_font(order_hint, px=12)
         _apply_label_color(order_hint, "#666666", "#a6a6a6")
-        status_row.addWidget(order_badge)
-        status_row.addWidget(order_hint)
-        status_row.addStretch(1)
-        card_layout.addLayout(status_row)
+        card_layout.addLayout(
+            hbox(margins=(0, 2, 0, 2), spacing=8, items=(order_badge, order_hint, None))
+        )
 
         if option_texts:
-            list_container = QWidget(card)
-            list_container.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
-            list_container.setAutoFillBackground(False)
-            list_container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
-            list_layout = QVBoxLayout(list_container)
-            list_layout.setContentsMargins(0, 4, 0, 0)
-            list_layout.setSpacing(4)
+            list_container = make_transparent_widget(card)
+            list_layout = vbox(list_container, margins=(0, 4, 0, 0), spacing=4)
             for opt_idx, opt_text in enumerate(option_texts, 1):
                 row_label = BodyLabel(
                     f"{opt_idx}. {str(opt_text or '').strip() or f'选项{opt_idx}'}",

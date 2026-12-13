@@ -42,22 +42,95 @@ def format_countdown(seconds: float) -> str:
     total = max(0, round(seconds))
     hours, rem = divmod(total, 3600)
     minutes, secs = divmod(rem, 60)
-    if hours > 0:
-        return f"{hours:02d}:{minutes:02d}:{secs:02d}"
-    return f"{minutes:02d}:{secs:02d}"
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}" if hours > 0 else f"{minutes:02d}:{secs:02d}"
 
 
 def _parse_opens_at(raw: datetime | str | None) -> datetime | None:
     if isinstance(raw, datetime):
         return raw if raw.tzinfo is not None else raw.replace(tzinfo=_BEIJING_TIME)
-    text = str(raw or "").strip()
-    if not text:
+    if not (text := str(raw or "").strip()):
         return None
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=_BEIJING_TIME)
+
+
+def _scheduled_block(
+    *,
+    active: bool,
+    stage: str = "",
+    status_text: str = "",
+    opens_at: str = "",
+    remaining_seconds: float = 0.0,
+) -> dict[str, Any]:
+    return {
+        "active": active,
+        "opens_at": opens_at,
+        "remaining_seconds": remaining_seconds,
+        "stage": stage,
+        "status_text": status_text,
+    }
+
+
+def _ready_survey_patch(
+    *,
+    url: str,
+    provider: str,
+    survey_title: str,
+    questions_info: list[SurveyQuestionMeta],
+    entries: list[QuestionEntry],
+) -> dict[str, Any]:
+    return {
+        "phase": "ready",
+        "url": url,
+        "survey_provider": provider,
+        "allow_weixin": True,
+        "survey_title": survey_title,
+        "questions_info": list(questions_info),
+        "question_entries": list(entries),
+        "parse_error": "",
+        "error_code": "",
+        "scheduled_opens_at": "",
+        "scheduled_server_offset_seconds": 0.0,
+    }
+
+
+def _scheduled_runtime_patch(
+    *,
+    phase: str,
+    running: bool,
+    active: bool,
+    stage: str = "",
+    status_text: str = "",
+    opens_at: str = "",
+    remaining_seconds: float = 0.0,
+    paused: bool | None = None,
+    stopping: bool | None = None,
+    terminal_stop: dict[str, str] | None = None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    patch: dict[str, Any] = {
+        "phase": phase,
+        "running": running,
+        "scheduled": _scheduled_block(
+            active=active,
+            stage=stage,
+            status_text=status_text,
+            opens_at=opens_at,
+            remaining_seconds=remaining_seconds,
+        ),
+    }
+    if paused is not None:
+        patch["paused"] = paused
+    if stopping is not None:
+        patch["stopping"] = stopping
+    if terminal_stop is not None:
+        patch["terminal_stop"] = terminal_stop
+    if extra:
+        patch.update(extra)
+    return patch
 
 
 @dataclass(frozen=True)
@@ -101,7 +174,6 @@ class ScheduledSubmitService:
         self._probe_interval_seconds = max(0.05, float(probe_interval_seconds))
         self._probe_timeout_after_open_seconds = max(5.0, float(probe_timeout_after_open_seconds))
         self._wait_tick_seconds = max(0.05, float(wait_tick_seconds))
-
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._worker: threading.Thread | None = None
@@ -120,22 +192,19 @@ class ScheduledSubmitService:
         with self._lock:
             if not self._active or self._pending_completion is None:
                 return None
-            pending = self._pending_completion
+            p = self._pending_completion
             return {
-                "generation": pending.generation,
-                "url": pending.url,
-                "survey_title": pending.survey_title,
-                "questions_info": copy.deepcopy(pending.questions_info),
-                "entries": copy.deepcopy(pending.entries),
-                "report": pending.report,
-                "opened_at_mono": pending.opened_at_mono,
+                "generation": p.generation,
+                "url": p.url,
+                "survey_title": p.survey_title,
+                "questions_info": copy.deepcopy(p.questions_info),
+                "entries": copy.deepcopy(p.entries),
+                "report": p.report,
+                "opened_at_mono": p.opened_at_mono,
             }
 
     def submit_manual_completion(
-        self,
-        updated_entries: Sequence[QuestionEntry],
-        *,
-        skip_answer_duration: bool = False,
+        self, updated_entries: Sequence[QuestionEntry], *, skip_answer_duration: bool = False
     ) -> bool:
         with self._lock:
             if self._closed or not self._active or self._pending_completion is None:
@@ -147,32 +216,26 @@ class ScheduledSubmitService:
             self._pending_completion = None
             stop_event = self._stop_event
 
-        merged_by_num = {
-            int(entry.question_num or 0): copy.deepcopy(entry)
-            for entry in updated_entries
-            if int(entry.question_num or 0) > 0
+        merged = {
+            q_num: copy.deepcopy(e)
+            for e in updated_entries
+            if (q_num := int(e.question_num or 0)) > 0
         }
-        final_entries: list[QuestionEntry] = []
-        for entry in pending.entries:
-            q_num = int(entry.question_num or 0)
-            replacement = merged_by_num.get(q_num)
-            final_entries.append(replacement if replacement is not None else copy.deepcopy(entry))
-
-        base_config: RuntimeConfig = pending.base_config
-        duration_override: tuple[int, int] | None = None
-        if skip_answer_duration:
-            duration_override = (0, 0)
-        else:
-            raw_duration = base_config.answer_duration
-            if isinstance(raw_duration, (list, tuple)) and len(raw_duration) >= 2:
-                elapsed = int(max(0.0, time.monotonic() - pending.opened_at_mono))
-                low = max(0, int(raw_duration[0]) - elapsed)
-                high = max(low, int(raw_duration[1]) - elapsed)
-                duration_override = (low, high)
-
+        final_entries = [
+            merged.get(int(e.question_num or 0)) or copy.deepcopy(e) for e in pending.entries
+        ]
+        duration_override: tuple[int, int] | None = (0, 0) if skip_answer_duration else None
+        if (
+            duration_override is None
+            and isinstance(raw_dur := pending.base_config.answer_duration, (list, tuple))
+            and len(raw_dur) >= 2
+        ):
+            elapsed = int(max(0.0, time.monotonic() - pending.opened_at_mono))
+            low = max(0, int(raw_dur[0]) - elapsed)
+            duration_override = (low, max(low, int(raw_dur[1]) - elapsed))
         try:
             submit_cfg = build_scheduled_submit_config(
-                base_config,
+                pending.base_config,
                 url=pending.url,
                 definition=pending.definition,
                 questions_info=pending.questions_info,
@@ -206,11 +269,11 @@ class ScheduledSubmitService:
         rules: Sequence[Mapping[str, Any]],
         base_config: RuntimeConfig,
     ) -> bool:
-        normalized_url = normalize_survey_parse_url(url)
-        if not normalized_url:
+        if not (normalized_url := normalize_survey_parse_url(url)):
             return False
         target_opens_at = _parse_opens_at(opens_at)
         normalized_rules = normalize_scheduled_prefill_rules(rules)
+        offset = float(server_offset_seconds or 0.0)
 
         with self._lock:
             if self._closed or self._active:
@@ -229,7 +292,7 @@ class ScheduledSubmitService:
                     "generation": generation,
                     "url": normalized_url,
                     "opens_at": target_opens_at,
-                    "server_offset_seconds": float(server_offset_seconds or 0.0),
+                    "server_offset_seconds": offset,
                     "rules": normalized_rules,
                     "base_config": base_config,
                     "stop_event": stop_event,
@@ -241,31 +304,27 @@ class ScheduledSubmitService:
 
         opens_at_iso = target_opens_at.isoformat() if target_opens_at is not None else ""
         self._dispatch_runtime_patch(
-            {
-                "phase": "scheduled_waiting",
-                "running": True,
-                "paused": False,
-                "stopping": False,
-                "progress": {
-                    "current": 0,
-                    "target": 1,
-                    "consecutive_failures": 0,
-                    "device_quota_fail_count": 0,
+            _scheduled_runtime_patch(
+                phase="scheduled_waiting",
+                running=True,
+                paused=False,
+                stopping=False,
+                active=True,
+                opens_at=opens_at_iso,
+                remaining_seconds=self._remaining_seconds(target_opens_at, offset),
+                stage="waiting",
+                status_text=self._format_waiting_status(target_opens_at, offset),
+                terminal_stop={"category": "", "failure_reason": "", "message": ""},
+                extra={
+                    "progress": {
+                        "current": 0,
+                        "target": 1,
+                        "consecutive_failures": 0,
+                        "device_quota_fail_count": 0,
+                    },
+                    "initialization": {"active": False, "stage": ""},
                 },
-                "initialization": {"active": False, "stage": ""},
-                "scheduled": {
-                    "active": True,
-                    "opens_at": opens_at_iso,
-                    "remaining_seconds": self._remaining_seconds(
-                        target_opens_at, float(server_offset_seconds or 0.0)
-                    ),
-                    "stage": "waiting",
-                    "status_text": self._format_waiting_status(
-                        target_opens_at, float(server_offset_seconds or 0.0)
-                    ),
-                },
-                "terminal_stop": {"category": "", "failure_reason": "", "message": ""},
-            },
+            ),
             generation=generation,
         )
         worker.start()
@@ -287,24 +346,18 @@ class ScheduledSubmitService:
             self._stop_event.set()
         if emit_stopped and not self._closed:
             self._dispatch_runtime_patch(
-                {
-                    "phase": "finished",
-                    "running": False,
-                    "paused": False,
-                    "stopping": False,
-                    "scheduled": {
-                        "active": False,
-                        "opens_at": "",
-                        "remaining_seconds": 0.0,
-                        "stage": "",
-                        "status_text": "",
-                    },
-                    "terminal_stop": {
+                _scheduled_runtime_patch(
+                    phase="finished",
+                    running=False,
+                    paused=False,
+                    stopping=False,
+                    active=False,
+                    terminal_stop={
                         "category": "user_stopped",
                         "failure_reason": FailureReason.USER_STOPPED.value,
                         "message": "已取消定时预约等待",
                     },
-                }
+                )
             )
         logging.info("已取消定时预约自动提交任务")
         return True
@@ -321,36 +374,38 @@ class ScheduledSubmitService:
         return datetime.now(_BEIJING_TIME) + timedelta(seconds=server_offset_seconds)
 
     def _remaining_seconds(self, opens_at: datetime | None, server_offset_seconds: float) -> float:
-        if opens_at is None:
-            return 0.0
-        estimated_server_now = self._estimated_server_now(server_offset_seconds)
-        return max(0.0, (opens_at - estimated_server_now).total_seconds())
+        return (
+            0.0
+            if opens_at is None
+            else max(
+                0.0, (opens_at - self._estimated_server_now(server_offset_seconds)).total_seconds()
+            )
+        )
 
     def _overdue_seconds(self, opens_at: datetime | None, server_offset_seconds: float) -> float:
-        if opens_at is None:
-            return 0.0
-        estimated_server_now = self._estimated_server_now(server_offset_seconds)
-        return max(0.0, (estimated_server_now - opens_at).total_seconds())
+        return (
+            0.0
+            if opens_at is None
+            else max(
+                0.0, (self._estimated_server_now(server_offset_seconds) - opens_at).total_seconds()
+            )
+        )
 
     def _format_waiting_status(
         self, opens_at: datetime | None, server_offset_seconds: float
     ) -> str:
-        if opens_at is None:
-            return "等待开放..."
-        remaining = self._remaining_seconds(opens_at, server_offset_seconds)
-        return f"距离开放 {format_countdown(remaining)}"
+        return (
+            "等待开放..."
+            if opens_at is None
+            else f"距离开放 {format_countdown(self._remaining_seconds(opens_at, server_offset_seconds))}"
+        )
 
     def _dispatch_runtime_patch(
-        self,
-        patch: dict[str, Any],
-        *,
-        generation: int | None = None,
+        self, patch: dict[str, Any], *, generation: int | None = None
     ) -> None:
         def _apply() -> None:
             with self._lock:
-                if self._closed:
-                    return
-                if generation is not None and generation != self._generation:
+                if self._closed or (generation is not None and generation != self._generation):
                     return
             self._state_store.apply_runtime_patch(patch)
 
@@ -369,31 +424,23 @@ class ScheduledSubmitService:
                 if self._closed or generation != self._generation:
                     return
             self._state_store.apply_runtime_patch(
-                {
-                    "phase": "failed",
-                    "running": False,
-                    "paused": False,
-                    "stopping": False,
-                    "scheduled": {
-                        "active": False,
-                        "opens_at": "",
-                        "remaining_seconds": 0.0,
-                        "stage": "failed",
-                        "status_text": message,
-                    },
-                    "terminal_stop": {
+                _scheduled_runtime_patch(
+                    phase="failed",
+                    running=False,
+                    paused=False,
+                    stopping=False,
+                    active=False,
+                    stage="failed",
+                    status_text=message,
+                    terminal_stop={
                         "category": "scheduled_submit_failed",
                         "failure_reason": "",
                         "message": message,
                     },
-                }
+                )
             )
             self._emit_event(
-                event_payload(
-                    "run_failed",
-                    code="scheduled_submit_failed",
-                    detail=message,
-                )
+                event_payload("run_failed", code="scheduled_submit_failed", detail=message)
             )
 
         dispatch_once(self._dispatch_async, _apply_failure)
@@ -414,12 +461,9 @@ class ScheduledSubmitService:
         )
         if stop_event.is_set() or definition is None:
             return
-
         try:
             questions_info, entries, report = apply_prefill_rules_to_survey(
-                definition,
-                rules,
-                survey_url=url,
+                definition, rules, survey_url=url
             )
         except Exception as exc:
             logging.exception("定时预约匹配预填内容失败")
@@ -431,17 +475,13 @@ class ScheduledSubmitService:
             if stop_event.is_set():
                 return
             self._dispatch_runtime_patch(
-                {
-                    "phase": "scheduled_waiting",
-                    "running": True,
-                    "scheduled": {
-                        "active": True,
-                        "opens_at": "",
-                        "remaining_seconds": 0.0,
-                        "stage": "ai_reviewing",
-                        "status_text": "问卷已开放，正在进行 AI 预填与复核...",
-                    },
-                },
+                _scheduled_runtime_patch(
+                    phase="scheduled_waiting",
+                    running=True,
+                    active=True,
+                    stage="ai_reviewing",
+                    status_text="问卷已开放，正在进行 AI 预填与复核...",
+                ),
                 generation=generation,
             )
             try:
@@ -464,14 +504,13 @@ class ScheduledSubmitService:
                 logging.warning(
                     "定时预约 AI 复核未通过 | summary=%s | issues=%s",
                     review.summary,
-                    [(issue.question_num, issue.reason) for issue in review.issues],
+                    [(i.question_num, i.reason) for i in review.issues],
                 )
                 detail = review.summary or "；".join(
-                    f"第{issue.question_num}题（{issue.reason}）" for issue in review.issues
+                    f"第{i.question_num}题（{i.reason}）" for i in review.issues
                 )
                 self._fail(
-                    generation,
-                    f"AI 复核未通过，已中止自动提交：{detail or '请检查预填结果'}",
+                    generation, f"AI 复核未通过，已中止自动提交：{detail or '请检查预填结果'}"
                 )
                 return
             logging.info(
@@ -480,19 +519,21 @@ class ScheduledSubmitService:
                 len(review.answers),
             )
         elif report.pending_items and base_config.scheduled_wait_manual_completion:
-            pending = _PendingCompletion(
-                generation=generation,
-                url=url,
-                survey_title=str(definition.title or base_config.survey_title or ""),
-                definition=definition,
-                questions_info=questions_info,
-                entries=entries,
-                rules=rules,
-                report=report,
-                base_config=base_config,
-                opened_at_mono=time.monotonic(),
+            self._request_completion(
+                _PendingCompletion(
+                    generation=generation,
+                    url=url,
+                    survey_title=str(definition.title or base_config.survey_title or ""),
+                    definition=definition,
+                    questions_info=questions_info,
+                    entries=entries,
+                    rules=rules,
+                    report=report,
+                    base_config=base_config,
+                    opened_at_mono=time.monotonic(),
+                ),
+                stop_event,
             )
-            self._request_completion(pending, stop_event)
             return
 
         if report.failed_items:
@@ -523,32 +564,27 @@ class ScheduledSubmitService:
             questions_info=questions_info,
             entries=entries,
             submit_cfg=submit_cfg,
-            status_text=(
-                f"问卷已开放，已匹配 {report.matched_questions}/{report.total_questions} 题，正在提交..."
-            ),
+            status_text=f"问卷已开放，已匹配 {report.matched_questions}/{report.total_questions} 题，正在提交...",
             stop_event=stop_event,
         )
 
     def _show_waiting(
         self, generation: int, opens_at: datetime | None, remaining: float, attempt: int
     ) -> None:
-        status = (
-            f"问卷即将开放，正在探测可作答状态（第 {attempt} 次）..."
-            if attempt
-            else f"距离开放 {format_countdown(remaining)}"
-        )
         self._dispatch_runtime_patch(
-            {
-                "phase": "scheduled_waiting",
-                "running": True,
-                "scheduled": {
-                    "active": True,
-                    "opens_at": opens_at.isoformat() if opens_at is not None else "",
-                    "remaining_seconds": remaining,
-                    "stage": "probing" if attempt else "waiting",
-                    "status_text": status,
-                },
-            },
+            _scheduled_runtime_patch(
+                phase="scheduled_waiting",
+                running=True,
+                active=True,
+                opens_at=opens_at.isoformat() if opens_at is not None else "",
+                remaining_seconds=remaining,
+                stage="probing" if attempt else "waiting",
+                status_text=(
+                    f"问卷即将开放，正在探测可作答状态（第 {attempt} 次）..."
+                    if attempt
+                    else f"距离开放 {format_countdown(remaining)}"
+                ),
+            ),
             generation=generation,
         )
 
@@ -567,29 +603,21 @@ class ScheduledSubmitService:
         while not stop_event.is_set():
             remaining = self._remaining_seconds(opens_at, server_offset_seconds)
             if opens_at is not None and remaining > self._lead_probe_seconds:
-                probe_started_at = None
-                overdue_started_at = None
+                probe_started_at = overdue_started_at = None
                 probe_attempt = 0
-                self._show_waiting(generation, opens_at, remaining, probe_attempt)
-                sleep_for = min(
-                    self._wait_tick_seconds, max(0.05, remaining - self._lead_probe_seconds)
+                self._show_waiting(generation, opens_at, remaining, 0)
+                stop_event.wait(
+                    min(self._wait_tick_seconds, max(0.05, remaining - self._lead_probe_seconds))
                 )
-                stop_event.wait(sleep_for)
                 continue
 
             now_mono = time.monotonic()
-            if probe_started_at is None:
-                probe_started_at = now_mono
-            if remaining > 0.0:
-                overdue_started_at = None
-            elif overdue_started_at is None:
-                overdue_started_at = now_mono
-
+            probe_started_at = probe_started_at or now_mono
+            overdue_started_at = None if remaining > 0.0 else (overdue_started_at or now_mono)
             probe_attempt += 1
             self._show_waiting(generation, opens_at, remaining, probe_attempt)
             try:
-                future = self._async_engine_client.parse_survey(url)
-                result = future.result(timeout=15)
+                result = self._async_engine_client.parse_survey(url).result(timeout=15)
                 if result.failure is not None:
                     raise result.failure.exception
                 if result.definition is None:
@@ -597,11 +625,12 @@ class ScheduledSubmitService:
                 return result.definition
             except SurveyNotOpenError as exc:
                 previous_opens_at = opens_at
-                refreshed_opens_at = getattr(exc, "opens_at", None)
-                if isinstance(refreshed_opens_at, datetime):
-                    opens_at = _parse_opens_at(refreshed_opens_at)
-                refreshed_offset = getattr(exc, "server_time_offset_seconds", None)
-                if isinstance(refreshed_offset, (int, float)):
+                if isinstance(refreshed := getattr(exc, "opens_at", None), datetime):
+                    opens_at = _parse_opens_at(refreshed)
+                if isinstance(
+                    refreshed_offset := getattr(exc, "server_time_offset_seconds", None),
+                    (int, float),
+                ):
                     server_offset_seconds = float(refreshed_offset)
                 remaining = self._remaining_seconds(opens_at, server_offset_seconds)
                 if opens_at is not None and remaining > self._lead_probe_seconds:
@@ -610,8 +639,7 @@ class ScheduledSubmitService:
                         opens_at.isoformat(),
                         remaining,
                     )
-                    probe_started_at = None
-                    overdue_started_at = None
+                    probe_started_at = overdue_started_at = None
                     probe_attempt = 0
                     continue
                 if remaining > 0.0:
@@ -619,8 +647,7 @@ class ScheduledSubmitService:
                         overdue_started_at = None
                     stop_event.wait(self._probe_interval_seconds)
                     continue
-                if overdue_started_at is None:
-                    overdue_started_at = time.monotonic()
+                overdue_started_at = overdue_started_at or time.monotonic()
                 timeout_message = "超过预计开放时间仍未开放，已自动停止等待"
             except SurveyProviderStatusError as exc:
                 self._fail(generation, f"问卷状态已变更，无法提交：{exc}")
@@ -654,9 +681,7 @@ class ScheduledSubmitService:
         for item in report.items:
             if item.matched:
                 logging.info(
-                    "  第%s题 -> 已命中预填规则（关键词：%s）",
-                    item.question_num,
-                    item.rule_keyword,
+                    "  第%s题 -> 已命中预填规则（关键词：%s）", item.question_num, item.rule_keyword
                 )
             elif item.error_detail:
                 logging.warning(
@@ -666,10 +691,7 @@ class ScheduledSubmitService:
                     item.error_detail,
                 )
             else:
-                logging.info(
-                    "  第%s题 -> 未命中预填规则，使用默认填充",
-                    item.question_num,
-                )
+                logging.info("  第%s题 -> 未命中预填规则，使用默认填充", item.question_num)
 
     def _request_completion(self, pending: _PendingCompletion, stop_event: threading.Event) -> None:
         with self._lock:
@@ -687,34 +709,24 @@ class ScheduledSubmitService:
                 if self._closed or self._pending_completion is not pending:
                     return
             self._state_store.apply_survey_patch(
-                {
-                    "phase": "ready",
-                    "url": pending.url,
-                    "survey_provider": str(pending.definition.provider or "wjx"),
-                    "allow_weixin": True,
-                    "survey_title": pending.survey_title,
-                    "questions_info": list(pending.questions_info),
-                    "question_entries": list(pending.entries),
-                    "parse_error": "",
-                    "error_code": "",
-                    "scheduled_opens_at": "",
-                    "scheduled_server_offset_seconds": 0.0,
-                }
+                _ready_survey_patch(
+                    url=pending.url,
+                    provider=str(pending.definition.provider or "wjx"),
+                    survey_title=pending.survey_title,
+                    questions_info=pending.questions_info,
+                    entries=pending.entries,
+                )
             )
             self._state_store.apply_runtime_patch(
-                {
-                    "phase": "scheduled_waiting",
-                    "running": True,
-                    "paused": True,
-                    "stopping": False,
-                    "scheduled": {
-                        "active": True,
-                        "opens_at": "",
-                        "remaining_seconds": 0.0,
-                        "stage": "manual_completion",
-                        "status_text": status_text,
-                    },
-                }
+                _scheduled_runtime_patch(
+                    phase="scheduled_waiting",
+                    running=True,
+                    paused=True,
+                    stopping=False,
+                    active=True,
+                    stage="manual_completion",
+                    status_text=status_text,
+                )
             )
             self._emit_event(
                 event_payload(
@@ -731,6 +743,14 @@ class ScheduledSubmitService:
 
         dispatch_once(self._dispatch_async, _notify_manual_completion)
 
+    def _can_handoff(self, generation: int, stop_event: threading.Event) -> bool:
+        return not (
+            self._closed
+            or generation != self._generation
+            or stop_event.is_set()
+            or self._submitted_generation == generation
+        )
+
     def _handoff_submit(
         self,
         *,
@@ -743,51 +763,31 @@ class ScheduledSubmitService:
         stop_event: threading.Event,
     ) -> None:
         with self._lock:
-            if (
-                self._closed
-                or generation != self._generation
-                or stop_event.is_set()
-                or self._submitted_generation == generation
-            ):
+            if not self._can_handoff(generation, stop_event):
                 return
 
         def _handoff_to_run_service() -> None:
             with self._lock:
-                if (
-                    self._closed
-                    or generation != self._generation
-                    or stop_event.is_set()
-                    or self._submitted_generation == generation
-                ):
+                if not self._can_handoff(generation, stop_event):
                     return
                 self._submitted_generation = generation
                 self._active = False
                 self._pending_completion = None
             self._state_store.apply_survey_patch(
-                {
-                    "phase": "ready",
-                    "url": url,
-                    "survey_provider": submit_cfg.survey_provider,
-                    "allow_weixin": True,
-                    "survey_title": submit_cfg.survey_title,
-                    "questions_info": list(questions_info),
-                    "question_entries": list(entries),
-                    "parse_error": "",
-                    "error_code": "",
-                    "scheduled_opens_at": "",
-                    "scheduled_server_offset_seconds": 0.0,
-                }
+                _ready_survey_patch(
+                    url=url,
+                    provider=submit_cfg.survey_provider,
+                    survey_title=submit_cfg.survey_title,
+                    questions_info=questions_info,
+                    entries=entries,
+                )
             )
             self._state_store.apply_runtime_patch(
                 {
                     "paused": False,
-                    "scheduled": {
-                        "active": False,
-                        "opens_at": "",
-                        "remaining_seconds": 0.0,
-                        "stage": "submitting",
-                        "status_text": status_text,
-                    },
+                    "scheduled": _scheduled_block(
+                        active=False, stage="submitting", status_text=status_text
+                    ),
                 }
             )
             self._start_run_callback(submit_cfg)

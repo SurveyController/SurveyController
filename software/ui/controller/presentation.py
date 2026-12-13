@@ -50,6 +50,12 @@ _PARSE_ERRORS = {
     "parse_failed": "解析失败，请稍后重试",
     "dispatch_failed": "解析失败，请稍后重试",
 }
+_TERMINAL_ERROR_CATEGORIES = {
+    "run_preparation_failed",
+    "engine_start_failed",
+    "engine_failed",
+    "dispatch_failed",
+}
 
 
 def runtime_status(snapshot: RuntimeSnapshot) -> str:
@@ -66,22 +72,18 @@ def runtime_status(snapshot: RuntimeSnapshot) -> str:
     failures = int(progress.get("consecutive_failures") or 0)
     quota_failures = int(progress.get("device_quota_fail_count") or 0)
     terminal = snapshot.get("terminal_stop") or {}
-    if terminal.get("category") in {
-        "run_preparation_failed",
-        "engine_start_failed",
-        "engine_failed",
-        "dispatch_failed",
-    }:
+    if terminal.get("category") in _TERMINAL_ERROR_CATEGORIES:
         return str(terminal.get("message") or "后台运行内核异常退出，请查看日志")
     if not snapshot.get("running") and terminal.get("category") == "user_stopped" and target == 0:
         return "已停止"
-    prefix = "已提交"
     if snapshot.get("stopping"):
         prefix = "正在停止"
     elif snapshot.get("paused"):
         prefix = "已暂停"
     elif not snapshot.get("running") and terminal.get("category") == "user_stopped":
         prefix = "已停止"
+    else:
+        prefix = "已提交"
     status = f"{prefix} {current}/{target} 份 | 提交连续失败 {failures} 次"
     if quota_failures > 0:
         status += f" | 设备限制拦截 {quota_failures} 次"
@@ -94,8 +96,9 @@ def runtime_view(snapshot: RuntimeSnapshot) -> RuntimeViewDict:
     view: dict[str, Any] = dict(snapshot)
     view["status_text"] = runtime_status(snapshot)
     initialization: dict[str, Any] = dict(snapshot.get("initialization") or {})
-    initialization["text"] = "正在初始化" if initialization.get("active") else ""
-    initialization["logs"] = ["正在初始化"] if initialization.get("active") else []
+    active = bool(initialization.get("active"))
+    initialization["text"] = "正在初始化" if active else ""
+    initialization["logs"] = ["正在初始化"] if active else []
     view["initialization"] = initialization
     view["scheduled"] = dict(snapshot.get("scheduled") or {})
     proxy: dict[str, Any] = dict(snapshot.get("random_ip") or {})
@@ -118,22 +121,16 @@ def runtime_view(snapshot: RuntimeSnapshot) -> RuntimeViewDict:
 def survey_view(snapshot: SurveySnapshot) -> SurveySnapshot:
     view = snapshot.copy()
     if snapshot.get("phase") == "error":
+        code = str(snapshot.get("error_code") or "parse_failed")
         view["parse_error"] = str(
-            snapshot.get("parse_error")
-            or _PARSE_ERRORS.get(
-                str(snapshot.get("error_code") or "parse_failed"),
-                _PARSE_ERRORS["parse_failed"],
-            )
+            snapshot.get("parse_error") or _PARSE_ERRORS.get(code, _PARSE_ERRORS["parse_failed"])
         )
     return view
 
 
 def interaction_view(request: InteractionRequest) -> InteractionEventDict:
     if request.kind == InteractionKind.QUOTA:
-        return InteractionEventDict(
-            request_id=request.request_id,
-            type="open_quota_request_form",
-        )
+        return InteractionEventDict(request_id=request.request_id, type="open_quota_request_form")
     title, default = _PROXY_NOTICES.get(request.code, ("提示", ""))
     detail = request.detail
     if request.code == "account_connection_failed" and detail:

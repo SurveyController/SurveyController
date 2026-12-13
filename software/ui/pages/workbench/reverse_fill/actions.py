@@ -36,8 +36,7 @@ def bind_reverse_fill_events(page: Any) -> None:
     page.workspace_panel.formatChanged.connect(page._on_format_changed)
     page.workspace_panel.startRowChanged.connect(page._on_start_row_changed)
 
-    clipboard = QApplication.clipboard()
-    clipboard.dataChanged.connect(page._on_clipboard_changed)
+    QApplication.clipboard().dataChanged.connect(page._on_clipboard_changed)
 
 
 def prepare_reverse_fill_start_target(page: Any) -> bool:
@@ -48,8 +47,9 @@ def prepare_reverse_fill_start_target(page: Any) -> bool:
         page._refresh_preview()
     spec = page._last_spec
     if spec is None:
-        message = page._last_error or "反填数据还没预检成功，暂时不能启动"
-        page._toast(message, "error", duration=3200)
+        page._toast(
+            page._last_error or "反填数据还没预检成功，暂时不能启动", "error", duration=3200
+        )
         return False
     if int(getattr(spec, "blocking_issue_count", 0) or 0) > 0:
         page._toast("存在阻塞项，请先处理异常后再开始执行", "warning", duration=3200)
@@ -57,31 +57,31 @@ def prepare_reverse_fill_start_target(page: Any) -> bool:
     effective_target = max(0, int(getattr(spec, "target_num", 0) or 0))
     if effective_target <= 0:
         page._toast(
-            "当前 Excel 没有可提交的有效行，先检查起始行和表格内容",
-            "warning",
-            duration=3200,
+            "当前 Excel 没有可提交的有效行，先检查起始行和表格内容", "warning", duration=3200
         )
         return False
-    coordinator = getattr(page, "_run_coordinator", None)
-    if coordinator is not None:
+    if (coordinator := getattr(page, "_run_coordinator", None)) is not None:
         coordinator.set_reverse_fill_target(effective_target)
     return True
 
 
-def validate_reverse_fill_start_url(page: Any) -> bool:
+def _validate_wjx_url(page: Any, *, wjx_only_msg: str) -> str | None:
     url = page.url_edit.text().strip()
     if not url:
         page._toast("请先输入问卷链接或贴入二维码", "warning")
-        return False
+        return None
     if not is_supported_survey_url(url):
-        page._toast(
-            "仅支持问卷星、腾讯问卷与 Credamo 见数链接",
-            "error",
-            duration=3000,
-        )
-        return False
+        page._toast("仅支持问卷星、腾讯问卷与 Credamo 见数链接", "error", duration=3000)
+        return None
     if not is_wjx_survey_url(url):
-        page._toast("Excel 反填目前只支持问卷星公开问卷链接", "error", duration=3000)
+        page._toast(wjx_only_msg, "error", duration=3000)
+        return None
+    return url
+
+
+def validate_reverse_fill_start_url(page: Any) -> bool:
+    url = _validate_wjx_url(page, wjx_only_msg="Excel 反填目前只支持问卷星公开问卷链接")
+    if url is None:
         return False
     if url != page._parsed_url:
         page._toast("反填链接已修改，请先按回车解析问卷结构", "warning", duration=3200)
@@ -91,16 +91,14 @@ def validate_reverse_fill_start_url(page: Any) -> bool:
 
 def browse_excel_file(page: Any) -> None:
     source_path = str(getattr(page, "_source_path", "") or "").strip()
-    start_dir = os.path.dirname(source_path) if source_path else ""
     path, _ = QFileDialog.getOpenFileName(
         page,
         "选择源数据 Excel 文件",
-        start_dir,
+        os.path.dirname(source_path) if source_path else "",
         "Excel 数据工作表 (*.xlsx);;所有包含的文件 (*.*)",
     )
-    if not path:
-        return
-    apply_excel_source_path(page, path)
+    if path:
+        apply_excel_source_path(page, path)
 
 
 def on_format_changed(page: Any, fmt: str) -> None:
@@ -119,17 +117,14 @@ def on_start_row_changed(page: Any, value: int) -> None:
 
 def mime_has_excel_file(event: Any) -> bool:
     mime_data = event.mimeData()
-    if not mime_data or not mime_data.hasUrls():
-        return False
-    return bool(iter_supported_drop_paths(mime_data.urls()))
+    return bool(mime_data and mime_data.hasUrls() and iter_supported_drop_paths(mime_data.urls()))
 
 
 def extract_excel_path_from_drop(page: Any, event: Any) -> str:
     mime_data = event.mimeData()
     if not mime_data or not mime_data.hasUrls():
         return ""
-    paths = iter_supported_drop_paths(mime_data.urls())
-    if paths:
+    if paths := iter_supported_drop_paths(mime_data.urls()):
         return paths[0]
     page._toast("这里只支持拖入 .xlsx 表格文件", "warning", duration=2600)
     return ""
@@ -154,22 +149,9 @@ def apply_excel_source_path(page: Any, file_path: str) -> None:
 
 
 def on_parse_clicked(page: Any) -> None:
-    url = page.url_edit.text().strip()
-    if not url:
-        page._toast("请先输入问卷链接或贴入二维码", "warning")
+    url = _validate_wjx_url(page, wjx_only_msg="Excel 反填目前仅支持问卷星公开问卷链接")
+    if url is None:
         return
-    if not is_supported_survey_url(url):
-        page._toast(
-            "仅支持问卷星、腾讯问卷与 Credamo 见数链接",
-            "error",
-            duration=3000,
-        )
-        return
-    if not is_wjx_survey_url(url):
-        page._toast("Excel 反填目前仅支持问卷星公开问卷链接", "error", duration=3000)
-        return
-
-    provider = detect_survey_provider(url)
     page._parse_requested_from_reverse_fill = True
     page.surveyUrlChanged.emit(url)
     page._toast("正在解析问卷结构...", "info", duration=-1, show_progress=True)
@@ -180,7 +162,7 @@ def on_parse_clicked(page: Any) -> None:
         "url_edit",
         "reverse_fill",
         result="started",
-        payload={"provider": provider},
+        payload={"provider": detect_survey_provider(url)},
     )
 
 
@@ -199,12 +181,12 @@ def on_survey_parsed(page: Any, info: list, title: str) -> None:
     page._survey_title = str(title or "").strip()
     page._parsed_url = page.url_edit.text().strip()
     snapshot_getter = getattr(page.controller, "get_survey_snapshot", None)
-    raw_survey_snapshot = snapshot_getter() if callable(snapshot_getter) else {}
-    survey_snapshot = raw_survey_snapshot if isinstance(raw_survey_snapshot, dict) else {}
+    raw_snap = snapshot_getter() if callable(snapshot_getter) else {}
+    snap = raw_snap if isinstance(raw_snap, dict) else {}
     page._survey_provider = normalize_survey_provider(
-        (survey_snapshot or {}).get("survey_provider")
+        snap.get("survey_provider")
         or getattr(page.controller, "survey_provider", "")
-        or detect_survey_provider(page.url_edit.text().strip(), default=""),
+        or detect_survey_provider(page._parsed_url, default=""),
         default=page._survey_provider or "",
     )
     page._refresh_preview()
@@ -216,12 +198,8 @@ def on_survey_parsed(page: Any, info: list, title: str) -> None:
             "warning",
             duration=3600,
         )
-        return
-    page._toast(
-        "问卷已解析，请选择 Excel 文件开始校验",
-        "success",
-        duration=2400,
-    )
+    else:
+        page._toast("问卷已解析，请选择 Excel 文件开始校验", "success", duration=2400)
 
 
 def on_survey_parse_failed(page: Any, error_msg: str) -> None:
@@ -230,18 +208,16 @@ def on_survey_parse_failed(page: Any, error_msg: str) -> None:
     page._parse_requested_from_reverse_fill = False
     replace_feedback_progress_infobar(page)
     text = str(error_msg or "").strip() or "请确认链接有效且网络正常"
-    if "问卷已停止" in text or "停止状态" in text:
-        page._toast("问卷已停止，无法作答", "warning", duration=2200)
-        return
-    if "企业标准版" in text:
-        page._toast("问卷发布者企业标准版未购买或已到期，暂时不能填写", "warning", duration=2200)
-        return
-    if "问卷已暂停" in text:
-        page._toast("问卷已暂停，需要前往问卷星后台重新发布", "warning", duration=2200)
-        return
-    if "暂未开放" in text:
-        page._toast(text, "warning", duration=2200)
-        return
+    for keyword, msg in (
+        ("问卷已停止", "问卷已停止，无法作答"),
+        ("停止状态", "问卷已停止，无法作答"),
+        ("企业标准版", "问卷发布者企业标准版未购买或已到期，暂时不能填写"),
+        ("问卷已暂停", "问卷已暂停，需要前往问卷星后台重新发布"),
+        ("暂未开放", text),
+    ):
+        if keyword in text:
+            page._toast(msg, "warning", duration=2200)
+            return
     page._toast(f"解析失败：{text}", "error", duration=3200)
 
 
@@ -249,12 +225,12 @@ def open_wizard(page: Any) -> None:
     if not callable(page._open_wizard_handler):
         page._toast("请先完成问卷解析后再打开配置向导", "warning")
         return
-    issue_question_nums = [int(num) for num in page._issue_question_nums if int(num) > 0]
-    if not issue_question_nums:
+    issue_nums = [int(num) for num in page._issue_question_nums if int(num) > 0]
+    if not issue_nums:
         page._toast("当前没有需要处理的异常题目", "warning")
         return
     try:
-        page._open_wizard_handler(issue_question_nums)
+        page._open_wizard_handler(issue_nums)
     except Exception as exc:
         logging.info("打开配置向导失败", exc_info=True)
         page._toast(f"打开配置向导失败：{exc}", "error")

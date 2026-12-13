@@ -19,13 +19,9 @@ from surveycore.wjx.provider.parser import (
     _PARSE_RETRY_ATTEMPTS,
     _PARSE_RETRY_DELAY_SECONDS,
     _build_unparseable_page_summary,
+    _extract_allow_weixin,
+    _parse_wjx_html,
     _WjxStateFields,
-)
-from surveycore.wjx.provider.parser import (
-    _extract_allow_weixin as _extract_allow_weixin,
-)
-from surveycore.wjx.provider.parser import (
-    _parse_wjx_html as _parse_wjx_html,
 )
 from surveycore.wjx.provider.parser import (
     _raise_wjx_page_state_errors as _raise_wjx_page_state_errors,
@@ -33,6 +29,8 @@ from surveycore.wjx.provider.parser import (
 
 import software.network.http as http_client
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
+
+_BEIJING_TIME = timezone(timedelta(hours=8))
 
 
 async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, url: str) -> None:
@@ -45,8 +43,7 @@ async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, u
         raise ValueError("问卷星多级下拉缺少 activityId")
     if activity.group(1):
         decoder = re.search(
-            r"function\s+DecodeId\([^)]*\)\s*\{\s*return\s+\w+\s*\^\s*(\d+)",
-            scripts,
+            r"function\s+DecodeId\([^)]*\)\s*\{\s*return\s+\w+\s*\^\s*(\d+)", scripts
         )
         if decoder is None:
             raise ValueError("问卷星多级下拉无法解析 activityId")
@@ -58,20 +55,15 @@ async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, u
 
     async def _fetch_one(question: dict[str, Any]) -> None:
         metadata = question.get("provider_page_raw") or {}
+        cid = str(metadata.get("cid") or "")
         params = {
             "activityid": str(activity_id),
             "ct": "5",
             "pos": str(question["num"]),
+            **({"cid": cid} if cid else {}),
         }
-        cid = str(metadata.get("cid") or "")
-        if cid:
-            params["cid"] = cid
         response = await http_client.aget(
-            endpoint,
-            params=params,
-            headers=headers,
-            timeout=12,
-            proxies={},
+            endpoint, params=params, headers=headers, timeout=12, proxies={}
         )
         response.raise_for_status()
         options = parse_multilevel_options(response.text, encoded=bool(cid))
@@ -83,19 +75,18 @@ async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, u
     if len(targets) == 1:
         await _fetch_one(targets[0])
     else:
-        await asyncio.gather(*(_fetch_one(question) for question in targets))
-
-
-_BEIJING_TIME = timezone(timedelta(hours=8))
+        await asyncio.gather(*(_fetch_one(q) for q in targets))
 
 
 def _extract_server_now_time(html: str) -> datetime | None:
     fields = _WjxStateFields()
     fields.feed(html or "")
     fields.close()
-    if not fields.now_time:
-        return None
-    return datetime.fromisoformat(fields.now_time).replace(tzinfo=_BEIJING_TIME)
+    return (
+        datetime.fromisoformat(fields.now_time).replace(tzinfo=_BEIJING_TIME)
+        if fields.now_time
+        else None
+    )
 
 
 class _ScheduledSurveyError(SurveyNotOpenError):
@@ -109,11 +100,9 @@ def _attach_not_open_metadata(exc: SurveyNotOpenError, html: str) -> SurveyNotOp
     try:
         server_time = _extract_server_now_time(html)
         if server_time is not None:
-            local_now = datetime.now(_BEIJING_TIME)
-            server_offset_seconds = (server_time - local_now).total_seconds()
+            server_offset_seconds = (server_time - datetime.now(_BEIJING_TIME)).total_seconds()
     except Exception:
         server_offset_seconds = 0.0
-    title = ""
     try:
         title = _normalize_html_text(extract_survey_title_from_html(html) or "")
     except Exception:
@@ -143,13 +132,12 @@ async def parse_wjx_survey_definition(url: str) -> SurveyDefinition:
                 )
             if attempt >= _PARSE_RETRY_ATTEMPTS:
                 break
-            summary = _build_unparseable_page_summary(html)
             logging.warning(
                 "问卷星解析命中临时空页面，准备重试 | url=%r | attempt=%s/%s | summary=%s",
                 url,
                 attempt,
                 _PARSE_RETRY_ATTEMPTS,
-                summary,
+                _build_unparseable_page_summary(html),
             )
             await asyncio.sleep(_PARSE_RETRY_DELAY_SECONDS)
     except SurveyNotOpenError as exc:
@@ -157,11 +145,15 @@ async def parse_wjx_survey_definition(url: str) -> SurveyDefinition:
     except SurveyProviderStatusError:
         raise
     except Exception as exc:
-        if getattr(exc, "winerror", None) == 10013:
-            raise RuntimeError(f"无法获取问卷网页：WinError 10013：{exc}") from exc
-        raise RuntimeError(f"无法获取问卷网页：{exc}") from exc
-    summary = _build_unparseable_page_summary(html)
-    raise RuntimeError(f"无法打开问卷链接，HTTP 页面未返回可解析题目：{summary}")
+        prefix = (
+            "无法获取问卷网页：WinError 10013："
+            if getattr(exc, "winerror", None) == 10013
+            else "无法获取问卷网页："
+        )
+        raise RuntimeError(f"{prefix}{exc}") from exc
+    raise RuntimeError(
+        f"无法打开问卷链接，HTTP 页面未返回可解析题目：{_build_unparseable_page_summary(html)}"
+    )
 
 
 __all__ = ["parse_wjx_survey_definition"]

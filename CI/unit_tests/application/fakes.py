@@ -5,16 +5,20 @@ from concurrent.futures import Future
 from types import SimpleNamespace
 from typing import Any
 
+from surveycore.providers.contracts import SurveyDefinition
+
 from software.application.configuration import ConfigurationService
 from software.application.interactions import InteractionBroker
 from software.application.run_service import RunApplicationService
 from software.application.run_state_store import RunStateStore
+from software.application.survey_parse_service import SurveyParseService
 from software.core.config.schema import RuntimeConfig
 from software.core.engine.execution_artifacts import (
     PreparedExecutionArtifacts,
     RuntimePreparationError,
 )
 from software.core.task import ExecutionConfig
+from software.providers.contracts import ProviderErrorCategory, ProviderFailure, ProviderParseResult
 
 
 class FakePreferences:
@@ -148,6 +152,40 @@ def prepare(
     )
 
 
+def make_parse_service(
+    engine: Any | None = None,
+    state: RunStateStore | None = None,
+    *,
+    dispatch_async: Any = None,
+) -> tuple[SurveyParseService, RunStateStore, Any]:
+    state = state or RunStateStore()
+    engine = engine or FakeEngine()
+    service = SurveyParseService(
+        async_engine_client=engine,
+        state_store=state,
+        emit_event=lambda _ev: None,
+        dispatch_async=dispatch_async or (lambda cb: cb()),
+    )
+    return service, state, engine
+
+
+def make_parse_ok(definition: SurveyDefinition, provider: str | None = None) -> ProviderParseResult:
+    return ProviderParseResult(provider=provider or definition.provider, definition=definition)
+
+
+def make_parse_fail(
+    exc: Exception,
+    provider: str = "wjx",
+    category: ProviderErrorCategory = ProviderErrorCategory.UNAVAILABLE,
+) -> ProviderParseResult:
+    return ProviderParseResult(
+        provider=provider,
+        failure=ProviderFailure(
+            provider=provider, exception=exc, category=category, message=str(exc)
+        ),
+    )
+
+
 class Harness:
     def __init__(self, preparer=prepare):
         self.callbacks = deque()
@@ -169,6 +207,12 @@ class Harness:
             emit_event=self.events.append,
         )
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+
     def drain(self):
         while self.callbacks:
             self.callbacks.popleft()()
@@ -180,14 +224,12 @@ class Harness:
         self.drain()
 
     def finish(self, *, category="target_reached", reason="", error=None):
-        state = self.service._execution_state
-        state.mark_terminal_stop(category, failure_reason=reason)
+        self.service._execution_state.mark_terminal_stop(category, failure_reason=reason)
         if error:
             self.engine.run_future.set_exception(error)
         else:
             self.engine.run_future.set_result(None)
-        monitor = self.service._monitor_thread
-        if monitor:
+        if monitor := self.service._monitor_thread:
             monitor.join(timeout=2)
             assert not monitor.is_alive()
         self.drain()

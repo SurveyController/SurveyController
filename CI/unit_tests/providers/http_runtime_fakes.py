@@ -10,14 +10,30 @@ from wjx.provider import http_runtime as wjx_http
 
 
 class _FakeResponse:
-    def __init__(self, *, text: str = "success", payload=None) -> None:
+    def __init__(
+        self,
+        *,
+        text: str = "success",
+        payload: Any = None,
+        url: str = "https://wj.qq.com/api/demo",
+        headers: dict[str, str] | None = None,
+        history: list[Any] | None = None,
+        should_raise: Exception | None = None,
+    ) -> None:
         self.text = text
-        self._payload = payload if payload is not None else {"code": "OK"}
+        self._payload = {"code": "OK"} if payload is None else payload
+        self.url = url
+        self.headers = headers or {}
+        self.history = history or []
+        self._should_raise = should_raise
 
     def raise_for_status(self) -> None:
-        return None
+        if self._should_raise is not None:
+            raise self._should_raise
 
     def json(self):
+        if isinstance(self._payload, Exception):
+            raise self._payload
         return self._payload
 
 
@@ -37,9 +53,7 @@ def setup_wjx_runtime_harness(
     **config_kwargs: Any,
 ) -> tuple[ExecutionConfig, ExecutionState, dict[str, Any], dict[str, Any]]:
     config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx",
-        survey_provider="wjx",
-        **config_kwargs,
+        url="https://www.wjx.cn/vm/demo.aspx", survey_provider="wjx", **config_kwargs
     )
     config.questions_metadata = (
         questions_metadata

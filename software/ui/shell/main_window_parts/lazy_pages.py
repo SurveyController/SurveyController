@@ -1,15 +1,11 @@
 from __future__ import annotations
 
 import webbrowser
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import QWidget
-from qfluentwidgets import (
-    Action,
-    FluentIcon,
-    MenuAnimationType,
-    RoundMenu,
-)
+from qfluentwidgets import Action, FluentIcon, MenuAnimationType, RoundMenu
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QStackedWidget
@@ -30,7 +26,6 @@ class MainWindowLazyPagesMixin:
 
     def _init_top_navigation(self) -> None:
         self.set_workbench_widget(self.dashboard)
-
         self.top_title_bar.settings_btn.clicked.connect(
             lambda: self._switch_to_auxiliary_page("设置", self._get_settings_page())
         )
@@ -43,82 +38,79 @@ class MainWindowLazyPagesMixin:
         self.register_auxiliary_page(page, title)
         self.switchTo(page)
 
+    def _get_lazy_page(self, attr: str, object_name: str, factory: Callable[[], QWidget]):
+        page = getattr(self, attr, None)
+        if page is None:
+            page = factory()
+            page.setObjectName(object_name)
+            setattr(self, attr, page)
+        return page
+
     def _get_settings_page(self):
-        if self._settings_page is None:
+        def _create():
             from software.ui.pages.settings.settings import SettingsPage
 
-            self._settings_page = SettingsPage(
+            ctrl = getattr(self, "controller", None)
+            return SettingsPage(
                 self,
-                ai_settings=getattr(getattr(self, "controller", None), "ai_settings", None),
-                preferences=getattr(getattr(self, "controller", None), "preferences", None),
+                ai_settings=getattr(ctrl, "ai_settings", None),
+                preferences=getattr(ctrl, "preferences", None),
             )
-            self._settings_page.setObjectName("settings")
-        return self._settings_page
+
+        return self._get_lazy_page("_settings_page", "settings", _create)
 
     def _get_community_page(self):
-        if self._community_page is None:
-            from software.ui.pages.community import CommunityPage
+        from software.ui.pages.community import CommunityPage
 
-            self._community_page = CommunityPage(self)
-            self._community_page.setObjectName("community")
-        return self._community_page
+        return self._get_lazy_page("_community_page", "community", lambda: CommunityPage(self))
 
     def _get_about_page(self):
-        if self._about_page is None:
-            from software.ui.pages.more.about import AboutPage
+        from software.ui.pages.more.about import AboutPage
 
-            self._about_page = AboutPage(self)
-            self._about_page.setObjectName("about")
-        return self._about_page
+        return self._get_lazy_page("_about_page", "about", lambda: AboutPage(self))
 
     def _get_donate_page(self):
-        if self._donate_page is None:
-            from software.ui.pages.more.donate import DonatePage
+        from software.ui.pages.more.donate import DonatePage
 
-            self._donate_page = DonatePage(self)
-            self._donate_page.setObjectName("donate")
-        return self._donate_page
+        return self._get_lazy_page("_donate_page", "donate", lambda: DonatePage(self))
 
     def _show_about_menu(self):
         from software.app.app_info import APP_VERSION
 
         menu = RoundMenu(parent=self)
-
         version_action = Action(FluentIcon.INFO, f"SurveyController v{APP_VERSION}")
         version_action.setEnabled(False)
         menu.addAction(version_action)
-
         menu.addSeparator()
 
-        changelog_action = Action(FluentIcon.HISTORY, "更新日志")
-        changelog_action.triggered.connect(self._open_changelog_releases)
-        menu.addAction(changelog_action)
-
-        tutorial_action = Action(FluentIcon.LIBRARY, "使用教程")
-        tutorial_action.triggered.connect(self._open_usage_tutorial)
-        menu.addAction(tutorial_action)
-
-        donate_action = Action(FluentIcon.HEART, "捐助")
-        donate_action.triggered.connect(
-            lambda: self._switch_to_auxiliary_page("捐助", self._get_donate_page())
+        items = (
+            (FluentIcon.HISTORY, "更新日志", self._open_changelog_releases),
+            (FluentIcon.LIBRARY, "使用教程", self._open_usage_tutorial),
+            (
+                FluentIcon.HEART,
+                "捐助",
+                lambda: self._switch_to_auxiliary_page("捐助", self._get_donate_page()),
+            ),
+            (
+                FluentIcon.INFO,
+                "关于",
+                lambda: self._switch_to_auxiliary_page("关于", self._get_about_page()),
+            ),
         )
-        menu.addAction(donate_action)
-
-        about_action = Action(FluentIcon.INFO, "关于")
-        about_action.triggered.connect(
-            lambda: self._switch_to_auxiliary_page("关于", self._get_about_page())
-        )
-        menu.addAction(about_action)
+        for icon, label, handler in items:
+            action = Action(icon, label)
+            action.triggered.connect(handler)
+            menu.addAction(action)
 
         menu.addSeparator()
-
         quit_action = Action(FluentIcon.CLOSE, "退出程序")
         quit_action.triggered.connect(self.close)
         menu.addAction(quit_action)
 
         anchor = self.top_title_bar.more_btn
-        pos = anchor.mapToGlobal(anchor.rect().bottomLeft())
-        menu.exec(pos, aniType=MenuAnimationType.DROP_DOWN)
+        menu.exec(
+            anchor.mapToGlobal(anchor.rect().bottomLeft()), aniType=MenuAnimationType.DROP_DOWN
+        )
 
     def _open_changelog_releases(self) -> None:
         from software.app.project_links import GITHUB_RELEASES_PAGE_URL

@@ -21,6 +21,16 @@ from software.providers.contracts import (
     ProviderSubmissionResult,
 )
 
+_LOCAL_URL = "https://www.wjx.cn/vm/local.aspx"
+_OK = ProviderSubmissionResult(provider="wjx", submitted=True)
+
+
+def _make_run(
+    *, initial: int = 0, **config_kwargs
+) -> tuple[AsyncRuntimeEngine, ExecutionConfig, ExecutionState]:
+    config = ExecutionConfig(url=_LOCAL_URL, **config_kwargs)
+    return AsyncRuntimeEngine(), config, ExecutionState(config=config, cur_num=initial)
+
 
 @pytest.mark.parametrize(
     ("target", "workers", "initial", "failures"),
@@ -30,57 +40,38 @@ from software.providers.contracts import (
 async def test_submission_budget_bounds_accepted_requests(
     monkeypatch, target: int, workers: int, initial: int, failures: int
 ) -> None:
-    engine = AsyncRuntimeEngine()
-    config = ExecutionConfig(
-        num_threads=workers,
-        target_num=target,
-        url="https://www.wjx.cn/vm/local.aspx",
-    )
-    state = ExecutionState(config=config, cur_num=initial)
-    attempts = []
-    accepted = []
+    engine, config, state = _make_run(num_threads=workers, target_num=target, initial=initial)
+    attempts, accepted = [], []
 
-    async def fill(*args, **kwargs):
-        await kwargs["submit_proxy_lease_factory"]()
-        attempt = len(attempts)
-        attempts.append(kwargs["thread_name"])
+    async def fill(*_a, **kw):
+        await kw["submit_proxy_lease_factory"]()
+        idx = len(attempts)
+        attempts.append(kw["thread_name"])
         await asyncio.sleep(0)
-        if attempt < failures:
+        if idx < failures:
             raise RuntimeError("本地模拟提交失败")
-        accepted.append(kwargs["thread_name"])
-        return ProviderSubmissionResult(provider="wjx", submitted=True)
+        accepted.append(kw["thread_name"])
+        return _OK
 
     monkeypatch.setattr(submitter, "fill_survey_http", fill)
-
     await asyncio.wait_for(engine._run(config=config, state=state), timeout=2.0)
-
-    assert len(accepted) == target - initial
-    assert len(attempts) == target - initial + failures
-    assert state.cur_num == target
-    assert state.get_terminal_stop_snapshot()[0] == "target_reached"
-    assert all(not progress.running for progress in state.thread_progress.values())
+    assert len(accepted) == target - initial and len(attempts) == target - initial + failures
+    assert state.cur_num == target and state.get_terminal_stop_snapshot()[0] == "target_reached"
+    assert all(not p.running for p in state.thread_progress.values())
 
 
 @pytest.mark.asyncio
 async def test_inflight_successes_are_committed_after_stop(monkeypatch) -> None:
-    engine = AsyncRuntimeEngine()
-    config = ExecutionConfig(
-        num_threads=2,
-        target_num=3,
-        url="https://www.wjx.cn/vm/local.aspx",
-    )
-    state = ExecutionState(config=config)
-    all_started = asyncio.Event()
-    release_responses = asyncio.Event()
-    requests = []
+    engine, config, state = _make_run(num_threads=2, target_num=3)
+    all_started, release_responses, requests = asyncio.Event(), asyncio.Event(), []
 
-    async def fill(*args, **kwargs):
-        await kwargs["submit_proxy_lease_factory"]()
-        requests.append(kwargs["thread_name"])
+    async def fill(*_a, **kw):
+        await kw["submit_proxy_lease_factory"]()
+        requests.append(kw["thread_name"])
         if len(requests) == 2:
             all_started.set()
         await release_responses.wait()
-        return ProviderSubmissionResult(provider="wjx", submitted=True)
+        return _OK
 
     monkeypatch.setattr(submitter, "fill_survey_http", fill)
     run = asyncio.create_task(engine._run(config=config, state=state))
@@ -96,36 +87,31 @@ async def test_inflight_successes_are_committed_after_stop(monkeypatch) -> None:
         if not run.done():
             run.cancel()
         await asyncio.gather(run, return_exceptions=True)
-
-    assert len(requests) == 2
-    assert state.cur_num == 2
-    assert state.get_terminal_stop_snapshot()[0] == "user_stopped"
+    assert (
+        len(requests) == 2
+        and state.cur_num == 2
+        and state.get_terminal_stop_snapshot()[0] == "user_stopped"
+    )
 
 
 @pytest.mark.asyncio
 async def test_connection_timeout_retries_even_with_business_failure_threshold_one(
     monkeypatch,
 ) -> None:
-    engine = AsyncRuntimeEngine()
-    config = ExecutionConfig(
-        num_threads=1,
-        target_num=1,
-        stop_on_fail_enabled=True,
-        fail_threshold=1,
-        url="https://www.wjx.cn/vm/local.aspx",
+    engine, config, state = _make_run(
+        num_threads=1, target_num=1, stop_on_fail_enabled=True, fail_threshold=1
     )
-    state = ExecutionState(config=config)
     attempts = 0
 
-    async def post(url, **_kwargs):
+    async def post(url, **_kw):
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             raise httpx.ConnectTimeout("")
         return httpx.Response(200, request=httpx.Request("POST", url))
 
-    async def fill(*args, **kwargs):
-        await kwargs["submit_proxy_lease_factory"]()
+    async def fill(*_a, **kw):
+        await kw["submit_proxy_lease_factory"]()
         try:
             await post_submission(post, config.url)
         except httpx.TransportError as exc:
@@ -134,14 +120,15 @@ async def test_connection_timeout_retries_even_with_business_failure_threshold_o
                 submitted=False,
                 failure=ProviderFailure("wjx", ProviderErrorCategory.NETWORK, str(exc), exc),
             )
-        return ProviderSubmissionResult(provider="wjx", submitted=True)
+        return _OK
 
     monkeypatch.setattr(submitter, "fill_survey_http", fill)
     await asyncio.wait_for(engine._run(config=config, state=state), timeout=5)
-
-    assert attempts == 2
-    assert state.cur_num == 1
-    assert state.get_terminal_stop_snapshot()[0] == "target_reached"
+    assert (
+        attempts == 2
+        and state.cur_num == 1
+        and state.get_terminal_stop_snapshot()[0] == "target_reached"
+    )
 
 
 @pytest.mark.asyncio
@@ -156,52 +143,43 @@ async def test_connection_timeout_retries_even_with_business_failure_threshold_o
 async def test_unknown_submission_stops_only_after_five_consecutive_drops(
     monkeypatch, outcomes, target, terminal
 ) -> None:
-    engine = AsyncRuntimeEngine()
-    config = ExecutionConfig(
+    engine, config, state = _make_run(
         num_threads=1,
         target_num=target,
         stop_on_fail_enabled=terminal == "target_reached",
         fail_threshold=1,
-        url="https://www.wjx.cn/vm/local.aspx",
     )
-    state = ExecutionState(config=config)
-    attempts = []
-    posts = []
+    attempts, posts = [], []
 
-    async def fill(*args, **kwargs):
-        await kwargs["submit_proxy_lease_factory"]()
+    async def fill(*_a, **kw):
+        await kw["submit_proxy_lease_factory"]()
         outcome = outcomes[len(attempts)]
         attempts.append(outcome)
 
-        async def post(url, **_kwargs):
+        async def post(url, **_kw):
             posts.append(outcome)
             if not outcome:
                 raise httpx.ReadTimeout("response lost")
             return httpx.Response(200, request=httpx.Request("POST", url))
 
-        await post_submission(post, config.url, stop_signal=kwargs["stop_signal"])
-        return ProviderSubmissionResult(provider="wjx", submitted=True)
+        await post_submission(post, config.url, stop_signal=kw["stop_signal"])
+        return _OK
 
     monkeypatch.setattr(submitter, "fill_survey_http", fill)
     await asyncio.wait_for(engine._run(config=config, state=state), timeout=2.0)
-
     assert attempts == (outcomes[:5] if terminal == "submission_result_unknown" else outcomes)
-    assert posts == [outcome for outcome in attempts for _ in range(1 if outcome else 4)]
-    assert state.cur_num == sum(attempts)
-    assert state.get_terminal_stop_snapshot()[0] == terminal
+    assert posts == [o for o in attempts for _ in range(1 if o else 4)]
+    assert state.cur_num == sum(attempts) and state.get_terminal_stop_snapshot()[0] == terminal
 
 
 @pytest.mark.asyncio
 async def test_unknown_submission_limit_is_shared_by_parallel_slots(monkeypatch) -> None:
-    engine = AsyncRuntimeEngine()
-    config = ExecutionConfig(num_threads=2, target_num=10, url="https://www.wjx.cn/vm/local.aspx")
-    state = ExecutionState(config=config)
-    both_started = asyncio.Event()
-    attempts = []
+    engine, config, state = _make_run(num_threads=2, target_num=10)
+    both_started, attempts = asyncio.Event(), []
 
-    async def fill(_config, _state, **kwargs):
-        await kwargs["submit_proxy_lease_factory"]()
-        attempts.append(kwargs["thread_name"])
+    async def fill(_c, _s, **kw):
+        await kw["submit_proxy_lease_factory"]()
+        attempts.append(kw["thread_name"])
         if len(attempts) >= 2:
             both_started.set()
         await both_started.wait()
@@ -209,62 +187,54 @@ async def test_unknown_submission_limit_is_shared_by_parallel_slots(monkeypatch)
 
     monkeypatch.setattr(submitter, "fill_survey_http", fill)
     await asyncio.wait_for(engine._run(config=config, state=state), timeout=2.0)
-
-    assert set(attempts) == {"Slot-1", "Slot-2"}
-    assert 5 <= len(attempts) <= 6
-    assert state.consecutive_unknown_submissions == 5
-    assert state.get_terminal_stop_snapshot()[0] == "submission_result_unknown"
+    assert set(attempts) == {"Slot-1", "Slot-2"} and 5 <= len(attempts) <= 6
+    assert (
+        state.consecutive_unknown_submissions == 5
+        and state.get_terminal_stop_snapshot()[0] == "submission_result_unknown"
+    )
 
 
 @pytest.mark.asyncio
 async def test_unknown_submission_releases_joint_quota_for_next_round(monkeypatch) -> None:
-    engine = AsyncRuntimeEngine()
-    config = ExecutionConfig(target_num=1, url="https://www.wjx.cn/vm/local.aspx")
-    state = ExecutionState(config=config)
+    engine, config, state = _make_run(target_num=1)
     attempts = []
 
-    async def fill(_config, _state, **kwargs):
-        await kwargs["submit_proxy_lease_factory"]()
-        attempts.append(state.peek_reserved_joint_sample(kwargs["thread_name"]))
+    async def fill(_c, _s, **kw):
+        await kw["submit_proxy_lease_factory"]()
+        attempts.append(state.peek_reserved_joint_sample(kw["thread_name"]))
         if len(attempts) == 1:
             raise httpx.ReadTimeout("response lost")
-        return ProviderSubmissionResult(provider="wjx", submitted=True)
+        return _OK
 
     monkeypatch.setattr(
         async_round_resources,
         "ensure_joint_psychometric_answer_plan",
-        lambda _config: SimpleNamespace(sample_count=1),
+        lambda _c: SimpleNamespace(sample_count=1),
     )
     monkeypatch.setattr(submitter, "fill_survey_http", fill)
     await asyncio.wait_for(engine._run(config=config, state=state), timeout=2.0)
-
-    assert attempts == [0, 0]
-    assert state.cur_num == 1
-    assert state.get_terminal_stop_snapshot()[0] == "target_reached"
+    assert (
+        attempts == [0, 0]
+        and state.cur_num == 1
+        and state.get_terminal_stop_snapshot()[0] == "target_reached"
+    )
 
 
 def test_stop_wakes_runner_waiting_for_submit_interval(monkeypatch) -> None:
-    engine = AsyncRuntimeEngine()
-    config = ExecutionConfig(
-        num_threads=1,
-        target_num=2,
-        submit_interval_range_seconds=(60, 60),
-        url="https://www.wjx.cn/vm/local.aspx",
+    engine, config, state = _make_run(
+        num_threads=1, target_num=2, submit_interval_range_seconds=(60, 60)
     )
-    state = ExecutionState(config=config)
-    waiting_dispatch = threading.Event()
-    requests = []
-    original_acquire = AsyncScheduler.acquire
+    waiting_dispatch, requests, orig_acquire = threading.Event(), [], AsyncScheduler.acquire
 
     async def acquire(scheduler):
         if state.cur_num == 1:
             waiting_dispatch.set()
-        return await original_acquire(scheduler)
+        return await orig_acquire(scheduler)
 
-    async def fill(*args, **kwargs):
-        await kwargs["submit_proxy_lease_factory"]()
-        requests.append(kwargs["thread_name"])
-        return ProviderSubmissionResult(provider="wjx", submitted=True)
+    async def fill(*_a, **kw):
+        await kw["submit_proxy_lease_factory"]()
+        requests.append(kw["thread_name"])
+        return _OK
 
     monkeypatch.setattr(AsyncScheduler, "acquire", acquire)
     monkeypatch.setattr(submitter, "fill_survey_http", fill)
@@ -275,37 +245,38 @@ def test_stop_wakes_runner_waiting_for_submit_interval(monkeypatch) -> None:
         future.result(timeout=0.2)
     finally:
         engine.shutdown(timeout=0.2)
-
-    assert requests == ["Slot-1"]
-    assert state.cur_num == 1
-    assert not state.thread_progress["Slot-1"].running
+    assert (
+        requests == ["Slot-1"]
+        and state.cur_num == 1
+        and not state.thread_progress["Slot-1"].running
+    )
 
 
 @pytest.mark.parametrize("cancel_at", ["", "acquire", "cleanup"])
 @pytest.mark.asyncio
 async def test_dispatch_wait_retires_token_when_stop_or_cancel_wins(monkeypatch, cancel_at) -> None:
     existing_tasks = set(asyncio.all_tasks())
-    config = ExecutionConfig(url="https://www.wjx.cn/vm/local.aspx", target_num=2)
-    state = ExecutionState(config=config)
-    stop_event = asyncio.Event()
-    context = AsyncRunContext(state=state, stop_event=stop_event, pause_event=asyncio.Event())
+    config = ExecutionConfig(url=_LOCAL_URL, target_num=2)
+    state, stop_event = ExecutionState(config=config), asyncio.Event()
     scheduler = AsyncScheduler(concurrency=1)
     runner = AsyncSlotRunner(
         slot_id=1,
         config=config,
         state=state,
-        run_context=context,
+        run_context=AsyncRunContext(
+            state=state, stop_event=stop_event, pause_event=asyncio.Event()
+        ),
         scheduler=scheduler,
     )
-    acquired = asyncio.Event()
-    requests = []
-    releases = []
-    original_acquire = scheduler.acquire
-    original_release = scheduler.release
-    original_stop_wait = stop_event.wait
+    acquired, requests, releases = asyncio.Event(), [], []
+    orig_acquire, orig_release, orig_stop_wait = (
+        scheduler.acquire,
+        scheduler.release,
+        stop_event.wait,
+    )
 
     async def acquire():
-        token_id = await original_acquire()
+        token_id = await orig_acquire()
         acquired.set()
         if cancel_at == "acquire":
             task.cancel()
@@ -315,18 +286,18 @@ async def test_dispatch_wait_retires_token_when_stop_or_cancel_wins(monkeypatch,
 
     async def wait_for_stop():
         try:
-            await original_stop_wait()
+            await orig_stop_wait()
         finally:
             task.cancel()
 
-    async def release(token_id, **kwargs):
-        releases.append((token_id, kwargs["requeue"]))
-        await original_release(token_id, **kwargs)
+    async def release(token_id, **kw):
+        releases.append((token_id, kw["requeue"]))
+        await orig_release(token_id, **kw)
 
-    async def fill(*args, **kwargs):
-        await kwargs["submit_proxy_lease_factory"]()
-        requests.append(kwargs["thread_name"])
-        return ProviderSubmissionResult(provider="wjx", submitted=True)
+    async def fill(*_a, **kw):
+        await kw["submit_proxy_lease_factory"]()
+        requests.append(kw["thread_name"])
+        return _OK
 
     monkeypatch.setattr(scheduler, "acquire", acquire)
     monkeypatch.setattr(scheduler, "release", release)
@@ -346,7 +317,8 @@ async def test_dispatch_wait_retires_token_when_stop_or_cancel_wins(monkeypatch,
             task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         await scheduler.close()
-
-    assert requests == []
-    assert releases == [(0, False)]
-    assert not (set(asyncio.all_tasks()) - existing_tasks)
+    assert (
+        requests == []
+        and releases == [(0, False)]
+        and not (set(asyncio.all_tasks()) - existing_tasks)
+    )

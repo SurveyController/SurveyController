@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QEvent, QSignalBlocker, Qt, Signal, Slot
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+from PySide6.QtWidgets import QWidget
 from surveycore.core.reverse_fill.schema import REVERSE_FILL_FORMAT_AUTO, ReverseFillSpec
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
 
@@ -42,6 +42,7 @@ from software.ui.pages.workbench.reverse_fill.preview import (
 )
 from software.ui.pages.workbench.reverse_fill.workspace_panel import ReverseFillWorkspacePanel
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
+from software.ui.pages.workbench.shared.layout_helpers import vbox
 from software.ui.pages.workbench.shared.run_feedback import (
     get_completion_notified,
     init_run_feedback_state,
@@ -61,23 +62,19 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
     readinessChanged = Signal(bool, int)
     proceedRequested = Signal(int)
 
-    def __init__(
-        self,
-        controller: RunController,
-        parent: QWidget | None = None,
-    ) -> None:
+    def __init__(self, controller: RunController, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.controller = controller
         self._questions_info: list[SurveyQuestionMeta] = []
         self._question_entries: list[Any] = []
-        self._survey_provider: str = ""
-        self._survey_title: str = ""
-        self._parsed_url: str = ""
-        self._source_path: str = ""
-        self._selected_format_value: str = REVERSE_FILL_FORMAT_AUTO
-        self._start_row_value: int = 1
+        self._survey_provider = ""
+        self._survey_title = ""
+        self._parsed_url = ""
+        self._source_path = ""
+        self._selected_format_value = REVERSE_FILL_FORMAT_AUTO
+        self._start_row_value = 1
         self._last_spec: ReverseFillSpec | None = None
-        self._last_error: str = ""
+        self._last_error = ""
         self._open_wizard_handler: Callable[[list[int]], None] | None = None
         self._run_coordinator: Any | None = None
         self._issue_question_nums: list[int] = []
@@ -97,7 +94,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self.setAutoFillBackground(False)
 
         self._build_ui()
-        self._bind_events()
+        bind_reverse_fill_events(self)
         self._preview_dispatcher.finished.connect(self._on_preview_ready)
         self._preview_dispatcher.progress.connect(self._on_preview_progress)
         self.destroyed.connect(self._on_destroyed)
@@ -106,17 +103,12 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self._sync_start_button_state()
 
     def _build_ui(self) -> None:
-        root_layout = QVBoxLayout(self)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
-
         self.main_stack = HorizontalSlideStackedWidget(self)
         apply_transparent_stacked_widget(self.main_stack)
-        root_layout.addWidget(self.main_stack, 1)
+        vbox(self, margins=0, spacing=0, items=((self.main_stack, 1),))
 
         self.entry_panel = ReverseFillEntryPanel(self.main_stack)
         self.workspace_panel = ReverseFillWorkspacePanel(self.main_stack)
-
         self.main_stack.addWidget(self.entry_panel)
         self.main_stack.addWidget(self.workspace_panel)
 
@@ -135,14 +127,10 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
 
         for widget in self._link_entry_widgets:
             widget.installEventFilter(self)
-
         self._file_drop_widgets = self.workspace_panel.drop_widgets()
         for widget in self._file_drop_widgets:
             widget.setAcceptDrops(True)
             widget.installEventFilter(self)
-
-    def _bind_events(self) -> None:
-        bind_reverse_fill_events(self)
 
     def _on_destroyed(self) -> None:
         self._preview_cancellation.cancel_current()
@@ -189,11 +177,11 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self._source_path = str(cfg.reverse_fill_source_path or "").strip()
         self._start_row_value = max(1, int(cfg.reverse_fill_start_row or 1))
         self.workspace_panel.set_start_row_value(self._start_row_value)
-
         selected_format = str(cfg.reverse_fill_format or REVERSE_FILL_FORMAT_AUTO)
-        valid_formats = {value for value, _label in FORMAT_CHOICES}
         self._selected_format_value = (
-            selected_format if selected_format in valid_formats else REVERSE_FILL_FORMAT_AUTO
+            selected_format
+            if selected_format in {v for v, _label in FORMAT_CHOICES}
+            else REVERSE_FILL_FORMAT_AUTO
         )
         self.workspace_panel.set_format_value(self._selected_format_value)
         self._refresh_preview()
@@ -202,44 +190,32 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         return str(self._selected_format_value or REVERSE_FILL_FORMAT_AUTO)
 
     def eventFilter(self, watched, event):
-        if watched in getattr(self, "_file_drop_widgets", ()):
-            if event.type() == QEvent.Type.DragEnter:
-                if not self._context_ready():
-                    return False
-                if isinstance(event, QDragEnterEvent) and self._mime_has_excel_file(event):
+        in_file_drop = watched in getattr(self, "_file_drop_widgets", ())
+        in_link_entry = watched in getattr(self, "_link_entry_widgets", ())
+        if in_file_drop or in_link_entry:
+            etype = event.type()
+            if etype == QEvent.Type.DragEnter:
+                if (
+                    self._context_ready()
+                    and isinstance(event, QDragEnterEvent)
+                    and self._mime_has_excel_file(event)
+                ):
                     event.acceptProposedAction()
                     return True
-                return False
-            if event.type() == QEvent.Type.Drop:
-                if not self._context_ready():
+                if in_file_drop:
                     return False
-                if isinstance(event, QDropEvent):
-                    file_path = self._extract_excel_path_from_drop(event)
-                    if file_path:
-                        self._apply_excel_source_path(file_path)
-                        event.acceptProposedAction()
-                        return True
-                return False
-
-        if watched in getattr(self, "_link_entry_widgets", ()):
-            if event.type() == QEvent.Type.DragEnter and (
-                isinstance(event, QDragEnterEvent)
-                and self._context_ready()
-                and self._mime_has_excel_file(event)
-            ):
-                event.acceptProposedAction()
-                return True
-            if event.type() == QEvent.Type.Drop and (
-                isinstance(event, QDropEvent)
-                and self._context_ready()
-                and self._mime_has_excel_file(event)
-            ):
-                file_path = self._extract_excel_path_from_drop(event)
-                if file_path:
+            elif etype == QEvent.Type.Drop:
+                if (
+                    self._context_ready()
+                    and isinstance(event, QDropEvent)
+                    and (in_file_drop or self._mime_has_excel_file(event))
+                    and (file_path := self._extract_excel_path_from_drop(event))
+                ):
                     self._apply_excel_source_path(file_path)
                     event.acceptProposedAction()
                     return True
-
+                if in_file_drop:
+                    return False
         return super().eventFilter(watched, event)
 
     def _toast(
@@ -261,70 +237,53 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
     def _has_question_entries(self) -> bool:
         try:
             coordinator = getattr(self, "_run_coordinator", None)
-            if coordinator is not None:
-                return bool(coordinator.has_question_entries())
+            return bool(coordinator.has_question_entries()) if coordinator is not None else False
         except Exception:
-            pass
-        return False
+            return False
 
     def _has_excel_source_path(self) -> bool:
         return bool(str(self._source_path or "").strip())
 
-    def _sync_start_button_state(self, running: bool | None = None) -> None:
-        if running is None:
-            running = bool(getattr(self.controller, "running", False))
-        spec = self._last_spec
-        blocking_count = (
-            int(getattr(spec, "blocking_issue_count", 0) or 0) if spec is not None else 0
-        )
-        target_num = int(getattr(spec, "target_num", 0) or 0) if spec is not None else 0
-        enabled = (
-            (not bool(running))
-            and not self._preview_in_flight
-            and spec is not None
-            and blocking_count == 0
-            and target_num > 0
-            and self._has_question_entries()
-            and self._has_excel_source_path()
-        )
-        self.workspace_panel.start_btn.setEnabled(enabled)
-
-        if bool(running):
-            self.workspace_panel.footer_hint_label.setText("任务执行中")
-        elif self._preview_in_flight:
-            self.workspace_panel.footer_hint_label.setText("正在校验 Excel 数据")
-        elif not self._has_excel_source_path():
-            self.workspace_panel.footer_hint_label.setText("请选择问卷星导出的 Excel 文件")
-        elif spec is None:
-            self.workspace_panel.footer_hint_label.setText(self._last_error or "等待校验结果")
-        elif blocking_count > 0:
-            self.workspace_panel.footer_hint_label.setText("存在阻塞项，请先处理异常后再开始执行")
-        elif target_num <= 0:
-            self.workspace_panel.footer_hint_label.setText("没有可提交的有效样本行")
-        else:
-            self.workspace_panel.footer_hint_label.setText(f"准备就绪，将提交 {target_num} 份问卷")
-        self.readinessChanged.emit(bool(enabled), int(target_num if enabled else 0))
-
     def is_ready_for_run(self) -> bool:
         spec = self._last_spec
-        blocking_count = (
-            int(getattr(spec, "blocking_issue_count", 0) or 0) if spec is not None else 0
-        )
-        target_num = int(getattr(spec, "target_num", 0) or 0) if spec is not None else 0
         return (
             not self._preview_in_flight
             and spec is not None
-            and blocking_count == 0
-            and target_num > 0
+            and int(getattr(spec, "blocking_issue_count", 0) or 0) == 0
+            and int(getattr(spec, "target_num", 0) or 0) > 0
             and self._has_question_entries()
             and self._has_excel_source_path()
         )
 
-    def current_target_num(self) -> int:
+    def _sync_start_button_state(self, running: bool | None = None) -> None:
+        is_running = bool(
+            getattr(self.controller, "running", False) if running is None else running
+        )
         spec = self._last_spec
-        if spec is None:
-            return 0
-        return max(0, int(getattr(spec, "target_num", 0) or 0))
+        blocking = int(getattr(spec, "blocking_issue_count", 0) or 0) if spec is not None else 0
+        target_num = int(getattr(spec, "target_num", 0) or 0) if spec is not None else 0
+        enabled = (not is_running) and self.is_ready_for_run()
+        self.workspace_panel.start_btn.setEnabled(enabled)
+
+        if is_running:
+            hint = "任务执行中"
+        elif self._preview_in_flight:
+            hint = "正在校验 Excel 数据"
+        elif not self._has_excel_source_path():
+            hint = "请选择问卷星导出的 Excel 文件"
+        elif spec is None:
+            hint = self._last_error or "等待校验结果"
+        elif blocking > 0:
+            hint = "存在阻塞项，请先处理异常后再开始执行"
+        elif target_num <= 0:
+            hint = "没有可提交的有效样本行"
+        else:
+            hint = f"准备就绪，将提交 {target_num} 份问卷"
+        self.workspace_panel.footer_hint_label.setText(hint)
+        self.readinessChanged.emit(enabled, int(target_num if enabled else 0))
+
+    def current_target_num(self) -> int:
+        return max(0, int(getattr(self._last_spec, "target_num", 0) or 0))
 
     def reset_run_progress(self) -> None:
         set_last_progress(self, 0)
@@ -334,15 +293,9 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         if str(text or "").strip() == "正在初始化":
             set_last_progress(self, 0)
             return
-        progress = 0
-        if int(target or 0) > 0:
-            progress = min(100, int((int(current or 0) / max(int(target or 0), 1)) * 100))
-        set_last_progress(self, progress)
-        if (
-            int(target or 0) > 0
-            and int(current or 0) >= int(target or 0)
-            and not get_completion_notified(self)
-        ):
+        tgt, cur = int(target or 0), int(current or 0)
+        set_last_progress(self, min(100, int((cur / max(tgt, 1)) * 100)) if tgt > 0 else 0)
+        if tgt > 0 and cur >= tgt and not get_completion_notified(self):
             set_completion_notified(self, True)
 
     def on_run_state_changed(self, running: bool) -> None:
@@ -352,27 +305,19 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self._sync_start_button_state(running=running)
 
     def on_pause_state_changed(self, paused: bool, reason: str = "") -> None:
-        if not getattr(self.controller, "running", False):
-            return
-        if paused:
-            msg = f"已暂停：{reason}" if reason else "已暂停"
-            self._toast(msg, "warning", 2200)
+        if getattr(self.controller, "running", False) and paused:
+            self._toast(f"已暂停：{reason}" if reason else "已暂停", "warning", 2200)
 
     def _on_proceed_clicked(self) -> None:
-        if not validate_reverse_fill_start_url(self):
-            return
-        if not prepare_reverse_fill_start_target(self):
-            return
-        self.proceedRequested.emit(self.current_target_num())
+        if validate_reverse_fill_start_url(self) and prepare_reverse_fill_start_target(self):
+            self.proceedRequested.emit(self.current_target_num())
 
     def _context_ready(self) -> bool:
-        provider = normalize_survey_provider(self._survey_provider, default="")
-        current_url = self.url_edit.text().strip()
         return (
-            provider == SURVEY_PROVIDER_WJX
+            normalize_survey_provider(self._survey_provider, default="") == SURVEY_PROVIDER_WJX
             and bool(self._questions_info)
             and bool(self._parsed_url)
-            and current_url == self._parsed_url
+            and self.url_edit.text().strip() == self._parsed_url
         )
 
     def _browse_excel_file(self) -> None:
@@ -418,13 +363,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         refresh_preview(self)
 
     @Slot(int, object, str, bool)
-    def _on_preview_ready(
-        self,
-        ticket: int,
-        spec: object,
-        error: str,
-        cancelled: bool,
-    ) -> None:
+    def _on_preview_ready(self, ticket: int, spec: object, error: str, cancelled: bool) -> None:
         preview_ready(self, ticket, cast(ReverseFillSpec | None, spec), error, cancelled)
 
     @Slot(int, str, int, int)

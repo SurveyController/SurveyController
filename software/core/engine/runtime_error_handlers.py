@@ -26,26 +26,19 @@ def handle_ai_runtime_error(
     stop_policy: Any,
     state: ExecutionState,
 ) -> bool:
-    _ = state
-    if is_ai_timeout_runtime_error(exc):
+    del state
+    is_timeout = is_ai_timeout_runtime_error(exc)
+    if is_timeout:
         logging.warning("AI 调用超时，本轮丢弃并继续下一轮：%s", exc)
-        status_text = "AI超时"
-        log_message = (
-            f"AI调用超时，本轮按失败处理；连续达到 {AI_FILL_FAIL_THRESHOLD} 次才停止：{exc}"
-        )
     else:
         logging.warning("AI 填空失败，本轮丢弃并继续下一轮：%s", exc, exc_info=True)
-        status_text = "AI失败"
-        log_message = (
-            f"AI填空失败，本轮按失败处理；连续达到 {AI_FILL_FAIL_THRESHOLD} 次才停止：{exc}"
-        )
-
+    label = "AI调用超时" if is_timeout else "AI填空失败"
     stopped = stop_policy.record_failure(
         stop_signal,
         thread_name=thread_name,
         failure_reason=FailureReason.FILL_FAILED,
-        status_text=status_text,
-        log_message=log_message,
+        status_text="AI超时" if is_timeout else "AI失败",
+        log_message=f"{label}，本轮按失败处理；连续达到 {AI_FILL_FAIL_THRESHOLD} 次才停止：{exc}",
         threshold_override=AI_FILL_FAIL_THRESHOLD,
         terminal_stop_category="ai_unstable",
         force_stop_when_threshold_reached=True,
@@ -56,6 +49,38 @@ def handle_ai_runtime_error(
     return bool(stopped)
 
 
+def _stop_on_terminal_error(
+    exc: BaseException,
+    stop_signal: StopSignalLike,
+    *,
+    thread_name: str,
+    state: ExecutionState,
+    default_message: str,
+    warn_label: str,
+    status_text: str,
+    context_label: str,
+    category: str,
+    failure_reason: FailureReason,
+) -> bool:
+    message = str(exc or "").strip() or default_message
+    logging.warning("会话[%s]%s：%s", thread_name, warn_label, message)
+    for action, suffix in (
+        (lambda: state.release_joint_sample(thread_name), "释放联合信效度样本槽位失败"),
+        (lambda: state.release_reverse_fill_sample(thread_name, requeue=True), "回收反填样本失败"),
+        (
+            lambda: state.increment_thread_fail(thread_name, status_text=status_text),
+            "更新线程状态失败",
+        ),
+    ):
+        try:
+            action()
+        except Exception:
+            logging.info("%s%s", context_label, suffix, exc_info=True)
+    state.mark_terminal_stop(category, failure_reason=failure_reason.value, message=message)
+    stop_signal.set()
+    return True
+
+
 def handle_submission_verification_error(
     exc: SubmissionVerificationRequiredError,
     stop_signal: StopSignalLike,
@@ -63,27 +88,18 @@ def handle_submission_verification_error(
     thread_name: str,
     state: ExecutionState,
 ) -> bool:
-    message = str(exc or "").strip() or "提交触发智能验证，请启用随机 IP 后再试"
-    logging.warning("会话[%s]触发提交智能验证：%s", thread_name, message)
-    try:
-        state.release_joint_sample(thread_name)
-    except Exception:
-        logging.info("智能验证停止时释放联合信效度样本槽位失败", exc_info=True)
-    try:
-        state.release_reverse_fill_sample(thread_name, requeue=True)
-    except Exception:
-        logging.info("智能验证停止时回收反填样本失败", exc_info=True)
-    try:
-        state.increment_thread_fail(thread_name, status_text="触发智能验证")
-    except Exception:
-        logging.info("智能验证停止时更新线程状态失败", exc_info=True)
-    state.mark_terminal_stop(
-        SUBMISSION_VERIFICATION_STOP_CATEGORY,
-        failure_reason=FailureReason.SUBMISSION_VERIFICATION_REQUIRED.value,
-        message=message,
+    return _stop_on_terminal_error(
+        exc,
+        stop_signal,
+        thread_name=thread_name,
+        state=state,
+        default_message="提交触发智能验证，请启用随机 IP 后再试",
+        warn_label="触发提交智能验证",
+        status_text="触发智能验证",
+        context_label="智能验证停止时",
+        category=SUBMISSION_VERIFICATION_STOP_CATEGORY,
+        failure_reason=FailureReason.SUBMISSION_VERIFICATION_REQUIRED,
     )
-    stop_signal.set()
-    return True
 
 
 def handle_survey_provider_unavailable_error(
@@ -93,27 +109,18 @@ def handle_survey_provider_unavailable_error(
     thread_name: str,
     state: ExecutionState,
 ) -> bool:
-    message = str(exc or "").strip() or "问卷当前不可填写"
-    logging.warning("会话[%s]发现问卷不可继续：%s", thread_name, message)
-    try:
-        state.release_joint_sample(thread_name)
-    except Exception:
-        logging.info("问卷不可继续时释放联合信效度样本槽位失败", exc_info=True)
-    try:
-        state.release_reverse_fill_sample(thread_name, requeue=True)
-    except Exception:
-        logging.info("问卷不可继续时回收反填样本失败", exc_info=True)
-    try:
-        state.increment_thread_fail(thread_name, status_text="问卷不可填写")
-    except Exception:
-        logging.info("问卷不可继续时更新线程状态失败", exc_info=True)
-    state.mark_terminal_stop(
-        SURVEY_PROVIDER_UNAVAILABLE_STOP_CATEGORY,
-        failure_reason=FailureReason.SURVEY_PROVIDER_UNAVAILABLE.value,
-        message=message,
+    return _stop_on_terminal_error(
+        exc,
+        stop_signal,
+        thread_name=thread_name,
+        state=state,
+        default_message="问卷当前不可填写",
+        warn_label="发现问卷不可继续",
+        status_text="问卷不可填写",
+        context_label="问卷不可继续时",
+        category=SURVEY_PROVIDER_UNAVAILABLE_STOP_CATEGORY,
+        failure_reason=FailureReason.SURVEY_PROVIDER_UNAVAILABLE,
     )
-    stop_signal.set()
-    return True
 
 
 __all__ = [

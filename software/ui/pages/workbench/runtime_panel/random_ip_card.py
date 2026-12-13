@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import logging
-from typing import cast
+from typing import Any, cast
 
-from PySide6.QtCore import QThread, Signal
-from PySide6.QtWidgets import QGraphicsEffect, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import QThread, QTimer, Signal
+from PySide6.QtWidgets import QGraphicsEffect, QWidget
 from qfluentwidgets import (
     BodyLabel,
     ComboBox,
@@ -15,8 +15,6 @@ from qfluentwidgets import (
     IndicatorPosition,
     InfoBarPosition,
     InfoLevel,
-    LineEdit,
-    PushButton,
     SwitchButton,
 )
 
@@ -40,6 +38,14 @@ from software.ui.pages.workbench.runtime_panel.random_ip_workers import (
     _BenefitAreaPrefetchWorker,
     _ProxyApiTestWorker,
 )
+from software.ui.pages.workbench.shared.layout_helpers import (
+    hbox,
+    make_button,
+    make_label,
+    make_line_edit,
+    populate_combo,
+    vbox,
+)
 from software.ui.widgets.searchable_combo_box import SearchableComboBox
 from software.ui.widgets.setting_cards import set_widget_enabled_with_opacity
 
@@ -47,6 +53,7 @@ _MUNICIPALITY_PROVINCE_CODES = {"110000", "120000", "310000", "500000"}
 _PROXY_SOURCE_DEFAULT = "default"
 _PROXY_SOURCE_BENEFIT = "benefit"
 _PROXY_SOURCE_CUSTOM = "custom"
+_VALID_PROXY_SOURCES = {_PROXY_SOURCE_DEFAULT, _PROXY_SOURCE_BENEFIT, _PROXY_SOURCE_CUSTOM}
 
 
 class RandomIPSettingCard(ExpandGroupSettingCard):
@@ -85,101 +92,56 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self.loadingRing.setFixedSize(18, 18)
         self.loadingRing.setStrokeWidth(2)
         self.loadingRing.hide()
-        self.addWidget(self.loadingRing)
-
         self.loadingLabel = BodyLabel("", self)
         self.loadingLabel.hide()
-        self.addWidget(self.loadingLabel)
-
         self.switchButton = SwitchButton(self, IndicatorPosition.RIGHT)
         self.switchButton.setOnText("开")
         self.switchButton.setOffText("关")
-        self.addWidget(self.switchButton)
+        for widget in (self.loadingRing, self.loadingLabel, self.switchButton):
+            self.addWidget(widget)
 
     def _build_group_container(self) -> None:
         self._groupContainer = QWidget(self)
-        layout = QVBoxLayout(self._groupContainer)
-        layout.setContentsMargins(48, 12, 48, 12)
-        layout.setSpacing(12)
+        c = self._groupContainer
 
-        self._build_source_row(layout)
-        self._build_area_row(layout)
-        self._build_benefit_hint(layout)
-        self._build_custom_api_row(layout)
-
-        self.addGroupWidget(self._groupContainer)
-        self.setExpand(True)
-
-    def _build_source_row(self, layout: QVBoxLayout) -> None:
-        source_row = QHBoxLayout()
-        source_row.addWidget(BodyLabel("代理源", self._groupContainer))
-        source_row.addStretch(1)
-
-        self.proxyCombo = ComboBox(self._groupContainer)
-        self.proxyCombo.addItem("默认", userData=_PROXY_SOURCE_DEFAULT)
-        self.proxyCombo.addItem("限时福利", userData=_PROXY_SOURCE_BENEFIT)
-        self.proxyCombo.addItem("自定义", userData=_PROXY_SOURCE_CUSTOM)
-        self.proxyCombo.setMinimumWidth(160)
-        source_row.addWidget(self.proxyCombo)
-        layout.addLayout(source_row)
-
-    def _build_area_row(self, layout: QVBoxLayout) -> None:
-        self.areaRow = QWidget(self._groupContainer)
-        area_layout = QHBoxLayout(self.areaRow)
-        area_layout.setContentsMargins(0, 0, 0, 0)
-        area_layout.addWidget(BodyLabel("指定地区", self.areaRow))
-        area_layout.addStretch(1)
+        self.proxyCombo = populate_combo(
+            ComboBox(c),
+            (
+                ("默认", _PROXY_SOURCE_DEFAULT),
+                ("限时福利", _PROXY_SOURCE_BENEFIT),
+                ("自定义", _PROXY_SOURCE_CUSTOM),
+            ),
+            min_width=160,
+        )
+        self.areaRow = QWidget(c)
         self.provinceCombo = SearchableComboBox(self.areaRow)
         self.cityCombo = SearchableComboBox(self.areaRow)
         self.provinceCombo.setMinimumWidth(130)
         self.cityCombo.setMinimumWidth(150)
-        area_layout.addWidget(self.provinceCombo)
-        area_layout.addWidget(self.cityCombo)
-        layout.addWidget(self.areaRow)
-
-    def _build_benefit_hint(self, layout: QVBoxLayout) -> None:
-        self.benefitHintLabel = BodyLabel(
-            "限时福利源只支持少部分特定城市，如有更高需求请切换至默认或自备代理源",
-            self._groupContainer,
+        hbox(
+            self.areaRow,
+            margins=0,
+            items=(BodyLabel("指定地区", self.areaRow), None, self.provinceCombo, self.cityCombo),
         )
-        self.benefitHintLabel.setWordWrap(True)
+
+        self.benefitHintLabel = make_label(
+            "限时福利源只支持少部分特定城市，如有更高需求请切换至默认或自备代理源",
+            c,
+            word_wrap=True,
+        )
         apply_font(self.benefitHintLabel, px=12)
         apply_warning_text_color(self.benefitHintLabel)
         self.benefitHintLabel.hide()
-        layout.addWidget(self.benefitHintLabel)
 
-    def _build_custom_api_row(self, layout: QVBoxLayout) -> None:
-        self.customApiRow = QWidget(self._groupContainer)
-        api_container_layout = QVBoxLayout(self.customApiRow)
-        api_container_layout.setContentsMargins(0, 0, 0, 0)
-        api_container_layout.setSpacing(6)
-
-        api_header = QHBoxLayout()
-        api_header.setContentsMargins(0, 0, 0, 0)
-        api_header.setSpacing(8)
-        api_header.addWidget(BodyLabel("API 地址", self.customApiRow))
-        api_hint = BodyLabel("*不计费。仅支持json返回格式", self.customApiRow)
-        api_hint.setWordWrap(True)
+        self.customApiRow = QWidget(c)
+        api_hint = make_label("*不计费。仅支持json返回格式", self.customApiRow, word_wrap=True)
         apply_font(api_hint, px=11)
         apply_error_text_color(api_hint)
-        api_header.addWidget(api_hint, 1)
-        api_container_layout.addLayout(api_header)
-
-        api_input_row = QHBoxLayout()
-        api_input_row.setContentsMargins(0, 0, 0, 0)
-        api_input_row.setSpacing(8)
-
-        self.customApiEdit = LineEdit(self.customApiRow)
-        self.customApiEdit.setPlaceholderText("请输入代理api地址")
-        self.customApiEdit.setMinimumWidth(180)
-        api_input_row.addWidget(self.customApiEdit, 1)
-
+        self.customApiEdit = make_line_edit(
+            self.customApiRow, placeholder="请输入代理api地址", min_width=180
+        )
         self.testBtnContainer = QWidget(self.customApiRow)
-        test_layout = QHBoxLayout(self.testBtnContainer)
-        test_layout.setContentsMargins(0, 0, 0, 0)
-        test_layout.setSpacing(4)
-        self.testApiBtn = PushButton("检测", self.testBtnContainer)
-        self.testApiBtn.setFixedWidth(60)
+        self.testApiBtn = make_button("检测", self.testBtnContainer, fixed_width=60)
         self.testApiSpinner = IndeterminateProgressRing(self.testBtnContainer)
         self.testApiSpinner.setFixedSize(20, 20)
         self.testApiSpinner.setStrokeWidth(2)
@@ -188,13 +150,44 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             FluentIcon.INFO, self.testBtnContainer, InfoLevel.INFOAMTION
         )
         self.testApiStatus.hide()
-        for widget in (self.testApiBtn, self.testApiSpinner, self.testApiStatus):
-            test_layout.addWidget(widget)
-        api_input_row.addWidget(self.testBtnContainer)
-        api_container_layout.addLayout(api_input_row)
-
+        hbox(
+            self.testBtnContainer,
+            margins=0,
+            spacing=4,
+            items=(self.testApiBtn, self.testApiSpinner, self.testApiStatus),
+        )
+        vbox(
+            self.customApiRow,
+            margins=0,
+            spacing=6,
+            items=(
+                hbox(
+                    margins=0,
+                    spacing=8,
+                    items=(BodyLabel("API 地址", self.customApiRow), (api_hint, 1)),
+                ),
+                hbox(
+                    margins=0,
+                    spacing=8,
+                    items=((self.customApiEdit, 1), self.testBtnContainer),
+                ),
+            ),
+        )
         self.customApiRow.hide()
-        layout.addWidget(self.customApiRow)
+
+        vbox(
+            c,
+            margins=(48, 12, 48, 12),
+            spacing=12,
+            items=(
+                hbox(items=(BodyLabel("代理源", c), None, self.proxyCombo)),
+                self.areaRow,
+                self.benefitHintLabel,
+                self.customApiRow,
+            ),
+        )
+        self.addGroupWidget(c)
+        self.setExpand(True)
 
     def _bind_events(self) -> None:
         self.provinceCombo.currentIndexChanged.connect(self._on_province_changed)
@@ -204,12 +197,9 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self.switchButton.checkedChanged.connect(self._sync_ip_enabled)
         self.testApiBtn.clicked.connect(self._on_test_api_clicked)
 
-    def _window_parent(self):
-        return self.window() or self
-
     def _toast(self, level: str, message: str, duration: int = 3000) -> None:
         show_message_bar(
-            parent=self._window_parent(),
+            parent=self.window() or self,
             title="",
             message=message,
             level=level,
@@ -219,9 +209,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
 
     def _get_selected_source(self) -> str:
         source = str(self.proxyCombo.currentData() or _PROXY_SOURCE_DEFAULT)
-        if source in {_PROXY_SOURCE_DEFAULT, _PROXY_SOURCE_BENEFIT, _PROXY_SOURCE_CUSTOM}:
-            return source
-        return _PROXY_SOURCE_DEFAULT
+        return source if source in _VALID_PROXY_SOURCES else _PROXY_SOURCE_DEFAULT
 
     @staticmethod
     def _collect_area_codes(area_data: list) -> set[str]:
@@ -229,9 +217,8 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         for province in area_data:
             if not isinstance(province, dict):
                 continue
-            province_code = str(province.get("code") or "")
-            if province_code:
-                codes.add(province_code)
+            if province.get("code"):
+                codes.add(str(province["code"]))
             for city in list(province.get("cities") or []):
                 if isinstance(city, dict) and city.get("code"):
                     codes.add(str(city["code"]))
@@ -243,6 +230,18 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             apply_proxy_source_settings(source, custom_api_url=api_url or None)
         except ValueError:
             apply_proxy_source_settings(source, custom_api_url=None)
+
+    def _start_worker_thread(self, worker: Any, on_finished: Any, on_thread_done: Any) -> QThread:
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(on_finished)
+        worker.finished.connect(thread.quit)
+        worker.finished.connect(worker.deleteLater)
+        thread.finished.connect(thread.deleteLater)
+        thread.finished.connect(on_thread_done)
+        thread.start()
+        return thread
 
     def _on_source_changed(self):
         source = self._get_selected_source()
@@ -266,9 +265,6 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         else:
             self._load_area_options(source)
             self.set_area_code(current_area)
-
-        from PySide6.QtCore import QTimer
-
         QTimer.singleShot(0, self._refreshLayout)
         self.areaOptionsUpdated.emit()
 
@@ -276,16 +272,12 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         if self._benefit_prefetch_running or (self._benefit_prefetch_done and not force_refresh):
             return
         self._benefit_prefetch_running = True
-        self._benefit_prefetch_thread = QThread(self)
         self._benefit_prefetch_worker = _BenefitAreaPrefetchWorker(force_refresh=force_refresh)
-        self._benefit_prefetch_worker.moveToThread(self._benefit_prefetch_thread)
-        self._benefit_prefetch_thread.started.connect(self._benefit_prefetch_worker.run)
-        self._benefit_prefetch_worker.finished.connect(self._on_benefit_prefetch_finished)
-        self._benefit_prefetch_worker.finished.connect(self._benefit_prefetch_thread.quit)
-        self._benefit_prefetch_worker.finished.connect(self._benefit_prefetch_worker.deleteLater)
-        self._benefit_prefetch_thread.finished.connect(self._benefit_prefetch_thread.deleteLater)
-        self._benefit_prefetch_thread.finished.connect(self._on_benefit_prefetch_thread_finished)
-        self._benefit_prefetch_thread.start()
+        self._benefit_prefetch_thread = self._start_worker_thread(
+            self._benefit_prefetch_worker,
+            self._on_benefit_prefetch_finished,
+            self._on_benefit_prefetch_thread_finished,
+        )
 
     def _on_benefit_prefetch_finished(self, success: bool, error: str) -> None:
         self._benefit_prefetch_running = False
@@ -298,9 +290,6 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self._pending_benefit_area_code = None
         self._load_area_options(_PROXY_SOURCE_BENEFIT)
         self.set_area_code(target_area_code)
-
-        from PySide6.QtCore import QTimer
-
         QTimer.singleShot(0, self._refreshLayout)
         self.areaOptionsUpdated.emit()
 
@@ -312,11 +301,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         selected_source = (
             str(source or self._get_selected_source() or _PROXY_SOURCE_DEFAULT).strip().lower()
         )
-        if selected_source not in {
-            _PROXY_SOURCE_DEFAULT,
-            _PROXY_SOURCE_BENEFIT,
-            _PROXY_SOURCE_CUSTOM,
-        }:
+        if selected_source not in _VALID_PROXY_SOURCES:
             selected_source = _PROXY_SOURCE_DEFAULT
         self._area_source = selected_source
         try:
@@ -353,11 +338,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self.cityCombo.clear()
         self.cityCombo.setEnabled(False)
 
-    def _populate_cities(
-        self,
-        province_code: str,
-        preferred_city_code: str | None = None,
-    ) -> None:
+    def _populate_cities(self, province_code: str, preferred_city_code: str | None = None) -> None:
         self.cityCombo.clear()
         is_municipality = province_code in _MUNICIPALITY_PROVINCE_CODES
         is_benefit = self._area_source == _PROXY_SOURCE_BENEFIT
@@ -384,6 +365,13 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             elif is_municipality and self.cityCombo.count() > 0:
                 self.cityCombo.setCurrentIndex(0)
 
+    def _reset_area_selection(self) -> None:
+        self.provinceCombo.setCurrentIndex(0)
+        self.cityCombo.clear()
+        self.cityCombo.setEnabled(False)
+        self._area_updating = False
+        self._apply_area_override("")
+
     def _on_province_changed(self):
         if self._area_updating:
             return
@@ -403,10 +391,9 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
     def _on_city_changed(self):
         if self._area_updating:
             return
-        if not self.cityCombo.isEnabled():
-            self._apply_area_override("")
-            return
-        self._apply_area_override(self.cityCombo.currentData())
+        self._apply_area_override(
+            self.cityCombo.currentData() if self.cityCombo.isEnabled() else ""
+        )
 
     def _apply_area_override(self, area_code: str | None) -> None:
         if self._get_selected_source() == _PROXY_SOURCE_CUSTOM or area_code is None:
@@ -419,8 +406,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             return None
         if self._area_source == _PROXY_SOURCE_BENEFIT and self._benefit_prefetch_running:
             return self._pending_benefit_area_code
-        province_code = self.provinceCombo.currentData()
-        if not province_code:
+        if not self.provinceCombo.currentData():
             return ""
         return str(self.cityCombo.currentData() or "")
 
@@ -434,37 +420,15 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             self._apply_area_override(normalized)
             return
         self._area_updating = True
-        if not normalized:
-            self.provinceCombo.setCurrentIndex(0)
-            self.cityCombo.clear()
-            self.cityCombo.setEnabled(False)
-            self._area_updating = False
-            self._apply_area_override("")
-            return
         province_code = f"{normalized[:2]}0000" if len(normalized) >= 2 else ""
-        if is_benefit and province_code == normalized:
-            self.provinceCombo.setCurrentIndex(0)
-            self.cityCombo.clear()
-            self.cityCombo.setEnabled(False)
-            self._area_updating = False
-            self._apply_area_override("")
-            return
         province_index = self._province_index_by_code.get(province_code)
-        if province_index is None:
-            self.provinceCombo.setCurrentIndex(0)
-            self.cityCombo.clear()
-            self.cityCombo.setEnabled(False)
-            self._area_updating = False
-            self._apply_area_override("")
+        if not normalized or (is_benefit and province_code == normalized) or province_index is None:
+            self._reset_area_selection()
             return
         self.provinceCombo.setCurrentIndex(province_index)
         self._populate_cities(province_code, preferred_city_code=normalized)
         if is_benefit and self.cityCombo.findData(normalized) < 0:
-            self.provinceCombo.setCurrentIndex(0)
-            self.cityCombo.clear()
-            self.cityCombo.setEnabled(False)
-            self._area_updating = False
-            self._apply_area_override("")
+            self._reset_area_selection()
             return
         self._area_updating = False
         self._apply_area_override(self.cityCombo.currentData())
@@ -481,39 +445,28 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self.testApiBtn.hide()
         self.testApiStatus.hide()
         self.testApiSpinner.show()
-
-        self._test_thread = QThread(self)
         self._test_worker = _ProxyApiTestWorker(api_url)
-        self._test_worker.moveToThread(self._test_thread)
-        self._test_thread.started.connect(self._test_worker.run)
-        self._test_worker.finished.connect(self._on_test_finished)
-        self._test_worker.finished.connect(self._test_thread.quit)
-        self._test_worker.finished.connect(self._test_worker.deleteLater)
-        self._test_thread.finished.connect(self._test_thread.deleteLater)
-        self._test_thread.finished.connect(self._on_test_thread_finished)
-        self._test_thread.start()
+        self._test_thread = self._start_worker_thread(
+            self._test_worker, self._on_test_finished, self._on_test_thread_finished
+        )
 
     def _on_test_finished(self, success: bool, error: str, proxies: list):
         self.testApiSpinner.hide()
         self.testApiStatus.show()
-        if success:
-            if error:
-                self.testApiStatus.setIcon(FluentIcon.INFO)
-                self.testApiStatus.setLevel(InfoLevel.WARNING)
-                logging.warning("API检测成功但有警告: %s", error)
-                self._toast("warning", error, duration=5000)
-            else:
-                self.testApiStatus.setIcon(FluentIcon.ACCEPT_MEDIUM)
-                self.testApiStatus.setLevel(InfoLevel.SUCCESS)
-                logging.info("API检测成功，获取到 %s 个代理", len(proxies))
+        if success and not error:
+            self.testApiStatus.setIcon(FluentIcon.ACCEPT_MEDIUM)
+            self.testApiStatus.setLevel(InfoLevel.SUCCESS)
+            logging.info("API检测成功，获取到 %s 个代理", len(proxies))
+        elif success:
+            self.testApiStatus.setIcon(FluentIcon.INFO)
+            self.testApiStatus.setLevel(InfoLevel.WARNING)
+            logging.warning("API检测成功但有警告: %s", error)
+            self._toast("warning", error, duration=5000)
         else:
             self.testApiStatus.setIcon(FluentIcon.CANCEL_MEDIUM)
             self.testApiStatus.setLevel(InfoLevel.ERROR)
             logging.error("API检测失败: %s", error)
             self._toast("error", error, duration=5000)
-
-        from PySide6.QtCore import QTimer
-
         QTimer.singleShot(3000, self._reset_test_button)
 
     def _on_test_thread_finished(self) -> None:

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from software.application.run_parts.preparation_job import PreparationJob
 from software.application.runtime_port import RunRuntimePort
@@ -12,6 +13,13 @@ from software.core.engine.run_phases import PauseReason
 
 if TYPE_CHECKING:
     from software.application.run_service import RunApplicationService
+
+
+def _safe_debug(action: Callable[[], Any], message: str) -> None:
+    try:
+        action()
+    except Exception:
+        logging.debug(message, exc_info=True)
 
 
 class RunLifecycleCoordinator:
@@ -35,20 +43,16 @@ class RunLifecycleCoordinator:
 
         service._last_loaded_config = config
         service._state_store.hydrate_from_config(config, emit=True)
-
-        service.stop_event = threading.Event()
-        stop_signal = service.stop_event
+        stop_signal = threading.Event()
+        service.stop_event = stop_signal
         service._init_gate_stop_event = stop_signal
         service.runtime_port = RunRuntimePort(
             handle_random_ip_submission=service.handle_random_ip_submission,
             lifecycle=service._state_store.lifecycle,
         )
         service._execution_state = None
-        service._paused_state = False
-        service._stopping = False
-        service._terminal_notice_emitted = False
-        service._starting = True
-        service._initializing = True
+        service._paused_state = service._stopping = service._terminal_notice_emitted = False
+        service._starting = service._initializing = True
         service._state_store.apply_runtime_patch(
             {
                 "phase": "initializing",
@@ -68,22 +72,19 @@ class RunLifecycleCoordinator:
                 "terminal_stop": {"category": "", "failure_reason": "", "message": ""},
             }
         )
-        fallback_title = str(service._state_store.get_survey_snapshot().get("survey_title") or "")
         job = PreparationJob(
             preparer=service._execution_preparer,
             config=config,
-            fallback_survey_title=fallback_title,
+            fallback_survey_title=str(
+                service._state_store.get_survey_snapshot().get("survey_title") or ""
+            ),
             stop_signal=stop_signal,
             dispatch=service._dispatch,
             on_prepared=lambda prepared: service._complete_preparation(
-                config,
-                prepared,
-                stop_signal,
+                config, prepared, stop_signal
             ),
             on_failed=lambda detail: service._fail_start(
-                stop_signal,
-                "run_preparation_failed",
-                detail,
+                stop_signal, "run_preparation_failed", detail
             ),
         )
         service._preparation_job = job
@@ -92,24 +93,19 @@ class RunLifecycleCoordinator:
 
     def stop_run(self) -> None:
         service = self._service
-        context = service._execution_state
-        if context is not None:
-            context.mark_terminal_stop(
-                "user_stopped",
-                failure_reason=FailureReason.USER_STOPPED.value,
+        if service._execution_state is not None:
+            service._execution_state.mark_terminal_stop(
+                "user_stopped", failure_reason=FailureReason.USER_STOPPED.value
             )
         if service._starting and not service.running:
-            preparation_job = service._preparation_job
-            if preparation_job is not None:
-                preparation_job.cancel()
+            if service._preparation_job is not None:
+                service._preparation_job.cancel()
             else:
                 service.stop_event.set()
-            gate_stop = service._init_gate_stop_event
-            if gate_stop is not None:
-                gate_stop.set()
+            if service._init_gate_stop_event is not None:
+                service._init_gate_stop_event.set()
             service._prepared_execution_artifacts = None
-            service._starting = False
-            service._initializing = False
+            service._starting = service._initializing = False
             service._state_store.apply_runtime_patch(
                 {
                     "phase": "finished",
@@ -128,22 +124,14 @@ class RunLifecycleCoordinator:
             return
         if not service.running:
             return
-        try:
-            service._async_engine_client.stop_run()
-        except Exception:
-            logging.debug("停止 async-first 内核失败", exc_info=True)
+        _safe_debug(service._async_engine_client.stop_run, "停止 async-first 内核失败")
         service.stop_event.set()
-        gate_stop = service._init_gate_stop_event
-        if gate_stop is not None:
-            gate_stop.set()
-        try:
-            service.runtime_port.resume_run()
-        except Exception:
-            logging.debug("停止时恢复暂停状态失败", exc_info=True)
-        try:
-            service._async_engine_client.resume_run()
-        except Exception:
-            logging.debug("停止时恢复 async-first 内核暂停状态失败", exc_info=True)
+        if service._init_gate_stop_event is not None:
+            service._init_gate_stop_event.set()
+        _safe_debug(service.runtime_port.resume_run, "停止时恢复暂停状态失败")
+        _safe_debug(
+            service._async_engine_client.resume_run, "停止时恢复 async-first 内核暂停状态失败"
+        )
         service._stopping = True
         service._paused_state = False
         service._state_store.apply_runtime_patch(
@@ -169,14 +157,8 @@ class RunLifecycleCoordinator:
         service = self._service
         if not service.running:
             return
-        try:
-            service._async_engine_client.resume_run()
-        except Exception:
-            logging.debug("恢复 async-first 内核运行失败", exc_info=True)
-        try:
-            service.runtime_port.resume_run()
-        except Exception:
-            logging.debug("恢复运行时清除暂停状态失败", exc_info=True)
+        _safe_debug(service._async_engine_client.resume_run, "恢复 async-first 内核运行失败")
+        _safe_debug(service.runtime_port.resume_run, "恢复运行时清除暂停状态失败")
         service._paused_state = False
         service.emit_status_snapshot()
 

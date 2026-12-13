@@ -26,45 +26,38 @@ class DashboardSurveyParseMixin:
         _progress_infobar: Any
 
         def _toast(
-            self,
-            text: str,
-            level: str = "info",
-            duration: int = 2000,
-            show_progress: bool = False,
+            self, text: str, level: str = "info", duration: int = 2000, show_progress: bool = False
         ) -> Any: ...
+
+    def _close_progress_infobar(self, caller: str) -> None:
+        if self._progress_infobar:
+            try:
+                self._progress_infobar.close()
+            except Exception as exc:
+                log_suppressed_exception(
+                    f"{caller}: self._progress_infobar.close()", exc, level=logging.WARNING
+                )
+            self._progress_infobar = None
 
     def _on_parse_clicked(self):
         url = self.url_edit.text().strip()
+        block_reason: tuple[str, str, str] | None = None
         if not url:
-            log_action(
-                "UI",
-                "parse_survey",
-                "parse_btn",
-                "dashboard",
-                result="blocked",
-                level=logging.WARNING,
-                payload={"reason": "empty_url"},
+            block_reason = ("empty_url", "请粘贴问卷链接", "warning")
+        elif not is_supported_survey_url(url):
+            block_reason = (
+                "unsupported_platform",
+                "仅支持问卷星、腾讯问卷与 Credamo 见数链接",
+                "error",
             )
-            self._toast("请粘贴问卷链接", "warning")
-            return
-
-        if not is_supported_survey_url(url):
-            log_action(
-                "UI",
-                "parse_survey",
-                "parse_btn",
-                "dashboard",
-                result="blocked",
-                level=logging.WARNING,
-                payload={"reason": "unsupported_platform"},
-            )
-            self._toast("仅支持问卷星、腾讯问卷与 Credamo 见数链接", "error")
-            return
-
-        provider = detect_survey_provider(url)
-        if not (
-            provider in {SURVEY_PROVIDER_QQ, SURVEY_PROVIDER_CREDAMO} or is_wjx_survey_url(url)
+        elif not (
+            detect_survey_provider(url) in {SURVEY_PROVIDER_QQ, SURVEY_PROVIDER_CREDAMO}
+            or is_wjx_survey_url(url)
         ):
+            block_reason = ("invalid_survey_url", "链接不是可解析的公开问卷", "error")
+
+        if block_reason is not None:
+            reason, message, level = block_reason
             log_action(
                 "UI",
                 "parse_survey",
@@ -72,9 +65,9 @@ class DashboardSurveyParseMixin:
                 "dashboard",
                 result="blocked",
                 level=logging.WARNING,
-                payload={"reason": "invalid_survey_url"},
+                payload={"reason": reason},
             )
-            self._toast("链接不是可解析的公开问卷", "error")
+            self._toast(message, level)
             return
 
         self._toast("正在解析问卷...", "info", duration=-1, show_progress=True)
@@ -90,25 +83,13 @@ class DashboardSurveyParseMixin:
         )
 
     def _on_survey_parsed(self, info: list, title: str):
-
         _ = title
-
-        if self._progress_infobar:
-            try:
-                self._progress_infobar.close()
-            except Exception as exc:
-                log_suppressed_exception(
-                    "_on_survey_parsed: self._progress_infobar.close()",
-                    exc,
-                    level=logging.WARNING,
-                )
-            self._progress_infobar = None
-
+        self._close_progress_infobar("_on_survey_parsed")
         count = len(info) if info else 0
-        unsupported_count = sum(
+        unsupported = sum(
             1 for item in ensure_survey_question_metas(info or []) if bool(item.unsupported)
         )
-        if unsupported_count > 0:
+        if unsupported > 0:
             log_action(
                 "UI",
                 "parse_survey",
@@ -116,13 +97,9 @@ class DashboardSurveyParseMixin:
                 "dashboard",
                 result="unsupported",
                 level=logging.WARNING,
-                payload={
-                    "question_count": count,
-                    "unsupported_count": unsupported_count,
-                },
+                payload={"question_count": count, "unsupported_count": unsupported},
             )
             return
-
         log_action(
             "UI",
             "parse_survey",
@@ -133,25 +110,10 @@ class DashboardSurveyParseMixin:
         )
 
     def _on_survey_parse_failed(self, error_msg: str, *, unavailable: bool = False):
-
-        if self._progress_infobar:
-            try:
-                self._progress_infobar.close()
-            except Exception as exc:
-                log_suppressed_exception(
-                    "_on_survey_parse_failed: self._progress_infobar.close()",
-                    exc,
-                    level=logging.WARNING,
-                )
-            self._progress_infobar = None
-
+        self._close_progress_infobar("_on_survey_parse_failed")
         text = str(error_msg or "").strip()
         if unavailable or text == _QQ_LOGIN_REQUIRED_MESSAGE:
             self._toast(text, "warning", duration=2200)
         else:
-            self._toast(
-                f"解析失败：{text or '请确认链接有效且网络正常'}",
-                "error",
-                duration=3000,
-            )
+            self._toast(f"解析失败：{text or '请确认链接有效且网络正常'}", "error", duration=3000)
         self._open_wizard_after_parse = False

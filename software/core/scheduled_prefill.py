@@ -13,22 +13,16 @@ from software.core.config.schema import RuntimeConfig
 from software.core.config.user_agents import WECHAT_ONLY_USER_AGENT_RATIOS
 from software.providers.common import SURVEY_PROVIDER_WJX
 
-DEFAULT_SCHEDULED_PREFILL_RULES: tuple[dict[str, str], ...] = (
-    {"keyword": "姓名", "answer": ""},
-    {"keyword": "学号", "answer": ""},
-    {"keyword": "学院", "answer": ""},
-    {"keyword": "专业", "answer": ""},
-    {"keyword": "班级", "answer": ""},
-    {"keyword": "联系方式", "answer": ""},
-    {"keyword": "手机", "answer": ""},
-    {"keyword": "微信号", "answer": ""},
-    {"keyword": "邮箱", "answer": ""},
+DEFAULT_SCHEDULED_PREFILL_RULES: tuple[dict[str, str], ...] = tuple(
+    {"keyword": kw, "answer": ""}
+    for kw in ("姓名", "学号", "学院", "专业", "班级", "联系方式", "手机", "微信号", "邮箱")
 )
 
 _TITLE_PREFIX_RE = re.compile(r"^\s*(?:第?\s*\d+\s*题|[（(]?\d+[)）]?)\s*[.、:：)\]]*\s*")
 _PUNCT_RE = re.compile(r"[\s\*＊:：?？!！,，。;；、()（）\[\]【】《》“”\"'‘’\-—_/+]+")
 _MULTI_VALUE_SPLIT_RE = re.compile(r"[|｜,，、;\n]+")
 _LOCATION_SPLIT_RE = re.compile(r"[/\\\-\s,，]+")
+_SINGLE_CHOICE_TYPES = frozenset({"single", "dropdown", "scale", "multilevel_dropdown"})
 
 
 @dataclass(frozen=True)
@@ -61,29 +55,42 @@ class ScheduledPrefillMatchReport:
     def pending_items(self) -> tuple[ScheduledPrefillMatchItem, ...]:
         return tuple(item for item in self.items if (not item.matched) or bool(item.error_detail))
 
+    @classmethod
+    def from_items(cls, items: Sequence[ScheduledPrefillMatchItem]) -> ScheduledPrefillMatchReport:
+        all_items = tuple(items)
+        matched = sum(1 for item in all_items if item.matched)
+        unmatched = tuple(item.question_num for item in all_items if not item.matched)
+        failed = tuple(item for item in all_items if item.error_detail)
+        return cls(
+            total_questions=len(all_items),
+            matched_questions=matched,
+            unmatched_question_nums=unmatched,
+            items=all_items,
+            failed_items=failed,
+        )
+
 
 def normalize_scheduled_prefill_rules(
     raw_rules: Sequence[Mapping[str, Any] | ScheduledPrefillRule] | None,
 ) -> list[dict[str, str]]:
     normalized: list[dict[str, str]] = []
-    for item in list(raw_rules or ()):
+    for item in raw_rules or ():
         if isinstance(item, ScheduledPrefillRule):
-            keyword = str(item.keyword or "").strip()
-            answer = str(item.answer or "").strip()
+            keyword, answer = str(item.keyword or "").strip(), str(item.answer or "").strip()
         elif isinstance(item, Mapping):
-            keyword = str(item.get("keyword") or "").strip()
-            answer = str(item.get("answer") or "").strip()
+            keyword, answer = (
+                str(item.get("keyword") or "").strip(),
+                str(item.get("answer") or "").strip(),
+            )
         else:
             continue
-        if not keyword and not answer:
-            continue
-        normalized.append({"keyword": keyword, "answer": answer})
+        if keyword or answer:
+            normalized.append({"keyword": keyword, "answer": answer})
     return normalized
 
 
 def _normalize_match_text(text: str) -> str:
-    cleaned = _TITLE_PREFIX_RE.sub("", str(text or "").strip())
-    return _PUNCT_RE.sub("", cleaned).lower()
+    return _PUNCT_RE.sub("", _TITLE_PREFIX_RE.sub("", str(text or "").strip())).lower()
 
 
 def _score_keyword_match(title: str, keyword: str) -> int:
@@ -108,24 +115,22 @@ def _score_keyword_match(title: str, keyword: str) -> int:
                 best = max(best, 900 + len(norm_part))
             elif norm_part in norm_title:
                 best = max(best, 450 + len(norm_part))
-        if best > 0:
-            return best
+        return best
     return 0
 
 
 def _find_best_rule(
-    title: str,
-    rules: Sequence[ScheduledPrefillRule],
+    title: str, rules: Sequence[ScheduledPrefillRule]
 ) -> ScheduledPrefillRule | None:
     best_rule: ScheduledPrefillRule | None = None
     best_score = 0
     for rule in rules:
-        if not rule.keyword or not rule.answer:
-            continue
-        score = _score_keyword_match(title, rule.keyword)
-        if score > best_score:
-            best_score = score
-            best_rule = rule
+        if (
+            rule.keyword
+            and rule.answer
+            and (score := _score_keyword_match(title, rule.keyword)) > best_score
+        ):
+            best_score, best_rule = score, rule
     return best_rule
 
 
@@ -168,8 +173,7 @@ def _resolve_option_match(option_texts: Sequence[str], target: str) -> tuple[int
         else:
             score = 0
         if score > best_score:
-            best_score = score
-            best_indices = [idx]
+            best_score, best_indices = score, [idx]
         elif score > 0 and score == best_score:
             best_indices.append(idx)
     if len(best_indices) == 1:
@@ -177,14 +181,19 @@ def _resolve_option_match(option_texts: Sequence[str], target: str) -> tuple[int
     if len(best_indices) > 1:
         return None, "匹配到多个候选选项，无法唯一确定"
 
-    if raw_target.isascii() and raw_target.isdigit():
-        idx = int(raw_target) - 1
-        if 0 <= idx < len(option_texts):
-            return idx, ""
-    if len(raw_target) == 1 and raw_target.isascii() and raw_target.isalpha():
-        idx = ord(raw_target.upper()) - ord("A")
-        if 0 <= idx < len(option_texts):
-            return idx, ""
+    if (
+        raw_target.isascii()
+        and raw_target.isdigit()
+        and 0 <= (idx := int(raw_target) - 1) < len(option_texts)
+    ):
+        return idx, ""
+    if (
+        len(raw_target) == 1
+        and raw_target.isascii()
+        and raw_target.isalpha()
+        and 0 <= (idx := ord(raw_target.upper()) - ord("A")) < len(option_texts)
+    ):
+        return idx, ""
     return None, "未找到匹配选项"
 
 
@@ -197,10 +206,7 @@ def _set_single_choice_weight(entry: QuestionEntry, option_count: int, selected_
 
 
 def _set_option_fill_text(
-    entry: QuestionEntry,
-    option_count: int,
-    selected_idx: int,
-    fill_text: str,
+    entry: QuestionEntry, option_count: int, selected_idx: int, fill_text: str
 ) -> None:
     if not fill_text:
         return
@@ -212,47 +218,62 @@ def _set_option_fill_text(
     entry.option_fill_texts = current
 
 
+def _apply_single_choice_answer(
+    entry: QuestionEntry, option_texts: Sequence[str], option_count: int, raw_answer: str
+) -> tuple[bool, str, str]:
+    option_target, fill_text = _parse_option_answer_with_fill(raw_answer)
+    selected_idx, err = _resolve_option_match(option_texts, option_target)
+    if selected_idx is None:
+        return False, "", err
+    _set_single_choice_weight(entry, option_count, selected_idx)
+    if fill_text:
+        _set_option_fill_text(entry, option_count, selected_idx, fill_text)
+    chosen = (
+        option_texts[selected_idx] if selected_idx < len(option_texts) else str(selected_idx + 1)
+    )
+    return True, chosen, ""
+
+
 def _apply_multi_text(
     question: SurveyQuestionMeta,
     entry: QuestionEntry,
     rules: Sequence[ScheduledPrefillRule],
     result: ScheduledPrefillMatchItem,
 ) -> ScheduledPrefillMatchItem:
-    labels = [str(label or "") for label in list(question.text_input_labels or [])]
+    labels = [str(label or "") for label in (question.text_input_labels or ())]
     blank_count = max(len(labels), int(question.text_inputs or 0), len(entry.texts or []), 1)
     filled_texts = list(entry.texts or [""] * blank_count)
-    if len(filled_texts) < blank_count:
-        filled_texts.extend([""] * (blank_count - len(filled_texts)))
+    filled_texts.extend([""] * max(0, blank_count - len(filled_texts)))
     matched_keywords: list[str] = []
-    any_matched = False
     for idx in range(blank_count):
         label = labels[idx] if idx < len(labels) else ""
-        sub_rule = _find_best_rule(label or result.question_title, rules)
-        if sub_rule is not None:
+        if (sub_rule := _find_best_rule(label or result.question_title, rules)) is not None:
             filled_texts[idx] = sub_rule.answer
             matched_keywords.append(sub_rule.keyword)
-            any_matched = True
-    if not any_matched:
-        whole_rule = _find_best_rule(result.question_title, rules)
-        if whole_rule is not None:
-            parts = [p.strip() for p in _MULTI_VALUE_SPLIT_RE.split(whole_rule.answer) if p.strip()]
-            if parts:
-                for idx in range(min(blank_count, len(parts))):
-                    filled_texts[idx] = parts[idx]
-                matched_keywords.append(whole_rule.keyword)
-                any_matched = True
-    if any_matched:
-        entry.texts = filled_texts
-        entry.ai_enabled = False
-        entry.multi_text_blank_modes = ["none"] * blank_count
-        entry.multi_text_blank_ai_flags = [False] * blank_count
-        return replace(
-            result,
-            matched=True,
-            rule_keyword=",".join(dict.fromkeys(matched_keywords)),
-            applied_summary=" / ".join(filled_texts),
+    if (
+        not matched_keywords
+        and (whole_rule := _find_best_rule(result.question_title, rules)) is not None
+        and (
+            parts := [
+                p.strip() for p in _MULTI_VALUE_SPLIT_RE.split(whole_rule.answer) if p.strip()
+            ]
         )
-    return result
+    ):
+        for idx in range(min(blank_count, len(parts))):
+            filled_texts[idx] = parts[idx]
+        matched_keywords.append(whole_rule.keyword)
+    if not matched_keywords:
+        return result
+    entry.texts = filled_texts
+    entry.ai_enabled = False
+    entry.multi_text_blank_modes = ["none"] * blank_count
+    entry.multi_text_blank_ai_flags = [False] * blank_count
+    return replace(
+        result,
+        matched=True,
+        rule_keyword=",".join(dict.fromkeys(matched_keywords)),
+        applied_summary=" / ".join(filled_texts),
+    )
 
 
 def _apply_matrix(
@@ -263,60 +284,56 @@ def _apply_matrix(
     option_texts: list[str],
     option_count: int,
 ) -> ScheduledPrefillMatchItem:
-    row_texts = [str(r or "") for r in list(question.row_texts or [])]
+    row_texts = [str(r or "") for r in (question.row_texts or ())]
     row_count = max(len(row_texts), int(entry.rows or question.rows or 0))
-    if row_count > 0 and option_count > 0:
-        raw_matrix = entry.custom_weights if isinstance(entry.custom_weights, list) else []
-        matrix_weights: list[list[float]] = []
-        matched_keywords = []
-        failed_keywords: list[str] = []
-        failed_reasons: list[str] = []
-        any_matched = False
-        for r_idx in range(row_count):
-            row_label = row_texts[r_idx] if r_idx < len(row_texts) else result.question_title
-            row_rule = _find_best_rule(row_label, rules) or _find_best_rule(
-                result.question_title, rules
+    if row_count <= 0 or option_count <= 0:
+        return result
+    raw_matrix = entry.custom_weights if isinstance(entry.custom_weights, list) else []
+    matrix_weights: list[list[float]] = []
+    matched_keywords: list[str] = []
+    failed_keywords: list[str] = []
+    failed_reasons: list[str] = []
+    for r_idx in range(row_count):
+        row_label = row_texts[r_idx] if r_idx < len(row_texts) else result.question_title
+        row_rule = _find_best_rule(row_label, rules) or _find_best_rule(
+            result.question_title, rules
+        )
+        selected, row_error = (
+            _resolve_option_match(option_texts, row_rule.answer)
+            if row_rule is not None
+            else (None, "")
+        )
+        raw_row = raw_matrix[r_idx] if r_idx < len(raw_matrix) else None
+        if selected is not None and row_rule is not None:
+            matrix_weights.append(
+                [100.0 if c_idx == selected else 0.0 for c_idx in range(option_count)]
             )
-            selected: int | None = None
-            row_error = ""
+            matched_keywords.append(row_rule.keyword)
+        else:
             if row_rule is not None:
-                selected, row_error = _resolve_option_match(option_texts, row_rule.answer)
-            raw_row = raw_matrix[r_idx] if r_idx < len(raw_matrix) else None
-            if selected is not None and row_rule is not None:
-                matrix_weights.append(
-                    [100.0 if c_idx == selected else 0.0 for c_idx in range(option_count)]
-                )
-                matched_keywords.append(row_rule.keyword)
-                any_matched = True
-            elif row_rule is not None:
                 failed_keywords.append(row_rule.keyword)
                 failed_reasons.append(f"第{r_idx + 1}行{row_error or '无法唯一匹配选项'}")
-                if isinstance(raw_row, list):
-                    matrix_weights.append([float(v) for v in raw_row])
-                else:
-                    matrix_weights.append([1.0] * option_count)
-            elif isinstance(raw_row, list):
-                matrix_weights.append([float(v) for v in raw_row])
-            else:
-                matrix_weights.append([1.0] * option_count)
-        if failed_reasons:
-            return replace(
-                result,
-                matched=False,
-                rule_keyword=",".join(dict.fromkeys(failed_keywords)),
-                error_detail="；".join(failed_reasons),
+            matrix_weights.append(
+                [float(v) for v in raw_row] if isinstance(raw_row, list) else [1.0] * option_count
             )
-        if any_matched:
-            entry.custom_weights = matrix_weights
-            entry.probabilities = [list(row) for row in matrix_weights]
-            entry.distribution_mode = "custom"
-            return replace(
-                result,
-                matched=True,
-                rule_keyword=",".join(dict.fromkeys(matched_keywords)),
-                applied_summary=f"已匹配矩阵行（{len(matched_keywords)}/{row_count}）",
-            )
-    return result
+    if failed_reasons:
+        return replace(
+            result,
+            matched=False,
+            rule_keyword=",".join(dict.fromkeys(failed_keywords)),
+            error_detail="；".join(failed_reasons),
+        )
+    if not matched_keywords:
+        return result
+    entry.custom_weights = matrix_weights
+    entry.probabilities = [list(row) for row in matrix_weights]
+    entry.distribution_mode = "custom"
+    return replace(
+        result,
+        matched=True,
+        rule_keyword=",".join(dict.fromkeys(matched_keywords)),
+        applied_summary=f"已匹配矩阵行（{len(matched_keywords)}/{row_count}）",
+    )
 
 
 def _apply_rule_to_entry(
@@ -327,72 +344,43 @@ def _apply_rule_to_entry(
     q_num = int(question.num or entry.question_num or 0)
     q_title = str(question.title or entry.question_title or "")
     q_type = str(entry.question_type or "")
-    option_texts = [str(item or "") for item in list(question.option_texts or [])]
+    option_texts = [str(item or "") for item in (question.option_texts or ())]
     option_count = max(len(option_texts), int(entry.option_count or question.options or 0))
-
     result = ScheduledPrefillMatchItem(q_num, q_title, q_type, False)
     if q_type == "multi_text":
         return _apply_multi_text(question, entry, rules, result)
     if q_type == "matrix":
         return _apply_matrix(question, entry, rules, result, option_texts, option_count)
     rule = _find_best_rule(q_title, rules)
-
     if rule is None:
         return result
     if bool(question.is_location) or bool(entry.is_location):
-        parts = [p.strip() for p in _LOCATION_SPLIT_RE.split(rule.answer) if p.strip()][:3]
-        if parts:
+        if parts := [p.strip() for p in _LOCATION_SPLIT_RE.split(rule.answer) if p.strip()][:3]:
             entry.location_parts = parts
             entry.texts = [rule.answer]
             return replace(
-                result,
-                matched=True,
-                rule_keyword=rule.keyword,
-                applied_summary="-".join(parts),
+                result, matched=True, rule_keyword=rule.keyword, applied_summary="-".join(parts)
             )
         return replace(
-            result,
-            matched=False,
-            rule_keyword=rule.keyword,
-            error_detail="地区预填答案格式无效",
+            result, matched=False, rule_keyword=rule.keyword, error_detail="地区预填答案格式无效"
         )
-
     if q_type == "text":
         entry.texts = [rule.answer]
         entry.text_random_mode = "none"
         entry.ai_enabled = False
-        return replace(
-            result,
-            matched=True,
-            rule_keyword=rule.keyword,
-            applied_summary=rule.answer,
+        return replace(result, matched=True, rule_keyword=rule.keyword, applied_summary=rule.answer)
+    if q_type in _SINGLE_CHOICE_TYPES:
+        ok, chosen, err = _apply_single_choice_answer(
+            entry, option_texts, option_count, rule.answer
         )
-
-    if q_type in {"single", "dropdown", "scale", "multilevel_dropdown"}:
-        option_target, fill_text = _parse_option_answer_with_fill(rule.answer)
-        selected_idx, error_detail = _resolve_option_match(option_texts, option_target)
-        if selected_idx is not None:
-            _set_single_choice_weight(entry, option_count, selected_idx)
-            if fill_text:
-                _set_option_fill_text(entry, option_count, selected_idx, fill_text)
-            chosen_label = (
-                option_texts[selected_idx]
-                if selected_idx < len(option_texts)
-                else str(selected_idx + 1)
-            )
-            return replace(
-                result,
-                matched=True,
-                rule_keyword=rule.keyword,
-                applied_summary=chosen_label,
-            )
+        if ok:
+            return replace(result, matched=True, rule_keyword=rule.keyword, applied_summary=chosen)
         return replace(
             result,
             matched=False,
             rule_keyword=rule.keyword,
-            error_detail=error_detail or "无法唯一匹配选项",
+            error_detail=err or "无法唯一匹配选项",
         )
-
     return result
 
 
@@ -402,16 +390,10 @@ def apply_prefill_rules_to_survey(
     *,
     survey_url: str,
 ) -> tuple[list[SurveyQuestionMeta], list[QuestionEntry], ScheduledPrefillMatchReport]:
-    questions = [q for q in list(definition.questions or ()) if not q.is_description]
-    entries = build_default_question_entries(
-        questions,
-        survey_url=survey_url,
-        existing_entries=[],
-    )
+    questions = [q for q in (definition.questions or ()) if not q.is_description]
+    entries = build_default_question_entries(questions, survey_url=survey_url, existing_entries=[])
     multilevel_nums = {
-        int(question.num or 0)
-        for question in questions
-        if question.provider_type == "multilevel_dropdown"
+        int(q.num or 0) for q in questions if q.provider_type == "multilevel_dropdown"
     }
     entries = [
         replace(entry, question_type="multilevel_dropdown")
@@ -419,21 +401,15 @@ def apply_prefill_rules_to_survey(
         else entry
         for entry in entries
     ]
-
-    normalized = normalize_scheduled_prefill_rules(raw_rules)
     rules = [
         ScheduledPrefillRule(keyword=item["keyword"], answer=item["answer"])
-        for item in normalized
+        for item in normalize_scheduled_prefill_rules(raw_rules)
         if item["keyword"] and item["answer"]
     ]
     question_by_num = {int(q.num or 0): q for q in questions}
     match_items: list[ScheduledPrefillMatchItem] = []
-    unmatched_nums: list[int] = []
-    matched_count = 0
-
     for idx, entry in enumerate(entries):
-        q_num = int(entry.question_num or 0)
-        question = question_by_num.get(q_num)
+        question = question_by_num.get(int(entry.question_num or 0))
         if question is None and idx < len(questions):
             question = questions[idx]
         if question is None:
@@ -442,28 +418,14 @@ def apply_prefill_rules_to_survey(
         if bool(getattr(question, "required", False)):
             item = replace(item, required=True)
         match_items.append(item)
-        if item.matched:
-            matched_count += 1
-        else:
-            unmatched_nums.append(item.question_num)
-
-    failed_items = tuple(item for item in match_items if item.error_detail)
-    report = ScheduledPrefillMatchReport(
-        total_questions=len(match_items),
-        matched_questions=matched_count,
-        unmatched_question_nums=tuple(unmatched_nums),
-        items=tuple(match_items),
-        failed_items=failed_items,
-    )
-    return questions, entries, report
+    return questions, entries, ScheduledPrefillMatchReport.from_items(match_items)
 
 
 def _normalize_duration_tuple(raw: Any, default: tuple[int, int] = (0, 0)) -> tuple[int, int]:
     if isinstance(raw, (list, tuple)) and len(raw) >= 2:
         try:
             low = max(0, int(raw[0]))
-            high = max(low, int(raw[1]))
-            return (low, high)
+            return low, max(low, int(raw[1]))
         except TypeError, ValueError:
             return default
     return default
@@ -487,24 +449,22 @@ def build_scheduled_submit_config(
     cfg.question_entries = copy.deepcopy(question_entries)
     if rules is not None:
         cfg.scheduled_prefill_rules = normalize_scheduled_prefill_rules(rules)
-
     cfg.allow_weixin = True
     cfg.weixin_random_ua_enabled = True
     cfg.weixin_random_ua_ratios = WECHAT_ONLY_USER_AGENT_RATIOS.copy()
     cfg.random_ua_enabled = True
     cfg.random_ua_ratios = {"wechat": 100, "mobile": 0, "pc": 0}
-
     cfg.target = 1
     cfg.threads = 1
     cfg.max_submit_attempts = 1
     cfg.submit_interval = (0, 0)
-    if answer_duration_override is not None:
-        cfg.answer_duration = _normalize_duration_tuple(answer_duration_override, default=(0, 0))
-    else:
-        cfg.answer_duration = _normalize_duration_tuple(
-            getattr(base_config, "answer_duration", None),
-            default=(5, 10),
+    cfg.answer_duration = (
+        _normalize_duration_tuple(answer_duration_override, default=(0, 0))
+        if answer_duration_override is not None
+        else _normalize_duration_tuple(
+            getattr(base_config, "answer_duration", None), default=(5, 10)
         )
+    )
     cfg.reverse_fill_enabled = False
     cfg.fail_stop_enabled = True
     cfg.reliability_mode_enabled = False

@@ -12,40 +12,36 @@ def test_wizard_step_bar_enforces_unlock_and_lock_constraints(qtbot) -> None:
     qtbot.addWidget(bar)
     requested: list[str] = []
     bar.stepRequested.connect(requested.append)
+    steps = ("import", "questions", "strategy", "run_setup", "execution")
 
-    assert bar.height() == STEP_BAR_HEIGHT
-    assert bar.current_step() == "import"
-    assert bar.step_button("import").isEnabled()
-    assert not bar.step_button("questions").isEnabled()
-    assert not bar.step_button("strategy").isEnabled()
-    assert not bar.step_button("run_setup").isEnabled()
-    assert not bar.step_button("execution").isEnabled()
+    assert (bar.height(), bar.current_step()) == (STEP_BAR_HEIGHT, "import")
+    assert [bar.step_button(s).isEnabled() for s in steps] == [True, False, False, False, False]
 
     bar.set_unlocked_steps(["import", "questions", "strategy", "run_setup"])
-    assert bar.step_button("questions").isEnabled()
-    assert bar.step_button("strategy").isEnabled()
-    assert bar.step_button("run_setup").isEnabled()
-    assert not bar.step_button("execution").isEnabled()
+    assert [bar.step_button(s).isEnabled() for s in steps] == [True, True, True, True, False]
 
     bar.step_button("strategy").click()
     assert requested == ["strategy"]
 
     bar.set_current_step("execution")
     bar.set_navigation_locked(True)
-    assert bar.step_button("execution").isEnabled()
-    assert not bar.step_button("import").isEnabled()
-    assert not bar.step_button("questions").isEnabled()
+    assert [bar.step_button(s).isEnabled() for s in ("execution", "import", "questions")] == [
+        True,
+        False,
+        False,
+    ]
 
 
 def test_top_fluent_window_switches_workbench_and_auxiliary_pages(qtbot) -> None:
     window = TopFluentWindow()
     qtbot.addWidget(window)
-    workbench = QWidget(window)
-    settings_page = QWidget(window)
+    workbench, settings_page = QWidget(window), QWidget(window)
 
-    assert window.header_stack.height() == STEP_BAR_HEIGHT
-    assert window.step_bar.height() == STEP_BAR_HEIGHT
-    assert window.aux_header.height() == STEP_BAR_HEIGHT
+    assert (window.header_stack.height(), window.step_bar.height(), window.aux_header.height()) == (
+        STEP_BAR_HEIGHT,
+        STEP_BAR_HEIGHT,
+        STEP_BAR_HEIGHT,
+    )
     assert not hasattr(window.top_title_bar, "config_btn")
 
     window.set_workbench_widget(workbench)
@@ -66,13 +62,14 @@ def test_top_fluent_window_switches_workbench_and_auxiliary_pages(qtbot) -> None
 def test_execution_panel_embeds_logs_and_switches_tabs(qtbot) -> None:
     panel = DashboardExecutionPanel()
     qtbot.addWidget(panel)
-
     assert panel.detail_stack.currentWidget() is panel._sessions_scroll
     assert not panel.export_log_btn.isVisible()
 
     panel.show_logs_tab()
-    assert panel.detail_stack.currentWidget() is panel.log_panel
-    assert not panel.export_log_btn.isHidden()
+    assert (
+        panel.detail_stack.currentWidget() is panel.log_panel
+        and not panel.export_log_btn.isHidden()
+    )
 
     panel.show_sessions_tab()
     assert panel.detail_stack.currentWidget() is panel._sessions_scroll

@@ -1,33 +1,22 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QGraphicsOpacityEffect, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QWidget
 from qfluentwidgets import BodyLabel, Slider
+
+from software.ui.helpers.layout_helpers import make_hbox
 
 
 class ValueSlider(QWidget):
     valueChanged = Signal(int)
 
-    def __init__(
-        self,
-        min_val: int,
-        max_val: int,
-        default: int = 1,
-        suffix: str = "",
-        parent=None,
-    ):
+    def __init__(self, min_val: int, max_val: int, default: int = 1, suffix: str = "", parent=None):
         super().__init__(parent)
         self._suffix = str(suffix or "")
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
-
+        layout = make_hbox(self, spacing=10)
         self.slider = Slider(Qt.Orientation.Horizontal, self)
         self.valueLabel = BodyLabel(self)
         self.valueLabel.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
         layout.addWidget(self.slider, 1)
         layout.addWidget(self.valueLabel, 0)
-
         self.slider.valueChanged.connect(self._on_value_changed)
         self.setRange(min_val, max_val)
         self.setValue(default)
@@ -36,9 +25,10 @@ class ValueSlider(QWidget):
         return f"{int(value)}{self._suffix}"
 
     def _refresh_label_width(self) -> None:
-        minimum = self.slider.minimum()
-        maximum = self.slider.maximum()
-        sample = max((self._label_text(minimum), self._label_text(maximum)), key=len)
+        sample = max(
+            (self._label_text(self.slider.minimum()), self._label_text(self.slider.maximum())),
+            key=len,
+        )
         self.valueLabel.setFixedWidth(self.valueLabel.fontMetrics().horizontalAdvance(sample) + 8)
 
     def _on_value_changed(self, value: int) -> None:
@@ -46,30 +36,22 @@ class ValueSlider(QWidget):
         self.valueChanged.emit(int(value))
 
     def setRange(self, min_val: int, max_val: int) -> None:
-        min_value = int(min_val)
-        max_value = max(min_value, int(max_val))
-        self.slider.setRange(min_value, max_value)
+        lo, hi = int(min_val), max(int(min_val), int(max_val))
+        self.slider.setRange(lo, hi)
         self.slider.setSingleStep(1)
-        self.slider.setPageStep(max(1, (max_value - min_value) // 8))
+        self.slider.setPageStep(max(1, (hi - lo) // 8))
         self._refresh_label_width()
-        self.setValue(max(min_value, min(max_value, self.value())))
+        self.setValue(max(lo, min(hi, self.value())))
         self.slider.updateGeometry()
 
     def setValue(self, value: int) -> None:
-        minimum = self.slider.minimum()
-        maximum = self.slider.maximum()
-        self.slider.setValue(max(minimum, min(maximum, int(value))))
+        clamped = max(self.slider.minimum(), min(self.slider.maximum(), int(value)))
+        self.slider.setValue(clamped)
         self.valueLabel.setText(self._label_text(self.slider.value()))
         self.slider.updateGeometry()
 
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-
     def value(self) -> int:
         return int(self.slider.value())
-
-    def blockSignals(self, block: bool) -> bool:
-        return super().blockSignals(block)
 
     def setEnabled(self, enabled: bool) -> None:
         super().setEnabled(bool(enabled))

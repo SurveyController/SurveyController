@@ -4,159 +4,101 @@ import asyncio
 
 import pytest
 
+from CI.unit_tests._test_helpers import (
+    FakeJsonResponse,
+    FakeSettings,
+    patch_auth_storage,
+    reset_auth_state,
+)
 from software.network.proxy.session import auth, client
 from software.network.proxy.session.models import RandomIPAuthError, RandomIPSession
 
 
+def _redeem_payload(token: str, *, redeemed: bool = True) -> FakeJsonResponse:
+    return FakeJsonResponse(
+        {
+            "user_id": 73,
+            "access_token": token,
+            "token_type": "Bearer",
+            "redeemed": redeemed,
+            "card_quota": 400,
+            "remaining_quota": 400,
+            "total_quota": 400,
+            "detail": "redeem_card_redeemed",
+        }
+    )
+
+
 @pytest.fixture(autouse=True)
 def isolate_random_ip_auth_storage(monkeypatch: pytest.MonkeyPatch):
-    settings = _Settings()
-    token_storage = {"value": ""}
-    activation_storage = {"value": ""}
-
-    monkeypatch.setattr(auth, "_get_settings", lambda: settings)
-    monkeypatch.setattr(auth.store, "load_access_token", lambda: token_storage["value"])
-    monkeypatch.setattr(auth.store, "load_activation_token", lambda: activation_storage["value"])
-    monkeypatch.setattr(
-        auth.store,
-        "persist_activation_token",
-        lambda value: activation_storage.__setitem__("value", value),
-    )
-    monkeypatch.setattr(
-        auth.store,
-        "persist_access_token",
-        lambda value: token_storage.__setitem__("value", value),
-    )
-    auth._session_loaded = False
-    auth._session = RandomIPSession()
-    auth._session_revision = 0
-    auth._authentication_future = None
+    settings, _, _ = patch_auth_storage(monkeypatch)
+    reset_auth_state(RandomIPSession(), loaded=False)
     yield settings
-    auth._session_loaded = False
-    auth._session = RandomIPSession()
-    auth._session_revision = 0
-    auth._authentication_future = None
-
-
-class _Settings:
-    def __init__(self) -> None:
-        self.values: dict[str, object] = {}
-        self.removed: list[str] = []
-        self.synced = 0
-
-    def value(self, key: str):
-        return self.values.get(key)
-
-    def setValue(self, key: str, value: object) -> None:
-        self.values[key] = value
-
-    def remove(self, key: str) -> None:
-        self.removed.append(key)
-        self.values.pop(key, None)
-
-    def sync(self) -> None:
-        self.synced += 1
-
-
-class _Response:
-    def __init__(self, payload: object, status_code: int = 200) -> None:
-        self._payload = payload
-        self.status_code = status_code
-
-    def json(self):
-        return self._payload
-
-
-def _reset_auth_state(session: RandomIPSession | None = None) -> None:
-    auth._session_loaded = True
-    auth._session = session or RandomIPSession(device_id="device-1")
+    reset_auth_state(RandomIPSession(), loaded=False)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stale_user_id", [0, 38852])
 async def test_first_redemption_activates_without_an_existing_account(monkeypatch, stale_user_id):
-    _reset_auth_state(RandomIPSession(device_id="new-device", user_id=stale_user_id))
+    reset_auth_state(RandomIPSession(device_id="new-device", user_id=stale_user_id))
     requests = []
 
     async def post(url, *, json_body, headers):
         requests.append((url, json_body, headers))
         if url == auth.AUTH_TRIAL_ENDPOINT:
-            return _Response({"detail": "invalid_user_id"}, 401)
+            return FakeJsonResponse({"detail": "invalid_user_id"}, 401)
         assert url == auth.CARD_REDEEM_ENDPOINT
         token = json_body["activation_token"]
-        assert len(token) == 64
-        assert auth.store.load_activation_token() == token
-        assert headers["X-Device-ID"] == "new-device"
-        assert "Authorization" not in headers
-        return _Response(
-            {
-                "user_id": 73,
-                "access_token": token,
-                "token_type": "Bearer",
-                "redeemed": True,
-                "card_quota": 400,
-                "remaining_quota": 400,
-                "total_quota": 400,
-                "detail": "redeem_card_redeemed",
-            }
-        )
+        assert len(token) == 64 and auth.store.load_activation_token() == token
+        assert headers["X-Device-ID"] == "new-device" and "Authorization" not in headers
+        return _redeem_payload(token)
 
     monkeypatch.setattr(auth, "_apost_json", post)
     result = await auth.redeem_card_async("a" * 16)
-    assert result["redeemed"] is True
-    assert result["remaining_quota"] == 400
-    assert auth.get_session_snapshot()["user_id"] == 73
-    assert auth.has_authenticated_session()
-    assert auth.store.load_access_token() == auth._session.access_token
-    assert auth.store.load_activation_token() == ""
+    assert result["redeemed"] is True and result["remaining_quota"] == 400
+    assert auth.get_session_snapshot()["user_id"] == 73 and auth.has_authenticated_session()
+    assert (
+        auth.store.load_access_token() == auth._session.access_token
+        and auth.store.load_activation_token() == ""
+    )
     assert len(requests) == (2 if stale_user_id else 1)
 
 
 @pytest.mark.asyncio
 async def test_activation_recovers_after_lost_response_and_client_restart(monkeypatch):
-    _reset_auth_state(RandomIPSession(device_id="new-device"))
-    attempted_tokens = []
+    reset_auth_state(RandomIPSession(device_id="new-device"))
+    attempted = []
 
-    async def post(_url, *, json_body, **_kwargs):
+    async def post(_url, *, json_body, **_kw):
         token = json_body["activation_token"]
-        attempted_tokens.append(token)
-        if len(attempted_tokens) == 1:
+        attempted.append(token)
+        if len(attempted) == 1:
             raise RandomIPAuthError("network_error:response_lost")
-        return _Response(
-            {
-                "user_id": 73,
-                "access_token": token,
-                "token_type": "Bearer",
-                "redeemed": False,
-                "card_quota": 400,
-                "remaining_quota": 400,
-                "total_quota": 400,
-                "detail": "redeem_card_redeemed",
-            }
-        )
+        return _redeem_payload(token, redeemed=False)
 
     monkeypatch.setattr(auth, "_apost_json", post)
     with pytest.raises(RandomIPAuthError, match="response_lost"):
         await auth.redeem_card_async("a" * 16)
-    _reset_auth_state(RandomIPSession(device_id="new-device"))
+    reset_auth_state(RandomIPSession(device_id="new-device"))
     recovered = await auth.redeem_card_async("a" * 16)
-    assert recovered["redeemed"] is False
-    assert attempted_tokens[0] == attempted_tokens[1]
-    assert auth.has_authenticated_session()
+    assert (
+        recovered["redeemed"] is False
+        and attempted[0] == attempted[1]
+        and auth.has_authenticated_session()
+    )
 
 
 @pytest.mark.asyncio
 async def test_activation_does_not_spend_a_card_before_recovery_credential_is_saved(monkeypatch):
-    _reset_auth_state(RandomIPSession(device_id="new-device"))
-
-    def fail_save(_token):
-        raise RandomIPAuthError("session_persist_failed:token")
-
-    async def post(*_args, **_kwargs):
-        pytest.fail("redemption must not reach the server without a saved recovery credential")
-
-    monkeypatch.setattr(auth.store, "persist_activation_token", fail_save)
-    monkeypatch.setattr(auth, "_apost_json", post)
+    reset_auth_state(RandomIPSession(device_id="new-device"))
+    monkeypatch.setattr(
+        auth.store,
+        "persist_activation_token",
+        lambda _t: (_ for _ in ()).throw(RandomIPAuthError("session_persist_failed:token")),
+    )
+    monkeypatch.setattr(
+        auth, "_apost_json", lambda *_a, **_kw: pytest.fail("redemption must not reach the server")
+    )
     with pytest.raises(RandomIPAuthError, match="session_persist_failed"):
         await auth.redeem_card_async("a" * 16)
     assert not auth.has_authenticated_session()
@@ -164,38 +106,26 @@ async def test_activation_does_not_spend_a_card_before_recovery_credential_is_sa
 
 @pytest.mark.asyncio
 async def test_activation_keeps_recovery_credential_when_session_save_fails(monkeypatch):
-    _reset_auth_state(RandomIPSession(device_id="new-device"))
-    tokens = []
+    reset_auth_state(RandomIPSession(device_id="new-device"))
+    tokens, orig_set = [], auth._set_session
 
-    async def post(_url, *, json_body, **_kwargs):
-        token = json_body["activation_token"]
-        tokens.append(token)
-        return _Response(
-            {
-                "user_id": 73,
-                "access_token": token,
-                "token_type": "Bearer",
-                "redeemed": len(tokens) == 1,
-                "card_quota": 400,
-                "remaining_quota": 400,
-                "total_quota": 400,
-                "detail": "redeem_card_redeemed",
-            }
-        )
-
-    original_set = auth._set_session
-
-    def fail_save(*_args, **_kwargs):
-        raise RandomIPAuthError("session_persist_failed:settings.user_id")
+    async def post(_url, *, json_body, **_kw):
+        tokens.append(json_body["activation_token"])
+        return _redeem_payload(tokens[-1], redeemed=len(tokens) == 1)
 
     monkeypatch.setattr(auth, "_apost_json", post)
-    monkeypatch.setattr(auth, "_set_session", fail_save)
+    monkeypatch.setattr(
+        auth,
+        "_set_session",
+        lambda *_a, **_kw: (_ for _ in ()).throw(
+            RandomIPAuthError("session_persist_failed:settings.user_id")
+        ),
+    )
     with pytest.raises(RandomIPAuthError, match="session_persist_failed"):
         await auth.redeem_card_async("a" * 16)
     assert auth.store.load_activation_token() == tokens[0]
-    monkeypatch.setattr(auth, "_set_session", original_set)
-    assert (await auth.redeem_card_async("a" * 16))["redeemed"] is False
-    assert tokens[0] == tokens[1]
+    monkeypatch.setattr(auth, "_set_session", orig_set)
+    assert (await auth.redeem_card_async("a" * 16))["redeemed"] is False and tokens[0] == tokens[1]
 
 
 @pytest.mark.asyncio
@@ -203,9 +133,9 @@ async def test_activation_keeps_recovery_credential_when_session_save_fails(monk
     "detail", ["device_banned", "user_banned", "device_not_bound", "network_error:timeout"]
 )
 async def test_old_account_errors_do_not_fall_back_to_new_activation(monkeypatch, detail):
-    _reset_auth_state(RandomIPSession(device_id="old-device", user_id=38852))
+    reset_auth_state(RandomIPSession(device_id="old-device", user_id=38852))
 
-    async def post(url, **_kwargs):
+    async def post(url, **_kw):
         assert url == auth.AUTH_TRIAL_ENDPOINT
         raise RandomIPAuthError(detail)
 
@@ -217,24 +147,13 @@ async def test_old_account_errors_do_not_fall_back_to_new_activation(monkeypatch
 
 @pytest.mark.asyncio
 async def test_late_activation_response_cannot_replace_a_switched_account(monkeypatch):
-    _reset_auth_state(RandomIPSession(device_id="new-device"))
-    started = asyncio.Event()
-    finish = asyncio.Event()
+    reset_auth_state(RandomIPSession(device_id="new-device"))
+    started, finish = asyncio.Event(), asyncio.Event()
 
-    async def post(_url, *, json_body, **_kwargs):
+    async def post(_url, *, json_body, **_kw):
         started.set()
         await finish.wait()
-        return _Response(
-            {
-                "user_id": 73,
-                "access_token": json_body["activation_token"],
-                "token_type": "Bearer",
-                "redeemed": True,
-                "card_quota": 400,
-                "remaining_quota": 400,
-                "total_quota": 400,
-            }
-        )
+        return _redeem_payload(json_body["activation_token"])
 
     monkeypatch.setattr(auth, "_apost_json", post)
     pending = asyncio.create_task(auth.redeem_card_async("a" * 16))
@@ -253,198 +172,167 @@ async def test_late_activation_response_cannot_replace_a_switched_account(monkey
     finish.set()
     with pytest.raises(RandomIPAuthError, match="session_changed"):
         await pending
-    assert auth.get_session_snapshot() == expected
-    assert auth.store.load_activation_token()
+    assert auth.get_session_snapshot() == expected and auth.store.load_activation_token()
 
 
-class RandomIPSessionAuthTests:
-    def test_ensure_loaded_builds_stable_device_id_and_reads_quota_from_settings(
-        self, patch_attrs
-    ) -> None:
-        settings = _Settings()
-        settings.values = {
-            auth._settings_key("user_id"): "12",
-            auth._settings_key("remaining_quota"): "3",
-            auth._settings_key("total_quota"): "10",
-            auth._settings_key("used_quota"): "7",
-            auth._settings_key("quota_known"): True,
-        }
-        auth._session_loaded = False
-        patch_attrs(
-            (auth, "_get_settings", lambda: settings),
-            (auth, "build_stable_device_id", lambda: "sc-v2-generated-device"),
-        )
-
-        auth._ensure_loaded()
-
-        assert auth._session.device_id == "sc-v2-generated-device"
-        assert auth._session.user_id == 12
-        assert auth._session.remaining_quota == 3.0
-        assert auth._session.total_quota == 10.0
-        assert auth._session.used_quota == 7.0
-        assert settings.values[auth._settings_key("device_id")] == "sc-v2-generated-device"
-
-    def test_ensure_loaded_keeps_existing_settings_device_id(self, patch_attrs) -> None:
-        settings = _Settings()
-        settings.values = {
-            auth._settings_key("device_id"): "settings-device",
-            auth._settings_key("user_id"): "38852",
-        }
-        auth._session_loaded = False
-        patch_attrs(
-            (auth, "_get_settings", lambda: settings),
-            (auth, "build_stable_device_id", lambda: "sc-v2-should-not-be-used"),
-        )
-
-        auth._ensure_loaded()
-
-        assert auth._session.device_id == "settings-device"
-        assert auth._session.user_id == 38852
-
-    def test_set_session_persists_normalized_quota_and_snapshot(self, patch_attrs) -> None:
-        settings = _Settings()
-        _reset_auth_state(RandomIPSession(device_id="old-device"))
-        patch_attrs(
-            (auth, "_get_settings", lambda: settings),
-        )
-
-        session = auth._set_session(
-            RandomIPSession(
-                device_id="device-2",
-                user_id=9,
-                access_token="a" * 64,
-                remaining_quota=2,
-                total_quota=5,
-                used_quota=3,
-                quota_known=True,
-            ),
-            verify_auth_persistence=True,
-        )
-
-        assert session.user_id == 9
-        assert settings.values[auth._settings_key("user_id")] == 9
-        assert settings.values[auth._settings_key("remaining_quota")] == "2"
-        assert settings.values[auth._settings_key("device_id")] == "device-2"
-        snapshot = auth.get_session_snapshot()
-        assert snapshot["authenticated"] is True
-        assert snapshot["remaining_quota"] == 2.0
-
-    def test_clear_session_preserves_device_id_and_removes_quota_fields(self, patch_attrs) -> None:
-        settings = _Settings()
-        _reset_auth_state(
-            RandomIPSession(
-                device_id="device-3", user_id=10, total_quota=1, used_quota=1, quota_known=True
-            )
-        )
-        patch_attrs((auth, "_get_settings", lambda: settings))
-
-        auth.clear_session(reason="unit")
-
-        assert auth._session == RandomIPSession(device_id="device-3")
-        assert auth._settings_key("user_id") in settings.removed
-        assert settings.synced == 1
-
-    def test_extract_proxy_builds_request_body_and_parses_batch_payload(self, patch_attrs) -> None:
-        _reset_auth_state(
-            RandomIPSession(
-                device_id="device-5",
-                user_id=33,
-                access_token="a" * 64,
-                total_quota=10,
-                quota_known=True,
-            )
-        )
-        posted: list[dict[str, object]] = []
-
-        async def fake_post(
-            _url: str,
-            *,
-            json_body: dict[str, object],
-            headers: dict[str, str],
-            request_timeout: float = 10,
-        ):
-            posted.append({"body": json_body, "headers": headers, "timeout": request_timeout})
-            return _Response(
-                {
-                    "provider": "default",
-                    "remaining_quota": 10,
-                    "total_quota": 10,
-                    "used_quota": 0,
-                    "items": [
-                        {
-                            "host": "8.8.8.8",
-                            "port": 8000,
-                            "account": "u",
-                            "password": "p",
-                            "expire_at": "2099-01-01T00:00:00+00:00",
-                        }
-                    ],
-                }
-            )
-
-        patch_attrs((auth, "_apost_json", fake_post))
-
-        payload = asyncio.run(
-            auth.extract_proxy_async(
-                minute=3, pool="quality", area="110100", num=2, upstream="benefit"
-            )
-        )
-
-        assert posted == [
-            {
-                "body": {
-                    "user_id": 33,
-                    "minute": 3,
-                    "pool": "quality",
-                    "upstream": "benefit",
-                    "num": 2,
-                    "area": "110100",
-                },
-                "headers": {
-                    "Content-Type": "application/json",
-                    **client.DEFAULT_HTTP_HEADERS,
-                    "Authorization": f"Bearer {'a' * 64}",
-                },
-                "timeout": 12.0,
-            }
+def test_ensure_loaded_builds_or_keeps_device_id(patch_attrs) -> None:
+    s1 = FakeSettings()
+    s1.values = {
+        auth._settings_key(k): v
+        for k, v in [
+            ("user_id", "12"),
+            ("remaining_quota", "3"),
+            ("total_quota", "10"),
+            ("used_quota", "7"),
+            ("quota_known", True),
         ]
-        assert payload["items"][0]["host"] == "8.8.8.8"
+    }
+    auth._session_loaded = False
+    patch_attrs(
+        (auth, "_get_settings", lambda: s1),
+        (auth, "build_stable_device_id", lambda: "sc-v2-generated-device"),
+    )
+    auth._ensure_loaded()
+    assert (
+        auth._session.device_id,
+        auth._session.user_id,
+        auth._session.remaining_quota,
+        auth._session.total_quota,
+        auth._session.used_quota,
+    ) == ("sc-v2-generated-device", 12, 3.0, 10.0, 7.0)
+    assert s1.values[auth._settings_key("device_id")] == "sc-v2-generated-device"
 
-    def test_redeem_card_updates_quota_snapshot(self, patch_attrs) -> None:
-        _reset_auth_state(
-            RandomIPSession(
-                device_id="device-7",
-                user_id=55,
-                access_token="a" * 64,
-                remaining_quota=1,
-                total_quota=2,
-                used_quota=1,
-                quota_known=True,
-            )
+    s2 = FakeSettings()
+    s2.values = {
+        auth._settings_key("device_id"): "settings-device",
+        auth._settings_key("user_id"): "38852",
+    }
+    auth._session_loaded = False
+    patch_attrs(
+        (auth, "_get_settings", lambda: s2),
+        (auth, "build_stable_device_id", lambda: "sc-v2-should-not-be-used"),
+    )
+    auth._ensure_loaded()
+    assert (auth._session.device_id, auth._session.user_id) == ("settings-device", 38852)
+
+
+def test_set_and_clear_session_persists_and_cleans_settings(patch_attrs) -> None:
+    settings = FakeSettings()
+    reset_auth_state(RandomIPSession(device_id="old-device"))
+    patch_attrs((auth, "_get_settings", lambda: settings))
+    session = auth._set_session(
+        RandomIPSession(
+            device_id="device-2",
+            user_id=9,
+            access_token="a" * 64,
+            remaining_quota=2,
+            total_quota=5,
+            used_quota=3,
+            quota_known=True,
+        ),
+        verify_auth_persistence=True,
+    )
+    assert session.user_id == 9 and settings.values[auth._settings_key("user_id")] == 9
+    assert (
+        settings.values[auth._settings_key("remaining_quota")] == "2"
+        and settings.values[auth._settings_key("device_id")] == "device-2"
+    )
+    snap = auth.get_session_snapshot()
+    assert snap["authenticated"] is True and snap["remaining_quota"] == 2.0
+
+    auth.clear_session(reason="unit")
+    assert auth._session == RandomIPSession(device_id="device-2")
+    assert auth._settings_key("user_id") in settings.removed and settings.synced >= 1
+
+
+def test_extract_proxy_builds_request_body_and_parses_batch_payload(patch_attrs) -> None:
+    reset_auth_state(
+        RandomIPSession(
+            device_id="device-5",
+            user_id=33,
+            access_token="a" * 64,
+            total_quota=10,
+            quota_known=True,
         )
-        settings = _Settings()
+    )
+    posted: list[dict[str, object]] = []
 
-        async def fake_redeem_post(_url: str, *, json_body: dict[str, object], **_kwargs):
-            assert json_body == {"card_code": "a" * 16}
-            return _Response(
-                {
-                    "redeemed": True,
-                    "card_quota": 400,
-                    "remaining_quota": 401,
-                    "total_quota": 402,
-                    "used_quota": 1,
-                    "detail": "redeem_card_redeemed",
-                }
-            )
-
-        patch_attrs(
-            (auth, "_get_settings", lambda: settings),
-            (auth, "_apost_json", fake_redeem_post),
+    async def fake_post(_url: str, *, json_body, headers, request_timeout: float = 10):
+        posted.append({"body": json_body, "headers": headers, "timeout": request_timeout})
+        return FakeJsonResponse(
+            {
+                "provider": "default",
+                "remaining_quota": 10,
+                "total_quota": 10,
+                "used_quota": 0,
+                "items": [
+                    {
+                        "host": "8.8.8.8",
+                        "port": 8000,
+                        "account": "u",
+                        "password": "p",
+                        "expire_at": "2099-01-01T00:00:00+00:00",
+                    }
+                ],
+            }
         )
 
-        result = asyncio.run(auth.redeem_card_async("a" * 16))
+    patch_attrs((auth, "_apost_json", fake_post))
+    payload = asyncio.run(
+        auth.extract_proxy_async(minute=3, pool="quality", area="110100", num=2, upstream="benefit")
+    )
+    assert posted == [
+        {
+            "body": {
+                "user_id": 33,
+                "minute": 3,
+                "pool": "quality",
+                "upstream": "benefit",
+                "num": 2,
+                "area": "110100",
+            },
+            "headers": {
+                "Content-Type": "application/json",
+                **client.DEFAULT_HTTP_HEADERS,
+                "Authorization": f"Bearer {'a' * 64}",
+            },
+            "timeout": 12.0,
+        }
+    ]
+    assert payload["items"][0]["host"] == "8.8.8.8"
 
-        assert result["redeemed"] is True
-        assert result["card_quota"] == 400.0
-        assert result["remaining_quota"] == 401.0
-        assert auth._session.total_quota == 402.0
+
+def test_redeem_card_updates_quota_snapshot(patch_attrs) -> None:
+    reset_auth_state(
+        RandomIPSession(
+            device_id="device-7",
+            user_id=55,
+            access_token="a" * 64,
+            remaining_quota=1,
+            total_quota=2,
+            used_quota=1,
+            quota_known=True,
+        )
+    )
+
+    async def fake_redeem(_url: str, *, json_body, **_kw):
+        assert json_body == {"card_code": "a" * 16}
+        return FakeJsonResponse(
+            {
+                "redeemed": True,
+                "card_quota": 400,
+                "remaining_quota": 401,
+                "total_quota": 402,
+                "used_quota": 1,
+                "detail": "redeem_card_redeemed",
+            }
+        )
+
+    patch_attrs((auth, "_get_settings", lambda: FakeSettings()), (auth, "_apost_json", fake_redeem))
+    result = asyncio.run(auth.redeem_card_async("a" * 16))
+    assert (
+        result["redeemed"],
+        result["card_quota"],
+        result["remaining_quota"],
+        auth._session.total_quota,
+    ) == (True, 400.0, 401.0, 402.0)
