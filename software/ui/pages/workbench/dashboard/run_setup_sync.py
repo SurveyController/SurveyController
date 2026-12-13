@@ -151,8 +151,13 @@ def apply_config_to_panel(panel: Any, cfg: Any) -> None:
     with QSignalBlocker(panel.answer_datetime_card):
         panel.answer_datetime_card.setDateTimeWindow(tuple(cfg.answer_datetime_window or ("", "")))
     source = normalize_proxy_source(str(cfg.proxy_source or "default"))
-    panel.set_proxy_source(source, custom_api_url=cfg.custom_proxy_api, emit_state=False)
-    panel.random_ip_card.set_area_code(cfg.proxy_area_code)
+    with (
+        QSignalBlocker(panel.random_ip_card.provinceCombo),
+        QSignalBlocker(panel.random_ip_card.cityCombo),
+    ):
+        panel.set_proxy_source(source, custom_api_url=cfg.custom_proxy_api, emit_state=False)
+        panel.random_ip_card.set_area_code(cfg.proxy_area_code)
+    panel._on_area_changed()
     panel.ai_section.apply_config(cfg)
     refresh_quota_subtitle(panel)
     refresh_conditional_sections(panel)

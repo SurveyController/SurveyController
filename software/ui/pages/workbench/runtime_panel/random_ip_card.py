@@ -409,14 +409,16 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self._apply_area_override(self.cityCombo.currentData())
 
     def _apply_area_override(self, area_code: str | None) -> None:
-        if not self.areaRow.isVisible() or area_code is None:
+        if self._get_selected_source() == _PROXY_SOURCE_CUSTOM or area_code is None:
             apply_proxy_area_code(None)
             return
         apply_proxy_area_code(str(area_code))
 
     def get_area_code(self) -> str | None:
-        if not self.areaRow.isVisible():
+        if self._get_selected_source() == _PROXY_SOURCE_CUSTOM:
             return None
+        if self._area_source == _PROXY_SOURCE_BENEFIT and self._benefit_prefetch_running:
+            return self._pending_benefit_area_code
         province_code = self.provinceCombo.currentData()
         if not province_code:
             return ""
@@ -427,6 +429,10 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             area_code = get_proxy_settings().default_area_code
         normalized = str(area_code or "").strip()
         is_benefit = self._area_source == _PROXY_SOURCE_BENEFIT
+        if is_benefit and self._benefit_prefetch_running:
+            self._pending_benefit_area_code = normalized
+            self._apply_area_override(normalized)
+            return
         self._area_updating = True
         if not normalized:
             self.provinceCombo.setCurrentIndex(0)
