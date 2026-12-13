@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import logging
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urljoin
 
@@ -18,8 +18,8 @@ from surveycore.wjx.provider.multilevel import MULTILEVEL_DROPDOWN, parse_multil
 from surveycore.wjx.provider.parser import (
     _PARSE_RETRY_ATTEMPTS,
     _PARSE_RETRY_DELAY_SECONDS,
-    _WjxStateFields,
     _build_unparseable_page_summary,
+    _WjxStateFields,
 )
 from surveycore.wjx.provider.parser import (
     _extract_allow_weixin as _extract_allow_weixin,
@@ -98,6 +98,12 @@ def _extract_server_now_time(html: str) -> datetime | None:
     return datetime.fromisoformat(fields.now_time).replace(tzinfo=_BEIJING_TIME)
 
 
+class _ScheduledSurveyError(SurveyNotOpenError):
+    server_time_offset_seconds: float
+    survey_title: str
+    allow_weixin: bool | None
+
+
 def _attach_not_open_metadata(exc: SurveyNotOpenError, html: str) -> SurveyNotOpenError:
     server_offset_seconds = 0.0
     try:
@@ -112,10 +118,11 @@ def _attach_not_open_metadata(exc: SurveyNotOpenError, html: str) -> SurveyNotOp
         title = _normalize_html_text(extract_survey_title_from_html(html) or "")
     except Exception:
         title = ""
-    setattr(exc, "server_time_offset_seconds", server_offset_seconds)
-    setattr(exc, "survey_title", title)
-    setattr(exc, "allow_weixin", _extract_allow_weixin(html))
-    return exc
+    scheduled = _ScheduledSurveyError(*exc.args, opens_at=exc.opens_at)
+    scheduled.server_time_offset_seconds = server_offset_seconds
+    scheduled.survey_title = title
+    scheduled.allow_weixin = _extract_allow_weixin(html)
+    return scheduled
 
 
 async def parse_wjx_survey_definition(url: str) -> SurveyDefinition:

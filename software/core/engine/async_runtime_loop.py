@@ -15,7 +15,6 @@ from surveycore.providers.http_progress import update_http_submit_step
 
 import software.network.http as http_client
 from software.core.ai.runtime import AIRuntimeError
-from software.core.engine.run_phases import ProgressKind
 from software.core.engine.async_http_submitter import AsyncHttpSubmitter
 from software.core.engine.async_proxy_session import AsyncProxySession
 from software.core.engine.async_round_resources import (
@@ -24,6 +23,7 @@ from software.core.engine.async_round_resources import (
     AsyncRoundResources,
 )
 from software.core.engine.failure_reason import FailureReason
+from software.core.engine.run_phases import ProgressKind
 from software.core.engine.run_stop_policy import RunStopPolicy
 from software.core.engine.runtime_control_port import RuntimeControlPort
 from software.core.engine.runtime_error_handlers import (
@@ -378,7 +378,7 @@ class AsyncSlotRunner:
                     dispatch_delay_seconds = JOINT_PRE_ANSWER_ATTEMPT_REQUEUE_DELAY_SECONDS
                     continue
 
-                async def submit_proxy_lease_factory():
+                async def submit_proxy_lease_factory(current_attempt: SubmissionAttempt = attempt):
                     if self.config.random_proxy_ip_enabled:
                         await self._update_http_step("获取提交代理")
                     submit_proxy = await acquire_submit_proxy(
@@ -387,7 +387,7 @@ class AsyncSlotRunner:
                         stop_signal=self.stop_proxy,
                         wait=bool(self.config.random_proxy_ip_enabled),
                     )
-                    attempt.begin_submission()
+                    current_attempt.begin_submission()
                     self.proxy_session.set_current_submit_proxy(submit_proxy.address)
                     return submit_proxy
 

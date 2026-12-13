@@ -17,7 +17,7 @@ async def test_registry_drains_owned_tasks_before_returning() -> None:
         completed.set()
 
     task = registry.create_task(report(), name="report")
-    dropped = await registry.drain(timeout=1.0)
+    dropped = await registry.drain(grace_seconds=1.0)
 
     assert dropped == 0
     assert completed.is_set()
@@ -39,7 +39,7 @@ async def test_registry_cancels_tasks_that_exceed_drain_timeout() -> None:
 
     task = registry.create_task(blocked(), name="blocked")
     await started.wait()
-    dropped = await registry.drain(timeout=0)
+    dropped = await registry.drain(grace_seconds=0)
 
     assert dropped == 1
     assert cancelled.is_set()
@@ -75,7 +75,7 @@ async def test_registry_returns_when_task_does_not_finish_cancellation() -> None
     task = registry.create_task(suppress_cancellation(), name="stuck-task")
     await asyncio.sleep(0)
 
-    dropped = await registry.drain(timeout=0)
+    dropped = await registry.drain(grace_seconds=0)
 
     assert dropped == 1
     assert not task.done()

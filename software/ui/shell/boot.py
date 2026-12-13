@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from typing import Optional
-
+import contextlib
 import os
 
-from PySide6.QtCore import Qt, QTimer, QSize, QThread
+from PySide6.QtCore import QSize, Qt, QThread, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
@@ -13,11 +12,11 @@ from qfluentwidgets import (
     TitleLabel,
     isDarkTheme,
 )
-from software.ui.widgets.indeterminate_progress import IndeterminateProgressBar
 
-from software.app.runtime_paths import get_resource_path
 from software.app.app_info import APP_VERSION
+from software.app.runtime_paths import get_resource_path
 from software.ui.helpers.theme_style import apply_splash_label_styles
+from software.ui.widgets.indeterminate_progress import IndeterminateProgressBar
 
 __all__ = ["BootSplash", "create_boot_splash", "finish_boot_splash"]
 
@@ -28,7 +27,7 @@ class BootSplash:
         self._boot_icon = self._resolve_boot_icon(window)
         self.splash_screen = SplashScreen(self._boot_icon, window)
         self.splash_screen.setIconSize(QSize(64, 64))
-        self._finish_timer: Optional[QTimer] = None
+        self._finish_timer: QTimer | None = None
         self._icon_size = 64
         self._scale = 1.0
 
@@ -118,10 +117,8 @@ class BootSplash:
 
         self._stop_finish_timer()
         self._stop_progress_bar()
-        try:
+        with contextlib.suppress(RuntimeError):
             self.splash_screen.finish()
-        except Exception:
-            pass
 
     def cleanup(self):
 
@@ -133,26 +130,19 @@ class BootSplash:
         self._finish_timer = None
         if timer is None:
             return
-        try:
+        with contextlib.suppress(RuntimeError):
             if timer.thread() is QThread.currentThread() and timer.isActive():
                 timer.stop()
-        except Exception:
-            pass
-        try:
             timer.deleteLater()
-        except Exception:
-            pass
 
     def _stop_progress_bar(self) -> None:
 
-        try:
+        with contextlib.suppress(RuntimeError):
             if self.progress_bar.thread() is QThread.currentThread():
                 self.progress_bar.stop()
-        except Exception:
-            pass
 
 
-_boot_splash: Optional[BootSplash] = None
+_boot_splash: BootSplash | None = None
 
 
 def create_boot_splash(window: QWidget) -> BootSplash:

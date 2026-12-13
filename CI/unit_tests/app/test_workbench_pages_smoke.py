@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import Future, ThreadPoolExecutor
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from openpyxl import Workbook
@@ -118,7 +119,7 @@ class _FakeController(QObject):
 
 
 class _FakeAiSettings:
-    providers = {
+    providers: ClassVar[dict[str, dict[str, str]]] = {
         "custom": {
             "label": "OpenAI 兼容",
         },

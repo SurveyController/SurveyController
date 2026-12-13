@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QGuiApplication
 from qfluentwidgets import MessageBoxBase, TextBrowser, TitleLabel
 
@@ -14,7 +14,7 @@ def _read_legal_text(relative_path: str) -> str:
 
     full_path = get_resource_path(relative_path)
     try:
-        with open(full_path, "r", encoding="utf-8") as file:
+        with open(full_path, encoding="utf-8") as file:
             return file.read().strip()
     except OSError:
         return f"【文件缺失】\n\n未找到条款文件：{relative_path}\n请检查安装包是否完整。"

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass
 from enum import StrEnum
-from uuid import uuid4
-from concurrent.futures import Future
 from threading import Lock
-from typing import Callable
+from uuid import uuid4
 
 
 class InteractionKind(StrEnum):

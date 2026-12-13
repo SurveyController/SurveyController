@@ -292,8 +292,8 @@ class AsyncRuntimeEngine:
                     if not errors:
                         raise
                     if len(errors) == 1:
-                        raise errors[0]
-                    raise ExceptionGroup("AsyncRuntimeEngine slot 运行失败", errors)
+                        raise errors[0] from None
+                    raise ExceptionGroup("AsyncRuntimeEngine slot 运行失败", errors) from None
                 finally:
                     if self._stop_event is not None:
                         self._stop_event.set()
@@ -350,12 +350,12 @@ class AsyncRuntimeEngine:
     def parse_survey(self, url: str) -> concurrent.futures.Future[ProviderParseResult]:
         return self._submit(parse_survey(url))
 
-    def submit_ui_task(
+    def submit_ui_task[T](
         self,
         task_name: str,
-        coro_factory: Callable[[], Coroutine[Any, Any, Any]],
-    ) -> concurrent.futures.Future[Any]:
-        async def _run_task() -> Any:
+        coro_factory: Callable[[], Coroutine[Any, Any, T]],
+    ) -> concurrent.futures.Future[T]:
+        async def _run_task() -> T:
             logging.debug("AsyncUiTaskService 执行任务：%s", task_name)
             registry = self._ui_task_registry
             if registry is None:
@@ -391,7 +391,7 @@ class AsyncRuntimeEngine:
             if registry is not None and not called_from_engine_thread:
                 try:
                     drain_future = asyncio.run_coroutine_threadsafe(
-                        registry.drain(timeout=1.0), loop
+                        registry.drain(grace_seconds=1.0), loop
                     )
                     drain_future.result(timeout=max(0.0, deadline - time.monotonic()))
                 except Exception:
@@ -442,11 +442,11 @@ class AsyncEngineClient:
     def parse_survey(self, url: str) -> concurrent.futures.Future[ProviderParseResult]:
         return self._engine.parse_survey(url)
 
-    def submit_ui_task(
+    def submit_ui_task[T](
         self,
         task_name: str,
-        coro_factory: Callable[[], Coroutine[Any, Any, Any]],
-    ) -> concurrent.futures.Future[Any]:
+        coro_factory: Callable[[], Coroutine[Any, Any, T]],
+    ) -> concurrent.futures.Future[T]:
         return self._engine.submit_ui_task(task_name, coro_factory)
 
     def shutdown(self, *, timeout: float = 5.0) -> None:

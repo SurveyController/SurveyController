@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, Optional
+from typing import Any
 
 from .models import RandomIPAuthError, RandomIPSession
 
@@ -15,7 +15,7 @@ def _to_non_negative_int(value: Any, default: int = 0) -> int:
     return max(0, parsed)
 
 
-def _to_decimal(value: Any) -> Optional[Decimal]:
+def _to_decimal(value: Any) -> Decimal | None:
     if isinstance(value, Decimal):
         parsed = value
     else:
@@ -45,7 +45,7 @@ def _to_non_negative_quota(value: Any, default: float = 0.0) -> float:
     return float(parsed)
 
 
-def _to_optional_non_negative_quota(value: Any) -> Optional[float]:
+def _to_optional_non_negative_quota(value: Any) -> float | None:
     if value is None:
         return None
     if isinstance(value, str) and not value.strip():
@@ -82,7 +82,7 @@ def _require_valid_user_id(value: Any) -> int:
     return int(value)
 
 
-def _to_optional_bool(value: Any) -> Optional[bool]:
+def _to_optional_bool(value: Any) -> bool | None:
     if value is None:
         return None
     if isinstance(value, bool):
@@ -108,7 +108,7 @@ def _normalize_quota_known(
     user_id: Any,
     total_quota: float,
     used_quota: float,
-    quota_known: Optional[bool],
+    quota_known: bool | None,
 ) -> bool:
     if not _is_valid_user_id(user_id):
         return False
@@ -153,9 +153,7 @@ def _normalize_quota_state(
     return remaining, total, used
 
 
-def _read_payload_quota_number(
-    data: Dict[str, Any], key: str, *, log_context: str
-) -> Optional[float]:
+def _read_payload_quota_number(data: dict[str, Any], key: str, *, log_context: str) -> float | None:
     if key not in data:
         return None
     value = data.get(key)
@@ -167,7 +165,7 @@ def _read_payload_quota_number(
 
 
 def _resolve_quota_from_payload(
-    data: Dict[str, Any],
+    data: dict[str, Any],
     *,
     log_context: str,
 ) -> tuple[float, float, float]:
@@ -183,7 +181,7 @@ def _resolve_quota_from_payload(
     )
 
 
-def _build_quota_snapshot(session: RandomIPSession) -> Dict[str, Any]:
+def _build_quota_snapshot(session: RandomIPSession) -> dict[str, Any]:
     remaining_quota, total_quota, used_quota = _normalize_quota_state(
         remaining_quota=session.remaining_quota,
         total_quota=session.total_quota,

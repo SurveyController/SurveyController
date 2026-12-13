@@ -20,10 +20,7 @@ class LogUtilsTests:
         reset_deduped_log_message("test_random_ip_sync_failure")
         handler = getattr(log_utils, "_SESSION_LOG_HANDLER", None)
         if handler is not None:
-            try:
-                handler.close()
-            except Exception:
-                pass
+            handler.close()
         log_utils._SESSION_LOG_HANDLER = None
         log_utils._SESSION_LOG_PATH = ""
         log_utils._DELETE_SESSION_LOG_ON_SHUTDOWN = False

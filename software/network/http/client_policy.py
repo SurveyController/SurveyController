@@ -6,7 +6,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -33,10 +33,6 @@ def resolve_ssl_verify(verify: bool | str | ssl.SSLContext) -> bool | str | ssl.
         return _DEFAULT_SSL_CONTEXT
 
 
-KeyT = TypeVar("KeyT")
-ClientT = TypeVar("ClientT")
-
-
 @dataclass(frozen=True)
 class ClientKey:
     proxy: str | None
@@ -46,7 +42,7 @@ class ClientKey:
 
 
 @dataclass
-class ClientEntry(Generic[ClientT]):
+class ClientEntry[ClientT]:
     client: ClientT
     last_used: float
     active_requests: int = 0
@@ -82,7 +78,7 @@ class BaseStreamResponse:
         self._response.raise_for_status()
 
 
-class BaseClientPool(Generic[KeyT, ClientT]):
+class BaseClientPool[KeyT, ClientT]:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._clients: OrderedDict[KeyT, ClientEntry[ClientT]] = OrderedDict()

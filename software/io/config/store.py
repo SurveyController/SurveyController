@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import tempfile
 from pathlib import Path
-from typing import List, Optional
 
 from software.core.config.codec import (
     deserialize_runtime_config,
@@ -14,6 +14,8 @@ from software.core.config.codec import (
 from software.core.config.schema import RuntimeConfig
 from software.io.runtime_environment import (
     default_config_path as get_default_runtime_config_path,
+)
+from software.io.runtime_environment import (
     legacy_config_path as get_legacy_runtime_config_path,
 )
 
@@ -25,7 +27,7 @@ __all__ = [
 ]
 
 
-def _sanitize_filename(value: Optional[str], max_length: int = 80) -> str:
+def _sanitize_filename(value: str | None, max_length: int = 80) -> str:
     normalized = "".join(ch for ch in (value or "") if ch.isprintable())
     normalized = normalized.strip().replace(" ", "_")
     sanitized = "".join(ch for ch in normalized if ch not in '\\/:*?"<>|')
@@ -48,7 +50,7 @@ def _default_config_read_path() -> str:
     return current_path
 
 
-def build_default_config_filename(survey_title: Optional[str] = None) -> str:
+def build_default_config_filename(survey_title: str | None = None) -> str:
     title = _sanitize_filename(survey_title or "")
     if title:
         return f"{title}.json"
@@ -60,7 +62,7 @@ def _strip_json_comments(raw_text: str) -> str:
     if not text:
         return ""
 
-    out: List[str] = []
+    out: list[str] = []
     in_string = False
     escaped = False
     in_line_comment = False
@@ -121,13 +123,13 @@ def _strip_json_comments(raw_text: str) -> str:
     return "".join(out)
 
 
-def load_config(path: Optional[str] = None, *, strict: bool = False) -> RuntimeConfig:
+def load_config(path: str | None = None, *, strict: bool = False) -> RuntimeConfig:
 
     config_path = os.fspath(path or _default_config_read_path())
     if not os.path.exists(config_path):
         return RuntimeConfig()
     try:
-        with open(config_path, "r", encoding="utf-8") as fp:
+        with open(config_path, encoding="utf-8") as fp:
             raw_text = fp.read()
         clean_text = _strip_json_comments(raw_text)
         if not clean_text.strip():
@@ -168,7 +170,7 @@ def load_config(path: Optional[str] = None, *, strict: bool = False) -> RuntimeC
 
 def save_config(
     config: RuntimeConfig,
-    path: Optional[str] = None,
+    path: str | None = None,
     *,
     include_secrets: bool = False,
 ) -> str:
@@ -191,13 +193,9 @@ def save_config(
             os.fsync(fp.fileno())
         os.replace(temporary_path, config_path)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.close(descriptor)
-        except OSError:
-            pass
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary_path)
-        except FileNotFoundError:
-            pass
         raise
     return config_path

@@ -1,20 +1,20 @@
 from __future__ import annotations
 
-from concurrent.futures import Future
 from collections.abc import Callable
+from concurrent.futures import Future
 from itertools import count
-from typing import Any, Dict, Optional
+from typing import Any
+
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from qfluentwidgets import BodyLabel, CardWidget, ImageLabel
 
 from software.ui.helpers.theme_style import (
     apply_font,
     apply_media_frame_style,
     apply_media_placeholder_style,
 )
-
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, CardWidget, ImageLabel
 
 from .utils import _apply_label_color
 
@@ -30,12 +30,12 @@ class _MediaResultRelay(QObject):
 class QuestionMediaThumbnail(QWidget):
     def __init__(
         self,
-        media_item: Dict[str, Any],
+        media_item: dict[str, Any],
         *,
         fixed_size: int = 72,
         show_label: bool = True,
         media_fetcher: MediaFetcher | None = None,
-        parent: Optional[QWidget] = None,
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._media_item = dict(media_item or {})
@@ -55,7 +55,7 @@ class QuestionMediaThumbnail(QWidget):
         apply_media_frame_style(self.image_label, padding=0, radius=6, alpha=0.24)
         layout.addWidget(self.image_label, 0, Qt.AlignmentFlag.AlignLeft)
 
-        self.text_label: Optional[BodyLabel] = None
+        self.text_label: BodyLabel | None = None
         label_text = str(self._media_item.get("label") or "").strip()
         if show_label and label_text:
             self.text_label = BodyLabel(label_text, self)
@@ -135,12 +135,12 @@ class QuestionMediaStrip(CardWidget):
     def __init__(
         self,
         title: str,
-        media_items: list[Dict[str, Any]],
+        media_items: list[dict[str, Any]],
         *,
         fixed_size: int = 72,
         show_item_labels: bool = True,
         media_fetcher: MediaFetcher | None = None,
-        parent: Optional[QWidget] = None,
+        parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         layout = QVBoxLayout(self)

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from concurrent.futures import Future
-from datetime import datetime, timedelta, timezone
 import logging
 import threading
 import time
+from concurrent.futures import Future
+from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 
 from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
@@ -59,8 +59,8 @@ def _make_definition() -> SurveyDefinition:
 def test_parse_service_distinguishes_not_open_from_stopped():
     opens_at = datetime.now(_BEIJING_TIME) + timedelta(minutes=10)
     not_open_exc = SurveyNotOpenError("该问卷暂未开放，无法解析", opens_at=opens_at)
-    setattr(not_open_exc, "server_time_offset_seconds", 1.25)
-    setattr(not_open_exc, "survey_title", "抢志愿报名表")
+    not_open_exc.server_time_offset_seconds = 1.25
+    not_open_exc.survey_title = "抢志愿报名表"
 
     stopped_exc = SurveyStoppedError("问卷已停止，无法作答")
 
@@ -282,7 +282,7 @@ def test_scheduled_submit_cancel_before_queued_handoff_prevents_start():
     assert service.cancel(emit_stopped=True) is True
     assert service.active is False
 
-    for cb in list(queued_callbacks):
+    for cb in queued_callbacks:
         cb()
 
     assert started_configs == []

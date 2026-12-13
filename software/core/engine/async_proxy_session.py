@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from surveycore.core.user_agent import UserAgentProfile
 
 from software.core.task import ExecutionState
@@ -13,10 +11,10 @@ from software.network.session_policy import (
 class AsyncProxySession:
     def __init__(self, *, state: ExecutionState) -> None:
         self.state = state
-        self.proxy_address: Optional[str] = None
-        self.user_agent_profile: Optional[UserAgentProfile] = None
+        self.proxy_address: str | None = None
+        self.user_agent_profile: UserAgentProfile | None = None
 
-    async def select_user_agent(self) -> Optional[str]:
+    async def select_user_agent(self) -> str | None:
         profile = _select_user_agent_for_session(self.state)
         self.user_agent_profile = profile
         return profile.ua if profile is not None else None

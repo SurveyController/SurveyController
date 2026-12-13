@@ -1,9 +1,9 @@
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, CardWidget, InfoBadge
+from qfluentwidgets import BodyLabel, CardWidget, InfoBadge, LineEdit, PushButton
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -35,37 +35,37 @@ class WizardSectionsMixin(
     WizardSectionsTextMixin,
     WizardSectionsSliderMixin,
 ):
-    text_container_map: Dict[int, Any]
-    text_add_btn_map: Dict[int, Any]
-    location_combo_map: Dict[int, Any]
-    text_random_int_min_edit_map: Dict[int, Any]
-    text_random_int_max_edit_map: Dict[int, Any]
-    ai_check_map: Dict[int, Any]
-    text_random_mode_map: Dict[int, str]
-    text_edit_map: Dict[int, Any]
-    info: List[Any]
+    text_container_map: dict[int, QWidget]
+    text_add_btn_map: dict[int, PushButton]
+    location_combo_map: dict[int, Any]
+    text_random_int_min_edit_map: dict[int, LineEdit]
+    text_random_int_max_edit_map: dict[int, LineEdit]
+    ai_check_map: dict[int, Any]
+    text_random_mode_map: dict[int, str]
+    text_edit_map: dict[int, Any]
+    info: list[SurveyQuestionMeta]
     reliability_mode_enabled: bool
-    matrix_row_slider_map: Dict[int, Any]
-    entries: List[Any]
-    slider_map: Dict[int, Any]
-    bias_preset_map: Dict[int, Any]
-    option_fill_edit_map: Dict[int, Any]
-    option_fill_state_map: Dict[int, Any]
+    matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]]
+    entries: list[QuestionEntry]
+    slider_map: dict[int, list[NoWheelSlider]]
+    bias_preset_map: dict[int, Any]
+    option_fill_edit_map: dict[int, dict[int, list[LineEdit]]]
+    option_fill_state_map: dict[int, Any]
 
     def _get_entry_info(self, idx: int) -> SurveyQuestionMeta:
         raise NotImplementedError
 
     def _media_items_for(
         self, idx: int, scope: str, index: int | None = None
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         raise NotImplementedError
 
     def _resolve_matrix_weights(
         self, entry: QuestionEntry, rows: int, columns: int
-    ) -> List[List[float]]:
+    ) -> list[list[float]]:
         raise NotImplementedError
 
-    def _resolve_slider_bounds(self, idx: int, entry: Any) -> Tuple[int, int]:
+    def _resolve_slider_bounds(self, idx: int, entry: Any) -> tuple[int, int]:
         raise NotImplementedError
 
     def _build_matrix_section(
@@ -74,8 +74,8 @@ class WizardSectionsMixin(
         entry: QuestionEntry,
         card: CardWidget,
         card_layout: QVBoxLayout,
-        option_texts: List[str],
-        row_texts: List[str],
+        option_texts: list[str],
+        row_texts: list[str],
     ) -> None:
         info_rows = self._get_entry_info(idx).get("rows", 0)
         try:
@@ -100,7 +100,7 @@ class WizardSectionsMixin(
         card_layout.addWidget(per_row_view)
 
         matrix_weights = self._resolve_matrix_weights(entry, rows, columns)
-        per_row_sliders: List[List[NoWheelSlider]] = []
+        per_row_sliders: list[list[NoWheelSlider]] = []
         per_row_values = (
             matrix_weights if matrix_weights else [[1.0] * columns for _ in range(rows)]
         )
@@ -131,7 +131,7 @@ class WizardSectionsMixin(
                     self._build_bias_preset_row(row_card, row_card_layout, current_bias)
                 )
 
-            row_sliders: List[NoWheelSlider] = []
+            row_sliders: list[NoWheelSlider] = []
             values = per_row_values[row_idx]
             for col_idx in range(columns):
                 opt_text = (
@@ -173,7 +173,7 @@ class WizardSectionsMixin(
         self.matrix_row_slider_map[idx] = per_row_sliders
         if matrix_row_preset_segs:
             self.bias_preset_map[idx] = matrix_row_preset_segs
-            for seg, row_sliders in zip(matrix_row_preset_segs, per_row_sliders):
+            for seg, row_sliders in zip(matrix_row_preset_segs, per_row_sliders, strict=False):
                 self._wire_bias_preset_sliders(seg, row_sliders)
 
     def _build_order_section(
@@ -181,7 +181,7 @@ class WizardSectionsMixin(
         idx: int,
         card: CardWidget,
         card_layout: QVBoxLayout,
-        option_texts: List[str],
+        option_texts: list[str],
     ) -> None:
         status_row = QHBoxLayout()
         status_row.setContentsMargins(0, 2, 0, 2)
@@ -223,7 +223,6 @@ class WizardSectionsMixin(
 
 
 __all__ = [
-    "WizardSectionsMixin",
     "_TEXT_RANDOM_ID_CARD",
     "_TEXT_RANDOM_ID_CARD_TOKEN",
     "_TEXT_RANDOM_INTEGER",
@@ -232,4 +231,5 @@ __all__ = [
     "_TEXT_RANDOM_NAME",
     "_TEXT_RANDOM_NAME_TOKEN",
     "_TEXT_RANDOM_NONE",
+    "WizardSectionsMixin",
 ]

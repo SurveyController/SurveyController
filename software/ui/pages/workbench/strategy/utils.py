@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from typing import Any, Iterable, List, Optional
+from collections.abc import Iterable
+from typing import Any
 
-from software.app.config import DIMENSION_UNGROUPED
 from surveycore.core.psychometrics.ordinal_options import infer_ordinal_option_mapping
 from surveycore.core.questions.config import QuestionEntry
+
+from software.app.config import DIMENSION_UNGROUPED
 
 DIMENSION_SUPPORTED_TYPES = {"scale", "score", "matrix"}
 _BIAS_TEXT_MAP = {
@@ -15,7 +17,7 @@ _BIAS_TEXT_MAP = {
 }
 
 
-def normalize_dimension_name(value: Any) -> Optional[str]:
+def normalize_dimension_name(value: Any) -> str | None:
     try:
         text = str(value or "").strip()
     except Exception:
@@ -41,9 +43,9 @@ def question_supports_dimension_grouping(entry: QuestionEntry, info: Any = None)
 
 def sanitize_dimension_groups(
     groups: Iterable[Any],
-    entries: Optional[Iterable[QuestionEntry]] = None,
-) -> List[str]:
-    result: List[str] = []
+    entries: Iterable[QuestionEntry] | None = None,
+) -> list[str]:
+    result: list[str] = []
     seen = set()
 
     def _append(value: Any) -> None:

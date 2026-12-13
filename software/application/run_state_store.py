@@ -19,38 +19,6 @@ from software.providers.common import (
 )
 
 
-def _clone_runtime_snapshot(snapshot: Mapping[str, Any]) -> RuntimeSnapshot:
-    cloned: dict[str, Any] = dict(snapshot)
-    progress = cloned.get("progress")
-    if isinstance(progress, dict):
-        cloned["progress"] = dict(progress)
-    threads = cloned.get("threads")
-    if isinstance(threads, dict):
-        threads_copy = dict(threads)
-        rows = threads_copy.get("rows")
-        if isinstance(rows, list):
-            threads_copy["rows"] = [
-                dict(row) if isinstance(row, dict) else _clone_plain(row) for row in rows
-            ]
-        cloned["threads"] = threads_copy
-    initialization = cloned.get("initialization")
-    if isinstance(initialization, dict):
-        cloned["initialization"] = dict(initialization)
-    scheduled = cloned.get("scheduled")
-    if isinstance(scheduled, dict):
-        cloned["scheduled"] = dict(scheduled)
-    settings = cloned.get("settings")
-    if isinstance(settings, dict):
-        cloned["settings"] = dict(settings)
-    random_ip = cloned.get("random_ip")
-    if isinstance(random_ip, dict):
-        cloned["random_ip"] = dict(random_ip)
-    terminal_stop = cloned.get("terminal_stop")
-    if isinstance(terminal_stop, dict):
-        cloned["terminal_stop"] = dict(terminal_stop)
-    return cast(RuntimeSnapshot, cloned)
-
-
 def _clone_survey_snapshot(snapshot: Mapping[str, Any]) -> SurveySnapshot:
     cloned: dict[str, Any] = dict(snapshot)
     provider = normalize_survey_provider(cloned.get("survey_provider"), default="wjx")
@@ -155,13 +123,14 @@ class RunStateStore:
             "questions_info": [],
             "question_entries": [],
             "parse_error": "",
+            "error_code": "",
             "has_question_entries": False,
             "scheduled_opens_at": "",
             "scheduled_server_offset_seconds": 0.0,
         }
 
     def get_runtime_snapshot(self) -> RuntimeSnapshot:
-        return _clone_runtime_snapshot(self._runtime_snapshot)
+        return cast(RuntimeSnapshot, _clone_plain(self._runtime_snapshot))
 
     def get_survey_snapshot(self) -> SurveySnapshot:
         return _clone_survey_snapshot(self._survey_snapshot)
@@ -177,16 +146,7 @@ class RunStateStore:
             lock_threads=lock_threads,
             **updates,
         )
-        patch = {
-            "settings": dict(state),
-            "random_ip": {
-                "enabled": bool(state.get("random_ip_enabled", False)),
-            },
-        }
-        self._set_runtime_snapshot(
-            cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, patch)), emit=emit and changed
-        )
-        return dict(state)
+        return self._publish_settings(state, emit=emit and changed)
 
     def sync_runtime_settings_from_config(
         self,
@@ -199,6 +159,9 @@ class RunStateStore:
             config,
             lock_threads=lock_threads,
         )
+        return self._publish_settings(state, emit=emit and changed)
+
+    def _publish_settings(self, state: dict[str, Any], *, emit: bool) -> dict[str, Any]:
         patch = {
             "settings": dict(state),
             "random_ip": {
@@ -206,12 +169,13 @@ class RunStateStore:
             },
         }
         self._set_runtime_snapshot(
-            cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, patch)), emit=emit and changed
+            cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, _clone_plain(patch))),
+            emit=emit,
         )
         return dict(state)
 
     def apply_runtime_patch(self, patch: dict[str, Any], *, emit: bool = True) -> RuntimeSnapshot:
-        snapshot = cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, patch))
+        snapshot = cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, _clone_plain(patch)))
         self._set_runtime_snapshot(snapshot, emit=emit)
         return self.get_runtime_snapshot()
 
@@ -237,34 +201,35 @@ class RunStateStore:
         self._set_survey_snapshot(snapshot, emit=emit)
         return self.get_survey_snapshot()
 
+    def reset_survey(self, *, url: str, phase: str, error_code: str = "") -> None:
+        snapshot = self._build_survey_snapshot()
+        snapshot.update(
+            url=url, phase=phase, error_code=error_code, survey_provider=detect_survey_provider(url)
+        )
+        self._set_survey_snapshot(snapshot, emit=True)
+
     def hydrate_from_config(self, config: RuntimeConfig, *, emit: bool = True) -> None:
-        self.sync_runtime_settings_from_config(config, emit=False)
-        normalized_url = normalize_survey_parse_url(getattr(config, "url", ""))
+        self.sync_runtime_settings_from_config(config, emit=emit)
+        normalized_url = normalize_survey_parse_url(config.url)
         provider = normalize_survey_provider(
-            getattr(config, "survey_provider", None),
+            config.survey_provider,
             default=detect_survey_provider(normalized_url),
         )
         self.apply_survey_patch(
             {
-                "phase": "ready" if list(getattr(config, "question_entries", []) or []) else "idle",
+                "phase": "ready" if list(config.question_entries or []) else "idle",
                 "url": normalized_url,
-                "survey_title": str(getattr(config, "survey_title", "") or ""),
+                "survey_title": str(config.survey_title or ""),
                 "survey_provider": provider,
                 "allow_weixin": config.allow_weixin,
-                "questions_info": list(getattr(config, "questions_info", []) or []),
-                "question_entries": list(getattr(config, "question_entries", []) or []),
+                "questions_info": list(config.questions_info or []),
+                "question_entries": list(config.question_entries or []),
                 "parse_error": "",
+                "error_code": "",
+                "scheduled_opens_at": "",
+                "scheduled_server_offset_seconds": 0.0,
             },
             emit=False,
-        )
-        self.apply_runtime_patch(
-            {
-                "settings": dict(self._runtime_settings_state.get()),
-                "random_ip": {
-                    "enabled": bool(getattr(config, "random_ip_enabled", False)),
-                },
-            },
-            emit=emit,
         )
         if emit:
             self._emit_survey_snapshot()

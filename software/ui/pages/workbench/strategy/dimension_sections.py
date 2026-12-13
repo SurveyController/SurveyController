@@ -1,12 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import Dict, List, Sequence, cast
-
-from software.ui.helpers.theme_style import (
-    apply_dimension_section_style,
-    apply_muted_text_color,
-)
+from collections.abc import Sequence
+from typing import cast
 
 from PySide6.QtCore import QEvent, QMimeData, QSize, Qt, Signal, Slot
 from PySide6.QtGui import QDrag, QDragEnterEvent, QDragMoveEvent, QDropEvent
@@ -29,6 +25,10 @@ from qfluentwidgets import (
 )
 
 from software.app.config import DIMENSION_UNGROUPED
+from software.ui.helpers.theme_style import (
+    apply_dimension_section_style,
+    apply_muted_text_color,
+)
 
 ENTRY_INDEX_ROLE = 0x0100
 ENTRY_DRAG_MIME = "application/x-surveycontroller-dimension-entries"
@@ -70,15 +70,15 @@ class DimensionEntryTable(TableWidget):
         header.setSectionResizeMode(2, header.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, header.ResizeMode.ResizeToContents)
 
-    def set_rows(self, rows: Sequence[Dict[str, object]]) -> None:
+    def set_rows(self, rows: Sequence[dict[str, object]]) -> None:
         self.setRowCount(0)
         for row_index, row in enumerate(rows):
             self.insertRow(row_index)
             self._set_row(row_index, row)
         self._update_height()
 
-    def selected_entry_indices(self) -> List[int]:
-        result: List[int] = []
+    def selected_entry_indices(self) -> list[int]:
+        result: list[int] = []
         selection = self.selectionModel()
         if selection is None:
             return result
@@ -147,7 +147,7 @@ class DimensionEntryTable(TableWidget):
             return True
         return super().viewportEvent(event)
 
-    def _set_row(self, row_index: int, row: Dict[str, object]) -> None:
+    def _set_row(self, row_index: int, row: dict[str, object]) -> None:
         from PySide6.QtWidgets import QTableWidgetItem
 
         title_item = QTableWidgetItem(str(row.get("title") or ""))
@@ -192,7 +192,7 @@ class DimensionEntryTable(TableWidget):
             self.empty_hint_label.raise_()
 
     @staticmethod
-    def _decode_entry_indices(mime_data: QMimeData) -> List[int]:
+    def _decode_entry_indices(mime_data: QMimeData) -> list[int]:
         raw_qbytearray = mime_data.data(ENTRY_DRAG_MIME)
         raw_data = raw_qbytearray.data()
         raw = bytes(raw_data) if isinstance(raw_data, (bytes, bytearray)) else b""
@@ -284,6 +284,6 @@ class DimensionSectionWidget(QWidget):
         if self.group_name != DIMENSION_UNGROUPED:
             layout.addWidget(self.add_questions_btn)
 
-    def set_rows(self, rows: Sequence[Dict[str, object]]) -> None:
+    def set_rows(self, rows: Sequence[dict[str, object]]) -> None:
         self.table.set_rows(rows)
         self.count_label.setText(f"{len(rows)} 题")

@@ -10,6 +10,7 @@ from software.core.config.codec import (
     build_runtime_config_snapshot,
     deserialize_runtime_config,
     serialize_runtime_config,
+    set_question_id,
 )
 from software.core.config.schema import RuntimeConfig
 
@@ -67,7 +68,7 @@ def prepare_run_config(
             source = info_by_num.get(q_num)
             if source is None:
                 source = info[index] if index < len(info) else entry
-            setattr(entry, "question_id", question_id(source))
+            set_question_id(entry, question_id(source))
     if len(entries) != len({question_id(entry) for entry in entries}):
         raise ValueError("运行计划包含重复的题目 ID")
     return deserialize_runtime_config(serialize_runtime_config(snapshot, include_secrets=True))

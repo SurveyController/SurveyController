@@ -14,7 +14,7 @@ from software.app.config import TASK_RESULT_SYSTEM_NOTIFICATION_SETTING_KEY
 @dataclass(frozen=True)
 class SwitchCardDefinition:
     attr_name: str
-    icon: "FluentIconBase"
+    icon: FluentIconBase
     title: str
     content: str
     setting_key: str

@@ -1,22 +1,22 @@
 from __future__ import annotations
 
-from pathlib import Path
 import sys
+from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from CI.python_checks.common import (
-    configure_console_encoding,
-    ensure_target_dirs,
-    print_issues,
-    print_scan_targets,
-    run_unit_tests,
-)
-
 
 def main() -> int:
+    from CI.python_checks.common import (
+        configure_console_encoding,
+        ensure_target_dirs,
+        print_issues,
+        print_scan_targets,
+        run_unit_tests,
+    )
+
     configure_console_encoding()
     target_dirs = ensure_target_dirs()
 

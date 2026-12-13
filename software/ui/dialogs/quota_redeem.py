@@ -7,10 +7,9 @@ from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 from typing import Any
 
-from PySide6.QtCore import QEvent, QTimer, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
-from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
@@ -26,10 +25,9 @@ from qfluentwidgets import (
     StrongBodyLabel,
     SubtitleLabel,
 )
-from software.ui.helpers.message_bar import InfoBar
 
 from software.app.runtime_paths import get_resource_path
-from software.ui.helpers.qfluent_compat import QFluentCompat
+from software.ui.helpers.message_bar import InfoBar
 from software.ui.helpers.proxy_access import (
     RandomIPAuthError,
     format_quota_value,
@@ -38,6 +36,8 @@ from software.ui.helpers.proxy_access import (
     has_authenticated_session,
     redeem_card_async,
 )
+from software.ui.helpers.qfluent_compat import QFluentCompat
+from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
 
 
 class QuotaRedeemDialog(MessageBoxBase):

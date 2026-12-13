@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, Iterable, Optional, Sequence
+from collections.abc import Iterable, Sequence
+from typing import Any
 
 from surveycore.core.questions.text_values import resolve_text_values_from_config
 from surveycore.core.questions.utils import (
@@ -43,13 +44,13 @@ async def resolve_option_fill_text_from_config(
     *,
     question_title: str = "",
     question_number: int = 0,
-    option_text: Optional[str] = None,
+    option_text: str | None = None,
     driver: Any = None,
-    ctx: Optional[ExecutionState] = None,
+    ctx: ExecutionState | None = None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
     ai_placeholder_text: Any = DEFAULT_FILL_TEXT,
-) -> Optional[Any]:
+) -> Any | None:
     del driver
     text = get_fill_text_from_config(fill_entries, option_index)
     if text is None:

@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
-from typing import Any, Dict, Iterable, List, Sequence, Tuple, cast
+from typing import Any, cast
 
 from surveycore.core.persona.context import record_answer
 from surveycore.core.questions.distribution import record_pending_distribution_choice
@@ -91,8 +92,8 @@ def _question_type_for_blank_count(blank_count: int) -> str:
     return QUESTION_TYPE_MULTI if int(blank_count or 0) > 1 else QUESTION_TYPE_FILL
 
 
-def _question_map(questions: Iterable[SurveyQuestionMeta]) -> Dict[int, SurveyQuestionMeta]:
-    result: Dict[int, SurveyQuestionMeta] = {}
+def _question_map(questions: Iterable[SurveyQuestionMeta]) -> dict[int, SurveyQuestionMeta]:
+    result: dict[int, SurveyQuestionMeta] = {}
     for question in list(questions or []):
         question_num = int(getattr(question, "num", 0) or 0)
         if question_num > 0:
@@ -103,10 +104,10 @@ def _question_map(questions: Iterable[SurveyQuestionMeta]) -> Dict[int, SurveyQu
 def _build_ai_batch_items_for_actions(
     questions: Iterable[SurveyQuestionMeta],
     actions: Sequence[AnswerAction],
-) -> tuple[List[AIBatchItem], Dict[str, int], Dict[str, Tuple[int, int]]]:
-    items: List[AIBatchItem] = []
-    item_question_map: Dict[str, int] = {}
-    item_option_fill_map: Dict[str, Tuple[int, int]] = {}
+) -> tuple[list[AIBatchItem], dict[str, int], dict[str, tuple[int, int]]]:
+    items: list[AIBatchItem] = []
+    item_question_map: dict[str, int] = {}
+    item_option_fill_map: dict[str, tuple[int, int]] = {}
     question_by_num = _question_map(questions)
 
     for action in list(actions or []):
@@ -167,9 +168,9 @@ def _build_ai_batch_items_for_actions(
 
 def _resolved_answers_by_question_num(
     result: AIBatchResult,
-    item_question_map: Dict[str, int],
-) -> Dict[int, tuple[str, ...]]:
-    resolved: Dict[int, tuple[str, ...]] = {}
+    item_question_map: dict[str, int],
+) -> dict[int, tuple[str, ...]]:
+    resolved: dict[int, tuple[str, ...]] = {}
     for item_id, answers in dict(result.completed or {}).items():
         question_num = item_question_map.get(item_id)
         if question_num is None:
@@ -184,9 +185,9 @@ def _resolved_answers_by_question_num(
 
 def _resolved_option_fill_answers(
     result: AIBatchResult,
-    item_option_fill_map: Dict[str, Tuple[int, int]],
-) -> Dict[Tuple[int, int], str]:
-    resolved: Dict[Tuple[int, int], str] = {}
+    item_option_fill_map: dict[str, tuple[int, int]],
+) -> dict[tuple[int, int], str]:
+    resolved: dict[tuple[int, int], str] = {}
     for item_id, answers in dict(result.completed or {}).items():
         option_key = item_option_fill_map.get(item_id)
         if option_key is None:
@@ -201,8 +202,8 @@ def _resolved_option_fill_answers(
 
 def _raise_prefill_incomplete_error(
     result: AIBatchResult,
-    item_question_map: Dict[str, int],
-    item_option_fill_map: Dict[str, Tuple[int, int]],
+    item_question_map: dict[str, int],
+    item_option_fill_map: dict[str, tuple[int, int]],
 ) -> None:
     failed_labels: list[str] = []
 
@@ -235,7 +236,7 @@ def _raise_prefill_incomplete_error(
     raise failure
 
 
-def _normalize_provider_item_answers(item: AIBatchItem, raw_answer: Any) -> List[str]:
+def _normalize_provider_item_answers(item: AIBatchItem, raw_answer: Any) -> list[str]:
     if item.question_type == QUESTION_TYPE_MULTI:
         if isinstance(raw_answer, list):
             answers = [str(value or "").strip() for value in raw_answer]
@@ -292,8 +293,8 @@ async def _wait_provider_batch_result_async(
     ctx: ExecutionState,
 ) -> AIBatchResult:
     normalized_items = list(items or [])
-    completed: Dict[str, ResolvedAIAnswer] = {}
-    failed: Dict[str, Exception] = {}
+    completed: dict[str, ResolvedAIAnswer] = {}
+    failed: dict[str, Exception] = {}
     semaphore = asyncio.Semaphore(_PROVIDER_BATCH_MAX_CONCURRENCY)
 
     async def _run_item(item: AIBatchItem) -> None:
@@ -321,7 +322,7 @@ async def _wait_provider_batch_result_async(
 def _rebuild_selected_texts(
     action: AnswerAction,
     question: SurveyQuestionMeta | None,
-    fill_map: Dict[int, str],
+    fill_map: dict[int, str],
 ) -> tuple[str, ...]:
     option_texts = [
         str(item or "").strip() for item in list(getattr(question, "option_texts", []) or [])
@@ -344,11 +345,11 @@ def _rebuild_selected_texts(
 def _apply_prefilled_answers_to_actions(
     questions: Iterable[SurveyQuestionMeta],
     actions: Sequence[AnswerAction],
-    resolved_answers: Dict[int, tuple[str, ...]],
-    resolved_option_fill_answers: Dict[Tuple[int, int], str],
-) -> List[AnswerAction]:
+    resolved_answers: dict[int, tuple[str, ...]],
+    resolved_option_fill_answers: dict[tuple[int, int], str],
+) -> list[AnswerAction]:
     question_by_num = _question_map(questions)
-    updated_actions: List[AnswerAction] = []
+    updated_actions: list[AnswerAction] = []
     for action in list(actions or []):
         question_num = int(getattr(action, "question_num", 0) or 0)
         updated_action = action
@@ -362,7 +363,7 @@ def _apply_prefilled_answers_to_actions(
             )
 
         if tuple(updated_action.option_fill_texts or ()):
-            fill_map: Dict[int, str] = {}
+            fill_map: dict[int, str] = {}
             option_fill_texts: list[tuple[int, str]] = []
             changed = False
             for option_index, raw_value in tuple(updated_action.option_fill_texts or ()):
@@ -396,7 +397,7 @@ def _apply_prefilled_answers_to_actions(
 
 async def prefill_ai_answers_for_questions(
     questions: Iterable[SurveyQuestionMeta],
-    actions: List[AnswerAction],
+    actions: list[AnswerAction],
     ctx: ExecutionState,
     *,
     thread_name: str = "",
@@ -434,6 +435,26 @@ async def prefill_ai_answers_for_questions(
         completed=len(result.completed),
         failed=len(result.failed),
     )
+
+
+async def prefill_and_record_changes(
+    questions: Iterable[SurveyQuestionMeta],
+    actions: list[AnswerAction],
+    ctx: ExecutionState,
+    thread_name: str,
+    prefill: Callable[..., Awaitable[AIPrefillSummary]],
+) -> None:
+    original_actions = {int(action.question_num or 0): action for action in actions}
+    await prefill(
+        questions,
+        actions,
+        ctx,
+        thread_name=thread_name,
+    )
+    for action in actions:
+        before = original_actions.get(int(action.question_num or 0))
+        if before is not None and action != before:
+            record_ai_aware_answer_action(ctx, action, thread_name)
 
 
 def assert_no_ai_placeholders_in_actions(

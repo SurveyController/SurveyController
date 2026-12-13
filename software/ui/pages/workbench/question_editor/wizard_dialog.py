@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from PySide6.QtCore import QSize, QTimer, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QShowEvent
 from PySide6.QtWidgets import QDialog, QWidget
 from surveycore.core.questions.config import QuestionEntry
@@ -21,9 +21,9 @@ class QuestionWizardPanel(QuestionWizardBase, QWidget):
 
     def __init__(
         self,
-        entries: List[QuestionEntry],
-        info: List[SurveyQuestionMeta | Dict[str, Any]],
-        survey_title: Optional[str] = None,
+        entries: list[QuestionEntry],
+        info: list[SurveyQuestionMeta | dict[str, Any]],
+        survey_title: str | None = None,
         parent=None,
         reliability_mode_enabled: bool = True,
         *,
@@ -56,9 +56,9 @@ class QuestionWizardDialog(QuestionWizardBase, QDialog):
 
     def __init__(
         self,
-        entries: List[QuestionEntry],
-        info: List[SurveyQuestionMeta | Dict[str, Any]],
-        survey_title: Optional[str] = None,
+        entries: list[QuestionEntry],
+        info: list[SurveyQuestionMeta | dict[str, Any]],
+        survey_title: str | None = None,
         parent=None,
         reliability_mode_enabled: bool = True,
         *,
@@ -155,12 +155,12 @@ class QuestionWizardDialog(QuestionWizardBase, QDialog):
 
 
 __all__ = [
-    "QuestionWizardBase",
-    "QuestionWizardDialog",
-    "QuestionWizardPanel",
-    "_CurrentPagePopUpStackedWidget",
     "_TREE_INDEX_ROLE",
     "_TREE_RELATION_TARGET_ROLE",
     "_VIEW_LOGIC",
     "_VIEW_SEQUENTIAL",
+    "QuestionWizardBase",
+    "QuestionWizardDialog",
+    "QuestionWizardPanel",
+    "_CurrentPagePopUpStackedWidget",
 ]

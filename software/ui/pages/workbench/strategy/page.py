@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import copy
-from typing import Any, Dict, List, Optional, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -21,6 +22,9 @@ from qfluentwidgets import (
     SegmentedWidget,
     TableWidget,
 )
+from surveycore.core.questions.consistency import sanitize_answer_rules
+from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
+
 from software.ui.helpers.message_bar import InfoBar
 from software.ui.helpers.theme_style import (
     apply_segmented_item_style,
@@ -28,9 +32,6 @@ from software.ui.helpers.theme_style import (
     apply_transparent_stacked_widget,
     apply_transparent_surface,
 )
-
-from surveycore.core.questions.consistency import sanitize_answer_rules
-from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
 from software.ui.pages.workbench.shared.table_helpers import set_table_text
 
 from .dimension_panel import DimensionGroupingPanel
@@ -51,9 +52,9 @@ class ConditionRulePanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._rules: List[Dict[str, Any]] = []
-        self._questions_info: List[SurveyQuestionMeta] = []
-        self._question_map: Dict[int, SurveyQuestionMeta] = {}
+        self._rules: list[dict[str, Any]] = []
+        self._questions_info: list[SurveyQuestionMeta] = []
+        self._question_map: dict[int, SurveyQuestionMeta] = {}
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -120,16 +121,16 @@ class ConditionRulePanel(QWidget):
         self._rules = self._sanitize_rules(self._rules, show_removed_toast=True)
         self._refresh_table()
 
-    def set_rules(self, rules: Sequence[Dict[str, Any]]) -> None:
+    def set_rules(self, rules: Sequence[dict[str, Any]]) -> None:
         self._rules = self._sanitize_rules(list(rules or []), show_removed_toast=True)
         self._refresh_table()
 
-    def get_rules(self) -> List[Dict[str, Any]]:
+    def get_rules(self) -> list[dict[str, Any]]:
         return copy.deepcopy(self._rules)
 
     def _sanitize_rules(
-        self, rules: List[Dict[str, Any]], show_removed_toast: bool = False
-    ) -> List[Dict[str, Any]]:
+        self, rules: list[dict[str, Any]], show_removed_toast: bool = False
+    ) -> list[dict[str, Any]]:
         sanitized, stats = sanitize_answer_rules(rules or [], self._questions_info or None)
         if show_removed_toast and stats.get("unsupported", 0):
             count = int(stats["unsupported"])
@@ -169,14 +170,14 @@ class ConditionRulePanel(QWidget):
             duration=2200,
         )
 
-    def _selected_rows(self) -> List[int]:
+    def _selected_rows(self) -> list[int]:
         selection = self.table.selectionModel()
         if selection is None:
             return []
         return sorted({idx.row() for idx in selection.selectedRows()})
 
-    def _get_selectable_questions(self) -> List[SurveyQuestionMeta]:
-        result: List[SurveyQuestionMeta] = []
+    def _get_selectable_questions(self) -> list[SurveyQuestionMeta]:
+        result: list[SurveyQuestionMeta] = []
         for question in self._questions_info:
             type_code = normalize_question_type_code(question.get("type_code"))
             if type_code not in ALLOWED_RULE_TYPE_CODES:
@@ -248,14 +249,14 @@ class ConditionRulePanel(QWidget):
         self._refresh_table()
         self.changed.emit()
 
-    def _question_label_by_num(self, question_num: int, row_index: Optional[int] = None) -> str:
+    def _question_label_by_num(self, question_num: int, row_index: int | None = None) -> str:
         info = self._question_map.get(question_num)
         if not info:
             return f"第{question_num}题（题目不存在）"
         base = build_question_label(info)
         if row_index is not None:
             raw_row_texts = info.get("row_texts")
-            row_texts: List[Any] = raw_row_texts if isinstance(raw_row_texts, list) else []
+            row_texts: list[Any] = raw_row_texts if isinstance(raw_row_texts, list) else []
             if row_index < len(row_texts):
                 row_label = str(row_texts[row_index] or "").strip() or f"第{row_index + 1}行"
             else:
@@ -263,13 +264,13 @@ class ConditionRulePanel(QWidget):
             return f"{base} / {row_label}"
         return base
 
-    def _option_label_text(self, question_num: int, option_indices: List[int]) -> str:
+    def _option_label_text(self, question_num: int, option_indices: list[int]) -> str:
         info = self._question_map.get(question_num) or {}
         raw_texts = info.get("option_texts")
-        option_texts: List[Any] = raw_texts if isinstance(raw_texts, list) else []
+        option_texts: list[Any] = raw_texts if isinstance(raw_texts, list) else []
         if not option_indices:
             return "-"
-        labels: List[str] = []
+        labels: list[str] = []
         for idx in option_indices:
             if isinstance(idx, int) and 0 <= idx < len(option_texts):
                 text = str(option_texts[idx] or "").strip() or f"选项{idx + 1}"
@@ -294,15 +295,13 @@ class ConditionRulePanel(QWidget):
                 condition_options = to_int_list(rule.get("condition_option_indices"))
                 target_options = to_int_list(rule.get("target_option_indices"))
                 raw_cri = rule.get("condition_row_index")
-                condition_row_index: Optional[int] = (
+                condition_row_index: int | None = (
                     to_int(raw_cri, -1) if raw_cri is not None else None
                 )
                 if condition_row_index is not None and condition_row_index < 0:
                     condition_row_index = None
                 raw_tri = rule.get("target_row_index")
-                target_row_index: Optional[int] = (
-                    to_int(raw_tri, -1) if raw_tri is not None else None
-                )
+                target_row_index: int | None = to_int(raw_tri, -1) if raw_tri is not None else None
                 if target_row_index is not None and target_row_index < 0:
                     target_row_index = None
 
@@ -406,21 +405,21 @@ class QuestionStrategyPage(ScrollArea):
     def set_entries(
         self,
         entries: Sequence[Any],
-        info: Optional[Sequence[SurveyQuestionMeta]] = None,
+        info: Sequence[SurveyQuestionMeta] | None = None,
     ) -> None:
         self.dimension_panel.set_entries(entries, info)
 
     def get_entries(self) -> list[Any]:
         return copy.deepcopy(self.dimension_panel._entries)
 
-    def set_rules(self, rules: Sequence[Dict[str, Any]]) -> None:
+    def set_rules(self, rules: Sequence[dict[str, Any]]) -> None:
         self.rule_panel.set_rules(rules)
 
-    def get_rules(self) -> List[Dict[str, Any]]:
+    def get_rules(self) -> list[dict[str, Any]]:
         return self.rule_panel.get_rules()
 
     def set_dimension_groups(self, groups: Sequence[Any]) -> None:
         self.dimension_panel.set_dimension_groups(groups)
 
-    def get_dimension_groups(self) -> List[str]:
+    def get_dimension_groups(self) -> list[str]:
         return self.dimension_panel.get_dimension_groups()

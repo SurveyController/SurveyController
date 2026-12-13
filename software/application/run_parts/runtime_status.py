@@ -146,7 +146,7 @@ def publish_runtime_snapshot(service: RunApplicationService, *, emit: bool = Tru
         except Exception:
             num_threads = 1
         if target > 0:
-            per_thread_target = int(math.ceil(float(target) / float(num_threads)))
+            per_thread_target = math.ceil(float(target) / float(num_threads))
 
     phase = "running"
     if service._stopping:

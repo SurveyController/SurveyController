@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
@@ -17,15 +18,15 @@ from qfluentwidgets import (
     SubtitleLabel,
     TitleLabel,
 )
-from software.ui.helpers.message_bar import InfoBar
-
-from software.app.config import DIMENSION_UNGROUPED, PRESET_DIMENSIONS
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import (
     SurveyQuestionMeta,
     ensure_survey_question_meta,
     ensure_survey_question_metas,
 )
+
+from software.app.config import DIMENSION_UNGROUPED, PRESET_DIMENSIONS
+from software.ui.helpers.message_bar import InfoBar
 
 from .dimension_sections import DimensionSectionWidget
 from .question_selector_dialog import QuestionSelectorDialog
@@ -47,7 +48,7 @@ class DimensionNameDialog(MessageBoxBase):
         initial_value: str = "",
         parent=None,
     ):
-        self._fallback_parent: Optional[QWidget] = None
+        self._fallback_parent: QWidget | None = None
         if parent is None:
             self._fallback_parent = QWidget()
             self._fallback_parent.resize(960, 640)
@@ -86,11 +87,11 @@ class DimensionGroupingPanel(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._entries: List[QuestionEntry] = []
-        self._questions_info: List[SurveyQuestionMeta] = []
-        self._question_info_map: Dict[int, SurveyQuestionMeta] = {}
-        self._dimension_groups: List[str] = []
-        self._section_widgets: Dict[str, DimensionSectionWidget] = {}
+        self._entries: list[QuestionEntry] = []
+        self._questions_info: list[SurveyQuestionMeta] = []
+        self._question_info_map: dict[int, SurveyQuestionMeta] = {}
+        self._dimension_groups: list[str] = []
+        self._section_widgets: dict[str, DimensionSectionWidget] = {}
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -137,7 +138,7 @@ class DimensionGroupingPanel(QWidget):
     def set_entries(
         self,
         entries: Sequence[QuestionEntry],
-        questions_info: Optional[Sequence[SurveyQuestionMeta]] = None,
+        questions_info: Sequence[SurveyQuestionMeta] | None = None,
     ) -> None:
         self._entries = list(entries or [])
         if questions_info is not None:
@@ -154,7 +155,7 @@ class DimensionGroupingPanel(QWidget):
         self._dimension_groups = sanitize_dimension_groups(groups, self._entries)
         self._refresh_sections()
 
-    def get_dimension_groups(self) -> List[str]:
+    def get_dimension_groups(self) -> list[str]:
         return list(self._dimension_groups)
 
     def _toast(self, message: str, level: str = "warning") -> None:
@@ -209,8 +210,8 @@ class DimensionGroupingPanel(QWidget):
             if widget is not None:
                 widget.deleteLater()
 
-    def _build_question_rows(self) -> List[Dict[str, Any]]:
-        rows: List[Dict[str, Any]] = []
+    def _build_question_rows(self) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
         for entry_idx, entry, info in self._supported_entry_rows():
             question_num = to_int(getattr(entry, "question_num", entry_idx + 1), entry_idx + 1)
             rows.append(
@@ -225,8 +226,8 @@ class DimensionGroupingPanel(QWidget):
             )
         return sorted(rows, key=lambda item: int(item["question_num"]))
 
-    def _group_question_rows(self) -> Dict[str, List[Dict[str, object]]]:
-        rows_by_group: Dict[str, List[Dict[str, object]]] = {
+    def _group_question_rows(self) -> dict[str, list[dict[str, object]]]:
+        rows_by_group: dict[str, list[dict[str, object]]] = {
             DIMENSION_UNGROUPED: [],
             **{name: [] for name in self._dimension_groups},
         }
@@ -237,8 +238,8 @@ class DimensionGroupingPanel(QWidget):
 
     def _supported_entry_rows(
         self,
-    ) -> List[Tuple[int, QuestionEntry, SurveyQuestionMeta]]:
-        rows: List[Tuple[int, QuestionEntry, SurveyQuestionMeta]] = []
+    ) -> list[tuple[int, QuestionEntry, SurveyQuestionMeta]]:
+        rows: list[tuple[int, QuestionEntry, SurveyQuestionMeta]] = []
         for idx, entry in enumerate(self._entries):
             question_num = to_int(getattr(entry, "question_num", idx + 1), idx + 1)
             info = self._question_info_map.get(
@@ -276,8 +277,8 @@ class DimensionGroupingPanel(QWidget):
         )
 
     def _validate_new_dimension_name(
-        self, raw_value: Any, *, old_name: Optional[str] = None
-    ) -> Optional[str]:
+        self, raw_value: Any, *, old_name: str | None = None
+    ) -> str | None:
         normalized = normalize_dimension_name(raw_value)
         if not normalized:
             self._toast("维度名称不能为空，也不能叫'未分组'", "warning")
@@ -306,7 +307,7 @@ class DimensionGroupingPanel(QWidget):
         self.changed.emit()
         self._toast(f"已新增维度「{normalized}」", "success")
 
-    def _on_rename_dimension(self, group_name: Optional[str] = None) -> None:
+    def _on_rename_dimension(self, group_name: str | None = None) -> None:
         current_name = str(group_name or "").strip()
         if not current_name:
             self._toast("请先选择要重命名的维度", "warning")
@@ -332,7 +333,7 @@ class DimensionGroupingPanel(QWidget):
         self.changed.emit()
         self._toast(f"维度已重命名为「{new_name}」", "success")
 
-    def _on_delete_dimension(self, group_name: Optional[str] = None) -> None:
+    def _on_delete_dimension(self, group_name: str | None = None) -> None:
         current_name = str(group_name or "").strip()
         if not current_name:
             self._toast("请先选择要删除的维度", "warning")
@@ -366,7 +367,7 @@ class DimensionGroupingPanel(QWidget):
         self._toast(f"已删除维度「{current_name}」", "success")
 
     def _apply_entries_to_dimension(
-        self, entry_indices: Sequence[int], dimension_name: Optional[str]
+        self, entry_indices: Sequence[int], dimension_name: str | None
     ) -> bool:
         normalized = normalize_dimension_name(dimension_name)
         changed = False
@@ -387,7 +388,7 @@ class DimensionGroupingPanel(QWidget):
         self.changed.emit()
         return True
 
-    def _on_entries_dropped(self, entry_indices: List[int], group_name: Any) -> None:
+    def _on_entries_dropped(self, entry_indices: list[int], group_name: Any) -> None:
         target_group = str(group_name or "").strip()
         if not target_group:
             return

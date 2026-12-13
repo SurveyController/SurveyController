@@ -1,36 +1,36 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Protocol, Tuple
+from typing import Any, Protocol
 
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import LineEdit
-
 from surveycore.core.questions.utils import try_parse_random_int_range
 from surveycore.providers.contracts import SurveyQuestionMeta
+
 from software.ui.widgets.no_wheel import NoWheelSlider
 
-from .utils import _shorten_text
 from .multilevel_editor import MultilevelDropdownEditor
+from .utils import _shorten_text
 
 
 class WizardValidationHost(Protocol):
-    text_random_mode_map: Dict[int, str]
-    text_random_int_min_edit_map: Dict[int, LineEdit]
-    text_random_int_max_edit_map: Dict[int, LineEdit]
-    multi_text_blank_integer_range_edits: Dict[int, List[Tuple[LineEdit, LineEdit]]]
-    option_fill_state_map: Dict[int, Dict[int, Dict[str, Any]]]
-    slider_map: Dict[int, List[NoWheelSlider]]
-    multilevel_map: Dict[int, MultilevelDropdownEditor]
-    matrix_row_slider_map: Dict[int, List[List[NoWheelSlider]]]
-    attached_select_slider_map: Dict[int, List[Dict[str, Any]]]
-    entries: List[Any]
+    text_random_mode_map: dict[int, str]
+    text_random_int_min_edit_map: dict[int, LineEdit]
+    text_random_int_max_edit_map: dict[int, LineEdit]
+    multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
+    option_fill_state_map: dict[int, dict[int, dict[str, Any]]]
+    slider_map: dict[int, list[NoWheelSlider]]
+    multilevel_map: dict[int, MultilevelDropdownEditor]
+    matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]]
+    attached_select_slider_map: dict[int, list[dict[str, Any]]]
+    entries: list[Any]
 
     def _format_question_label(self, idx: int) -> str: ...
     def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
     def _show_validation_error(
         self, message: str, idx: int, focus_widget: QWidget | None = None
     ) -> None: ...
-    def get_multi_text_blank_modes(self) -> Dict[int, List[str]]: ...
+    def get_multi_text_blank_modes(self) -> dict[int, list[str]]: ...
 
 
 def validate_before_accept(host: WizardValidationHost) -> bool:
@@ -162,7 +162,7 @@ def validate_non_zero_weights(host: WizardValidationHost) -> bool:
 def _build_raw_range(
     min_edit: LineEdit | QWidget | None,
     max_edit: LineEdit | QWidget | None,
-) -> List[str]:
+) -> list[str]:
     return [
         _read_line_edit_text(min_edit),
         _read_line_edit_text(max_edit),

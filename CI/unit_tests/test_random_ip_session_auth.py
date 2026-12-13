@@ -361,9 +361,9 @@ class RandomIPSessionAuthTests:
             *,
             json_body: dict[str, object],
             headers: dict[str, str],
-            timeout: float = 10,
+            request_timeout: float = 10,
         ):
-            posted.append({"body": json_body, "headers": headers, "timeout": timeout})
+            posted.append({"body": json_body, "headers": headers, "timeout": request_timeout})
             return _Response(
                 {
                     "provider": "default",

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any
 
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -27,15 +27,15 @@ class RuntimeConfig:
     target: int = 1
     threads: int = 1
     max_submit_attempts: int = field(default=0, kw_only=True)
-    submit_interval: Tuple[int, int] = (0, 0)
-    answer_duration: Tuple[int, int] = (60, 120)
-    answer_datetime_window: Tuple[str, str] = ("", "")
+    submit_interval: tuple[int, int] = (0, 0)
+    answer_duration: tuple[int, int] = (60, 120)
+    answer_datetime_window: tuple[str, str] = ("", "")
     random_ip_enabled: bool = False
     proxy_source: str = "default"
     custom_proxy_api: str = ""
-    proxy_area_code: Optional[str] = None
+    proxy_area_code: str | None = None
     random_ua_enabled: bool = False
-    random_ua_ratios: Dict[str, int] = field(
+    random_ua_ratios: dict[str, int] = field(
         default_factory=lambda: {"wechat": 33, "mobile": 33, "pc": 34}
     )
     fail_stop_enabled: bool = True
@@ -55,12 +55,12 @@ class RuntimeConfig:
     reverse_fill_format: str = "auto"
     reverse_fill_start_row: int = 1
     reverse_fill_threads: int = 1
-    answer_rules: List[Dict[str, Any]] = field(default_factory=list)
-    scheduled_prefill_rules: List[Dict[str, str]] = field(default_factory=list)
+    answer_rules: list[dict[str, Any]] = field(default_factory=list)
+    scheduled_prefill_rules: list[dict[str, str]] = field(default_factory=list)
     scheduled_wait_manual_completion: bool = True
-    dimension_groups: List[str] = field(default_factory=list)
-    question_entries: List[QuestionEntry] = field(default_factory=list)
-    questions_info: Optional[List[SurveyQuestionMeta]] = field(default_factory=list)
+    dimension_groups: list[str] = field(default_factory=list)
+    question_entries: list[QuestionEntry] = field(default_factory=list)
+    questions_info: list[SurveyQuestionMeta] | None = field(default_factory=list)
 
     @property
     def weixin_only(self) -> bool:

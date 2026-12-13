@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import TYPE_CHECKING, Optional, cast
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import QByteArray, QEvent, QMimeData, QObject, QTimer
 from PySide6.QtGui import QClipboard, QDragEnterEvent, QDropEvent, QImage
@@ -10,11 +10,11 @@ from PySide6.QtWidgets import QFileDialog, QWidget
 
 from software.app.user_paths import get_user_local_data_root
 from software.io.qr.utils import decode_qrcode
-from software.ui.adapters.qr_image import qr_pixel_buffer
 from software.logging.log_utils import log_suppressed_exception
+from software.ui.adapters.qr_image import qr_pixel_buffer
 
 
-def _decode_windows_dib(raw_data: bytes) -> Optional[QImage]:
+def _decode_windows_dib(raw_data: bytes) -> QImage | None:
     if len(raw_data) < 4:
         return None
 
@@ -59,6 +59,20 @@ def _decode_windows_dib(raw_data: bytes) -> Optional[QImage]:
     return image if not image.isNull() else None
 
 
+def _first_image_path(mime_data: QMimeData) -> str | None:
+    urls = mime_data.urls() if mime_data.hasUrls() else []
+    if not urls:
+        return None
+    path = urls[0].toLocalFile()
+    if (
+        path
+        and path.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".gif"))
+        and os.path.exists(path)
+    ):
+        return path
+    return None
+
+
 class SurveyClipboardMixin:
     if TYPE_CHECKING:
         from typing import Any
@@ -84,17 +98,10 @@ class SurveyClipboardMixin:
                 if isinstance(event, QDropEvent):
                     mime_data = event.mimeData()
 
-                    if mime_data.hasUrls():
-                        urls = mime_data.urls()
-                        if urls:
-                            file_path = urls[0].toLocalFile()
-                            if file_path and os.path.exists(file_path):
-                                if file_path.lower().endswith(
-                                    (".png", ".jpg", ".jpeg", ".bmp", ".gif")
-                                ):
-                                    self._process_qrcode_image(file_path)
-                                    event.acceptProposedAction()
-                                    return True
+                    if path := _first_image_path(mime_data):
+                        self._process_qrcode_image(path)
+                        event.acceptProposedAction()
+                        return True
 
                     image_data = self._extract_image_from_clipboard(mime_data)
                     if image_data is not None:
@@ -108,37 +115,20 @@ class SurveyClipboardMixin:
                 from PySide6.QtGui import QKeyEvent
                 from PySide6.QtWidgets import QApplication
 
-                if isinstance(event, QKeyEvent):
-                    if (
-                        event.key() == Qt.Key.Key_V
-                        and event.modifiers() & Qt.KeyboardModifier.ControlModifier
-                    ):
-                        clipboard = QApplication.clipboard()
-                        mime_data = clipboard.mimeData(QClipboard.Mode.Clipboard)
-                        image_data = self._extract_image_from_clipboard(mime_data, clipboard)
-                        if image_data is not None:
-                            try:
-                                self._clipboard_parse_ticket += 1
-                                self._process_qrcode_image(image_data)
-                            except Exception:
-                                pass
-                            return True
-                        if mime_data.hasUrls():
-                            urls = mime_data.urls()
-                            if urls:
-                                file_path = urls[0].toLocalFile()
-                                if file_path and os.path.exists(file_path):
-                                    if file_path.lower().endswith(
-                                        (
-                                            ".png",
-                                            ".jpg",
-                                            ".jpeg",
-                                            ".bmp",
-                                            ".gif",
-                                        )
-                                    ):
-                                        self._process_qrcode_image(file_path)
-                                        return True
+                if isinstance(event, QKeyEvent) and (
+                    event.key() == Qt.Key.Key_V
+                    and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+                ):
+                    clipboard = QApplication.clipboard()
+                    mime_data = clipboard.mimeData(QClipboard.Mode.Clipboard)
+                    image_data = self._extract_image_from_clipboard(mime_data, clipboard)
+                    if image_data is not None:
+                        self._clipboard_parse_ticket += 1
+                        self._process_qrcode_image(image_data)
+                        return True
+                    if path := _first_image_path(mime_data):
+                        self._process_qrcode_image(path)
+                        return True
 
         return QObject.eventFilter(cast(QObject, self), cast(QObject, watched), event)
 
@@ -173,10 +163,7 @@ class SurveyClipboardMixin:
 
         image_data = self._extract_image_from_clipboard(mime_data, clipboard)
         if image_data is not None:
-            try:
-                self._process_qrcode_image(image_data)
-            except Exception:
-                pass
+            self._process_qrcode_image(image_data)
 
     def _is_focus_in_link_entry(self) -> bool:
         from PySide6.QtWidgets import QApplication
@@ -191,13 +178,13 @@ class SurveyClipboardMixin:
             current = current.parentWidget()
         return False
 
-    def _extract_qimage(self, image) -> Optional[QImage]:
+    def _extract_qimage(self, image) -> QImage | None:
         if not isinstance(image, QImage) or image.isNull():
             return None
         return image
 
     def _extract_image_from_clipboard(
-        self, mime_data: QMimeData, clipboard: Optional[QClipboard] = None
+        self, mime_data: QMimeData, clipboard: QClipboard | None = None
     ):
         if mime_data.hasImage():
             image = mime_data.imageData()

@@ -43,7 +43,7 @@ class ExecutionStateConcurrencyTests:
     def test_wait_for_runtime_change_async_returns_false_after_notify(self) -> None:
         async def _run() -> bool:
             state = ExecutionState()
-            waiter = asyncio.create_task(state.wait_for_runtime_change_async(timeout=1.0))
+            waiter = asyncio.create_task(state.wait_for_runtime_change_async(wait_seconds=1.0))
             await asyncio.sleep(0)
             state.notify_runtime_change()
             return await waiter
@@ -55,7 +55,7 @@ class ExecutionStateConcurrencyTests:
             state = ExecutionState()
             stop_signal = threading.Event()
             waiter = asyncio.create_task(
-                state.wait_for_runtime_change_async(stop_signal=stop_signal, timeout=1.0)
+                state.wait_for_runtime_change_async(stop_signal=stop_signal, wait_seconds=1.0)
             )
             await asyncio.sleep(0)
             stop_signal.set()

@@ -152,12 +152,14 @@ class RuntimePreparationTests:
             )
         ]
         config.questions_info = [{"num": 1, "title": "地区", "type_code": "7", "options": 2}]
-        with patch(
-            "software.core.engine.runtime_preparation._check_wjx_survey_page",
-            return_value=False,
+        with (
+            patch(
+                "software.core.engine.runtime_preparation._check_wjx_survey_page",
+                return_value=False,
+            ),
+            pytest.raises(RuntimePreparationError, match="配置存在冲突"),
         ):
-            with pytest.raises(RuntimePreparationError, match="配置存在冲突"):
-                prepare_execution_artifacts(config)
+            prepare_execution_artifacts(config)
 
     def test_prepare_execution_artifacts_blocks_stopped_wjx_before_runtime(self) -> None:
         config = self._build_config()

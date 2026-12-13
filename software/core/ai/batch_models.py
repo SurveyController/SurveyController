@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -21,7 +20,7 @@ class AIBatchItem:
     item_id: str
     question_type: str
     question_content: str
-    blank_count: Optional[int] = None
+    blank_count: int | None = None
 
 
 @dataclass(frozen=True)

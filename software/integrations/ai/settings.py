@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from software.application.ports import PreferencesStorePort
 from software.io.runtime_environment import preference_store
@@ -52,7 +53,7 @@ DEFAULT_SYSTEM_PROMPT_PROVIDER = (
     '6. 当题目有多个空位时，按顺序只输出 JSON 字符串数组（示例：["答案1", "答案2"]）'
 )
 
-_DEFAULT_AI_SETTINGS: Dict[str, Any] = {
+_DEFAULT_AI_SETTINGS: dict[str, Any] = {
     "ai_mode": AI_MODE_PROVIDER,
     "provider": "custom",
     "api_key": "",
@@ -61,9 +62,9 @@ _DEFAULT_AI_SETTINGS: Dict[str, Any] = {
     "model": "",
     "system_prompt": DEFAULT_SYSTEM_PROMPT_PROVIDER,
 }
-_RUNTIME_AI_SETTINGS: Optional[Dict[str, Any]] = None
+_RUNTIME_AI_SETTINGS: dict[str, Any] | None = None
 _AI_SETTINGS_KEY_PREFIX = "ai/"
-_SETTINGS_STORE_FACTORY: Optional[Callable[[], PreferencesStorePort]] = None
+_SETTINGS_STORE_FACTORY: Callable[[], PreferencesStorePort] | None = None
 
 __all__ = [
     "AI_MODE_PROVIDER",
@@ -77,9 +78,9 @@ __all__ = [
     "get_ai_readiness_error",
     "get_ai_settings",
     "get_default_system_prompt",
+    "reset_ai_settings",
     "save_ai_settings",
     "update_ai_session",
-    "reset_ai_settings",
 ]
 
 
@@ -101,14 +102,14 @@ def _get_settings_store() -> PreferencesStorePort:
     return _SETTINGS_STORE_FACTORY()
 
 
-def _ensure_runtime_settings() -> Dict[str, Any]:
+def _ensure_runtime_settings() -> dict[str, Any]:
     global _RUNTIME_AI_SETTINGS
     if _RUNTIME_AI_SETTINGS is None:
         _RUNTIME_AI_SETTINGS = _load_ai_settings_from_store()
     return _RUNTIME_AI_SETTINGS
 
 
-def _load_ai_settings_from_store() -> Dict[str, Any]:
+def _load_ai_settings_from_store() -> dict[str, Any]:
     settings = dict(_DEFAULT_AI_SETTINGS)
     store = _get_settings_store()
     provider = str(
@@ -133,7 +134,7 @@ def _load_ai_settings_from_store() -> Dict[str, Any]:
     return settings
 
 
-def _persist_ai_settings(settings: Dict[str, Any]) -> None:
+def _persist_ai_settings(settings: dict[str, Any]) -> None:
     store = _get_settings_store()
     store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}mode", settings["ai_mode"])
     store.setValue(f"{_AI_SETTINGS_KEY_PREFIX}provider", settings["provider"])
@@ -144,7 +145,7 @@ def _persist_ai_settings(settings: Dict[str, Any]) -> None:
     store.sync()
 
 
-def get_ai_settings() -> Dict[str, Any]:
+def get_ai_settings() -> dict[str, Any]:
 
     settings = dict(_ensure_runtime_settings())
     settings["ai_mode"] = AI_MODE_PROVIDER
@@ -156,7 +157,7 @@ def get_ai_settings() -> Dict[str, Any]:
     return settings
 
 
-def update_ai_session(config: Dict[str, Any]) -> Dict[str, Any]:
+def update_ai_session(config: dict[str, Any]) -> dict[str, Any]:
     global _RUNTIME_AI_SETTINGS
     normalized = dict(_DEFAULT_AI_SETTINGS)
     normalized.update(config)
@@ -175,13 +176,13 @@ def update_ai_session(config: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def save_ai_settings(
-    ai_mode: Optional[str] = None,
-    provider: Optional[str] = None,
-    api_key: Optional[str] = None,
-    base_url: Optional[str] = None,
-    api_protocol: Optional[str] = None,
-    model: Optional[str] = None,
-    system_prompt: Optional[str] = None,
+    ai_mode: str | None = None,
+    provider: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    api_protocol: str | None = None,
+    model: str | None = None,
+    system_prompt: str | None = None,
 ):
 
     settings = _ensure_runtime_settings()
@@ -227,7 +228,7 @@ def reset_ai_settings() -> None:
     _RUNTIME_AI_SETTINGS = dict(_DEFAULT_AI_SETTINGS)
 
 
-def get_ai_readiness_error(config: Optional[Dict[str, Any]] = None) -> str:
+def get_ai_readiness_error(config: dict[str, Any] | None = None) -> str:
 
     settings = get_ai_settings() if config is None else dict(config)
     provider = str(settings.get("provider") or "custom").strip() or "custom"
@@ -235,7 +236,7 @@ def get_ai_readiness_error(config: Optional[Dict[str, Any]] = None) -> str:
     if provider_config is None:
         return "服务提供商无效"
 
-    missing_fields: List[str] = []
+    missing_fields: list[str] = []
     if not str(settings.get("api_key") or "").strip():
         missing_fields.append("API Key")
 

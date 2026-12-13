@@ -1,3 +1,4 @@
+import contextlib
 from typing import Any
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
@@ -171,10 +172,8 @@ class DashboardPage(
         server_offset_seconds: float,
     ) -> None:
         if self._progress_infobar:
-            try:
+            with contextlib.suppress(RuntimeError):
                 self._progress_infobar.close()
-            except Exception:
-                pass
             self._progress_infobar = None
         self._open_wizard_after_parse = False
         self._apply_scheduled_prefill_on_parse = False

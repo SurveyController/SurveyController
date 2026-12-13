@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import logging
+from collections.abc import Iterable, MutableMapping
 from dataclasses import fields
 from typing import Any
 
@@ -62,6 +63,7 @@ __all__ = [
     "normalize_runtime_config_payload",
     "serialize_question_entry",
     "serialize_runtime_config",
+    "set_question_id",
 ]
 
 
@@ -159,15 +161,22 @@ _LEGACY_CONFIG_ROOT_FIELDS = {
 }
 
 
+def set_question_id(question: object, stable_id: str) -> None:
+    if isinstance(question, MutableMapping):
+        question["question_id"] = stable_id
+    else:
+        object.__setattr__(question, "question_id", stable_id)
+
+
 def _coerce_int(value: Any, default: int = 0) -> int:
     try:
         return int(value)
-    except Exception:
+    except TypeError, ValueError, OverflowError:
         return default
 
 
 def _normalize_user_agent_ratios(
-    raw_ratios: Any, *, default: dict[str, int] = _DEFAULT_RANDOM_UA_RATIOS
+    raw_ratios: object, *, default: dict[str, int] = _DEFAULT_RANDOM_UA_RATIOS
 ) -> dict[str, int]:
     if not isinstance(raw_ratios, dict):
         return dict(default)
@@ -199,7 +208,7 @@ def _normalize_psycho_bias(data: dict[str, Any]) -> str:
     return "custom"
 
 
-def _normalize_multi_text_blank_modes(raw: Any) -> list[str]:
+def _normalize_multi_text_blank_modes(raw: object) -> list[str]:
     if not isinstance(raw, list):
         return []
     normalized: list[str] = []
@@ -209,19 +218,19 @@ def _normalize_multi_text_blank_modes(raw: Any) -> list[str]:
     return normalized
 
 
-def _normalize_multi_text_blank_ai_flags(raw: Any) -> list[bool]:
+def _normalize_multi_text_blank_ai_flags(raw: object) -> list[bool]:
     if not isinstance(raw, list):
         return []
-    return [bool(item) for item in raw]
+    return [normalize_bool(item) for item in raw]
 
 
-def _normalize_random_int_range(raw: Any) -> list[int]:
+def _normalize_random_int_range(raw: object) -> list[int]:
     if raw in (None, "", []):
         return []
     return serialize_random_int_range(raw)
 
 
-def _normalize_multi_text_blank_int_ranges(raw: Any) -> list[list[int]]:
+def _normalize_multi_text_blank_int_ranges(raw: object) -> list[list[int]]:
     if not isinstance(raw, list):
         return []
     return [_normalize_random_int_range(item) for item in raw]
@@ -231,12 +240,12 @@ def _legacy_answer_duration_to_range(value: int) -> tuple[int, int]:
     normalized = min(MAX_ANSWER_DURATION_SECONDS, max(0, int(value or 0)))
     if normalized <= 0:
         return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
-    low = max(0, int(round(normalized * 0.9)))
-    high = min(MAX_ANSWER_DURATION_SECONDS, max(low, int(round(normalized * 1.1))))
+    low = max(0, round(normalized * 0.9))
+    high = min(MAX_ANSWER_DURATION_SECONDS, max(low, round(normalized * 1.1)))
     return low, high
 
 
-def _normalize_answer_duration_range(value: Any) -> tuple[int, int]:
+def normalize_answer_duration_range(value: Any) -> tuple[int, int]:
     if value in (None, "", []):
         return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
     try:
@@ -253,16 +262,16 @@ def _normalize_answer_duration_range(value: Any) -> tuple[int, int]:
                 return _legacy_answer_duration_to_range(int(value[0]))
             return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
         return _legacy_answer_duration_to_range(int(value))
-    except Exception as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         log_suppressed_exception(
-            "_normalize_answer_duration_range failure",
+            "normalize_answer_duration_range failure",
             exc,
             level=logging.WARNING,
         )
         return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
 
 
-def _normalize_dimension_value(raw: Any) -> str | None:
+def _normalize_dimension_value(raw: object) -> str | None:
     try:
         text = str(raw or "").strip()
     except Exception:
@@ -272,7 +281,7 @@ def _normalize_dimension_value(raw: Any) -> str | None:
     return text
 
 
-def _normalize_dimension_groups(raw: Any) -> list[str]:
+def _normalize_dimension_groups(raw: object) -> list[str]:
     if not isinstance(raw, list):
         return []
     groups: list[str] = []
@@ -346,14 +355,6 @@ def serialize_question_entry(entry) -> dict[str, Any]:
 
 
 def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
-    from surveycore.core.questions.config import QuestionEntry
-
-    def _as_int(value: Any, default: int = 0) -> int:
-        try:
-            return int(value)
-        except Exception:
-            return default
-
     unknown_keys = set(data or {}) - _QUESTION_ENTRY_FIELDS
     if unknown_keys:
         logging.warning("忽略题目配置中的未知字段：%s", ", ".join(sorted(unknown_keys)))
@@ -375,8 +376,8 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
         question_type=data.get("question_type") or "text",
         probabilities=probabilities,
         texts=data.get("texts"),
-        rows=_as_int(data.get("rows"), 1),
-        option_count=_as_int(data.get("option_count"), 0),
+        rows=_coerce_int(data.get("rows"), 1),
+        option_count=_coerce_int(data.get("option_count"), 0),
         distribution_mode=mode_raw,
         custom_weights=custom_weights,
         question_num=data.get("question_num"),
@@ -387,7 +388,7 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
         ),
         provider_question_id=str(data.get("provider_question_id") or "").strip() or None,
         provider_page_id=str(data.get("provider_page_id") or "").strip() or None,
-        ai_enabled=bool(data.get("ai_enabled", False)),
+        ai_enabled=normalize_bool(data.get("ai_enabled", False)),
         multi_text_blank_modes=_normalize_multi_text_blank_modes(
             data.get("multi_text_blank_modes")
         ),
@@ -402,14 +403,14 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
         option_fill_texts=option_fill_texts,
         fillable_option_indices=data.get("fillable_option_indices"),
         attached_option_selects=list(data.get("attached_option_selects") or []),
-        is_location=bool(data.get("is_location")),
+        is_location=normalize_bool(data.get("is_location")),
         location_parts=list(data.get("location_parts") or []),
         dimension=_normalize_dimension_value(data.get("dimension")),
         psycho_bias=_normalize_psycho_bias(data),
     )
     question_id = str(data.get("question_id") or "").strip()
     if question_id:
-        setattr(entry, "question_id", question_id)
+        set_question_id(entry, question_id)
     return entry
 
 
@@ -442,18 +443,14 @@ def _clone_plain(value: Any) -> Any:
     return copy.deepcopy(value)
 
 
-def _clone_question_entry(entry: Any) -> QuestionEntry:
-    if type(entry) is not QuestionEntry and not isinstance(entry, QuestionEntry):
+def _clone_question_entry(entry: QuestionEntry) -> QuestionEntry:
+    if not isinstance(entry, QuestionEntry):
         return deserialize_question_entry(serialize_question_entry(entry))
-    cloned = copy.copy(entry)
+    cloned = copy.deepcopy(entry)
     mode_raw = entry.distribution_mode or "random"
     cloned.distribution_mode = mode_raw
     if mode_raw == "custom" and isinstance(entry.custom_weights, list) and entry.custom_weights:
-        cw = _clone_plain(entry.custom_weights)
-        cloned.custom_weights = cw
-        cloned.probabilities = (
-            list(cw) if all(type(x) in (int, float) for x in cw) else _clone_plain(cw)
-        )
+        cloned.probabilities = _clone_plain(entry.custom_weights)
     else:
         probs = resolve_prob_config(
             entry.probabilities,
@@ -461,32 +458,14 @@ def _clone_question_entry(entry: Any) -> QuestionEntry:
             prefer_custom=mode_raw == "custom",
         )
         cloned.probabilities = _clone_plain(probs)
-        cw = _clone_plain(entry.custom_weights)
+        cw = cloned.custom_weights
         if (
             mode_raw == "custom"
             and (cw is None or cw == [])
             and isinstance(cloned.probabilities, list)
         ):
-            cw = list(cloned.probabilities)
+            cw = _clone_plain(cloned.probabilities)
         cloned.custom_weights = cw
-    if isinstance(entry.texts, list):
-        cloned.texts = list(entry.texts)
-    if entry.multi_text_blank_modes:
-        cloned.multi_text_blank_modes = list(entry.multi_text_blank_modes)
-    if entry.multi_text_blank_ai_flags:
-        cloned.multi_text_blank_ai_flags = list(entry.multi_text_blank_ai_flags)
-    if entry.multi_text_blank_int_ranges:
-        cloned.multi_text_blank_int_ranges = [list(r) for r in entry.multi_text_blank_int_ranges]
-    if entry.text_random_int_range:
-        cloned.text_random_int_range = list(entry.text_random_int_range)
-    if entry.option_fill_texts is not None:
-        cloned.option_fill_texts = _clone_plain(entry.option_fill_texts)
-    if isinstance(entry.fillable_option_indices, list):
-        cloned.fillable_option_indices = list(entry.fillable_option_indices)
-    if entry.attached_option_selects:
-        cloned.attached_option_selects = _clone_plain(entry.attached_option_selects)
-    if entry.location_parts:
-        cloned.location_parts = list(entry.location_parts)
     if not entry.survey_provider:
         cloned.survey_provider = SURVEY_PROVIDER_WJX
     return cloned
@@ -497,29 +476,7 @@ def _clone_survey_question_meta(
     *,
     default_provider: str = SURVEY_PROVIDER_WJX,
 ) -> SurveyQuestionMeta:
-    cloned = copy.copy(item)
-    if item.row_texts:
-        cloned.row_texts = list(item.row_texts)
-    if item.option_texts:
-        cloned.option_texts = list(item.option_texts)
-    if item.forced_texts:
-        cloned.forced_texts = list(item.forced_texts)
-    if item.fillable_options:
-        cloned.fillable_options = list(item.fillable_options)
-    if item.attached_option_selects:
-        cloned.attached_option_selects = _clone_plain(item.attached_option_selects)
-    if item.text_input_labels:
-        cloned.text_input_labels = list(item.text_input_labels)
-    if item.jump_rules:
-        cloned.jump_rules = _clone_plain(item.jump_rules)
-    if item.display_conditions:
-        cloned.display_conditions = _clone_plain(item.display_conditions)
-    if item.controls_display_targets:
-        cloned.controls_display_targets = _clone_plain(item.controls_display_targets)
-    if item.question_media:
-        cloned.question_media = _clone_plain(item.question_media)
-    if item.provider_page_raw is not None:
-        cloned.provider_page_raw = _clone_plain(item.provider_page_raw)
+    cloned = copy.deepcopy(item)
     if not item.provider:
         cloned.provider = normalize_survey_provider(item.provider, default=default_provider)
     if not item.provider_page_id:
@@ -589,15 +546,15 @@ def _fast_serialize_question_meta(question: SurveyQuestionMeta) -> dict[str, Any
     }
 
 
-def clone_question_entries(entries: Any) -> list[Any]:
+def clone_question_entries(entries: Iterable[QuestionEntry] | None) -> list[QuestionEntry]:
     if not entries:
         return []
-    cloned: list[Any] = []
+    cloned: list[QuestionEntry] = []
     for item in entries:
         try:
             cloned.append(_clone_question_entry(item))
-        except Exception as exc:
-            logging.info("跳过无法复制的题目配置: %s", exc)
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError(f"第{len(cloned) + 1}项题目配置无法复制") from exc
     return cloned
 
 
@@ -615,14 +572,14 @@ def clone_questions_info(
     for source_item, cloned_item in zip(source, cloned, strict=False):
         stable_id = str(getattr(source_item, "question_id", "") or "").strip()
         if stable_id:
-            setattr(cloned_item, "question_id", stable_id)
+            set_question_id(cloned_item, stable_id)
     return cloned
 
 
 def build_runtime_config_snapshot(
     config: RuntimeConfig,
     *,
-    question_entries: Any = None,
+    question_entries: Iterable[QuestionEntry] | None = None,
     questions_info: Any = None,
 ) -> RuntimeConfig:
     snapshot = copy.copy(config)
@@ -651,43 +608,40 @@ def build_runtime_config_snapshot(
     return snapshot
 
 
+def normalize_bool(value: object, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in {"1", "true", "yes", "on"}:
+            return True
+        if text in {"0", "false", "no", "off", ""}:
+            return False
+        return default
+    return bool(value)
+
+
+def normalize_submit_interval(value: object) -> tuple[int, int]:
+    try:
+        if isinstance(value, (list, tuple)) and value:
+            low = max(0, int(value[0]))
+            return low, max(low, int(value[1])) if len(value) > 1 else low
+    except (TypeError, ValueError, OverflowError) as exc:
+        log_suppressed_exception("normalize_submit_interval failure", exc, level=logging.WARNING)
+    return 0, 0
+
+
 def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
 
-    def _as_int(value: Any, default: int = 0) -> int:
-        try:
-            return int(value)
-        except Exception:
-            return default
-
-    def _as_bool(value: Any, default: bool = False) -> bool:
-        if value is None:
-            return default
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, (int, float)):
-            return bool(value)
-        if isinstance(value, str):
-            text = value.strip().lower()
-            if text in {"1", "true", "yes", "on"}:
-                return True
-            if text in {"0", "false", "no", "off", ""}:
-                return False
-            return default
-        return bool(value)
-
-    def _tuple_pair(value: Any) -> tuple[int, int]:
-        try:
-            if isinstance(value, (list, tuple)) and len(value) >= 2:
-                return int(value[0]), int(value[1])
-        except Exception as exc:
-            log_suppressed_exception("_tuple_pair failure", exc, level=logging.WARNING)
-        return 0, 0
-
-    def _reverse_fill_format(value: Any) -> str:
+    def _reverse_fill_format(value: object) -> str:
         normalized = str(value or REVERSE_FILL_FORMAT_AUTO).strip().lower()
         return normalized if normalized in _REVERSE_FILL_FORMATS else REVERSE_FILL_FORMAT_AUTO
 
-    source_version = _as_int(raw.get("schema_version"), 1)
+    source_version = _coerce_int(raw.get("schema_version"), 1)
     if source_version > CONFIG_SCHEMA_VERSION:
         raise ValueError(f"不支持的配置版本：{source_version}")
     config = RuntimeConfig()
@@ -705,10 +659,10 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
     if allow_weixin is not None and not isinstance(allow_weixin, bool):
         raise ValueError("allow_weixin 必须为布尔值或空值")
     config.allow_weixin = allow_weixin
-    config.target = _as_int(raw.get("target"), 1)
-    config.threads = _as_int(raw.get("threads"), 1)
-    config.submit_interval = _tuple_pair(raw.get("submit_interval"))
-    config.answer_duration = _normalize_answer_duration_range(raw.get("answer_duration"))
+    config.target = max(1, _coerce_int(raw.get("target"), 1))
+    config.threads = max(1, _coerce_int(raw.get("threads"), 1))
+    config.submit_interval = normalize_submit_interval(raw.get("submit_interval"))
+    config.answer_duration = normalize_answer_duration_range(raw.get("answer_duration"))
     config.answer_datetime_window = normalize_answer_datetime_window(
         raw.get("answer_datetime_window")
     )
@@ -718,30 +672,36 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
         proxy_source = "default"
     config.proxy_source = proxy_source
     config.custom_proxy_api = custom_proxy_api
-    config.random_ip_enabled = _as_bool(raw.get("random_ip_enabled"), False)
+    config.random_ip_enabled = normalize_bool(raw.get("random_ip_enabled"), False)
     raw_area_code = raw.get("proxy_area_code")
     config.proxy_area_code = None if raw_area_code is None else str(raw_area_code)
-    config.random_ua_enabled = _as_bool(raw.get("random_ua_enabled"), False)
-    config.weixin_random_ua_enabled = _as_bool(raw.get("weixin_random_ua_enabled"), True)
+    config.random_ua_enabled = normalize_bool(raw.get("random_ua_enabled"), False)
+    config.weixin_random_ua_enabled = normalize_bool(raw.get("weixin_random_ua_enabled"), True)
     config.random_ua_ratios = _normalize_user_agent_ratios(raw.get("random_ua_ratios"))
     config.weixin_random_ua_ratios = _normalize_user_agent_ratios(
         raw.get("weixin_random_ua_ratios"), default=config.weixin_random_ua_ratios
     )
 
-    config.fail_stop_enabled = bool(raw.get("fail_stop_enabled", True))
-    config.pause_on_aliyun_captcha = bool(raw.get("pause_on_aliyun_captcha", True))
-    config.reliability_mode_enabled = bool(raw.get("reliability_mode_enabled", True))
+    config.fail_stop_enabled = normalize_bool(raw.get("fail_stop_enabled", True), True)
+    config.pause_on_aliyun_captcha = normalize_bool(raw.get("pause_on_aliyun_captcha", True), True)
+    config.reliability_mode_enabled = normalize_bool(
+        raw.get("reliability_mode_enabled", True), True
+    )
+    try:
+        config.max_submit_attempts = max(0, int(raw.get("max_submit_attempts", 0)))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("max_submit_attempts 必须为整数") from exc
     config.psycho_target_alpha = normalize_target_alpha(raw.get("psycho_target_alpha"))
-    config.reverse_fill_enabled = _as_bool(raw.get("reverse_fill_enabled", False), False)
+    config.reverse_fill_enabled = normalize_bool(raw.get("reverse_fill_enabled", False), False)
     config.reverse_fill_source_path = str(raw.get("reverse_fill_source_path") or "")
     config.reverse_fill_format = _reverse_fill_format(raw.get("reverse_fill_format"))
-    config.reverse_fill_start_row = max(1, _as_int(raw.get("reverse_fill_start_row"), 1))
+    config.reverse_fill_start_row = max(1, _coerce_int(raw.get("reverse_fill_start_row"), 1))
     config.reverse_fill_threads = max(
-        1, _as_int(raw.get("reverse_fill_threads"), config.threads or 1)
+        1, _coerce_int(raw.get("reverse_fill_threads"), config.threads or 1)
     )
     config.answer_rules = []
     config.scheduled_prefill_rules = []
-    config.scheduled_wait_manual_completion = _as_bool(
+    config.scheduled_wait_manual_completion = normalize_bool(
         raw.get("scheduled_wait_manual_completion", True), True
     )
     raw_prefill = raw.get("scheduled_prefill_rules")
@@ -761,6 +721,12 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
             if normalized_rule:
                 config.answer_rules.append(normalized_rule)
 
+    _load_ai_settings(config, raw)
+    _load_questions(config, raw)
+    return config
+
+
+def _load_ai_settings(config: RuntimeConfig, raw: dict[str, Any]) -> None:
     ai_keys = {
         "ai_mode",
         "ai_provider",
@@ -785,6 +751,8 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
         config.ai_model = str(raw.get("ai_model") or "")
         config.ai_system_prompt = str(raw.get("ai_system_prompt") or "")
 
+
+def _load_questions(config: RuntimeConfig, raw: dict[str, Any]) -> None:
     entries_data = raw.get("question_entries") or []
     config.question_entries = []
     for item in entries_data:
@@ -820,11 +788,10 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
             if isinstance(raw_item, dict):
                 stable_id = str(raw_item.get("question_id") or "").strip()
                 if stable_id:
-                    setattr(question, "question_id", stable_id)
+                    set_question_id(question, stable_id)
     else:
         config.questions_info = []
     config.answer_rules, _ = sanitize_answer_rules(config.answer_rules, config.questions_info or [])
-    return config
 
 
 def serialize_runtime_config(

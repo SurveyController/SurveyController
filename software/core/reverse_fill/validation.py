@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Sequence
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 from surveycore.core.questions.default_builder import build_default_question_entries
 from surveycore.core.questions.schema import QuestionEntry, _infer_option_count
@@ -74,7 +74,7 @@ def _check_cancelled(cancel_check: CancellationCheck | None) -> None:
         raise ReverseFillValidationCancelled("反填预检已取消")
 
 
-def _column_headers(columns: List[Any]) -> list[str]:
+def _column_headers(columns: list[Any]) -> list[str]:
     return [
         header
         for column in list(columns or [])
@@ -83,7 +83,7 @@ def _column_headers(columns: List[Any]) -> list[str]:
 
 
 def _regular_config_ready(
-    entry: Optional[QuestionEntry], info: SurveyQuestionMeta | Dict[str, Any], expected_type: str
+    entry: QuestionEntry | None, info: SurveyQuestionMeta | dict[str, Any], expected_type: str
 ) -> bool:
     if entry is None:
         return False
@@ -102,9 +102,9 @@ def _question_issue(
     category: str,
     reason: str,
     fallback_ready: bool,
-    sample_rows: Optional[List[int]] = None,
-    suggestion: Optional[str] = None,
-    severity: Optional[str] = None,
+    sample_rows: list[int] | None = None,
+    suggestion: str | None = None,
+    severity: str | None = None,
 ) -> ReverseFillIssue:
     resolved_suggestion = str(suggestion or "").strip() or (
         "已回退到当前题目的常规配置，可继续运行"
@@ -131,7 +131,7 @@ def _build_question_plan(
     title: str,
     question_type: str,
     status: str,
-    columns: List[Any],
+    columns: list[Any],
     detail: str,
     fallback_ready: bool,
     fallback_resolved: bool = False,
@@ -149,7 +149,7 @@ def _build_question_plan(
 
 
 def _entry_differs_from_default(
-    entry: Optional[QuestionEntry], default_entry: Optional[QuestionEntry]
+    entry: QuestionEntry | None, default_entry: QuestionEntry | None
 ) -> bool:
     if entry is None or default_entry is None:
         return False
@@ -171,7 +171,7 @@ def _parse_row_answer(
     *,
     question_num: int,
     question_type: str,
-    ordered_columns: List[Any],
+    ordered_columns: list[Any],
     raw_row: Any,
     export_format: str,
     info: SurveyQuestionMeta,
@@ -218,12 +218,181 @@ def _parse_row_answer(
     return None
 
 
+def _validate_question(
+    info: SurveyQuestionMeta,
+    question_num: int,
+    question_entries: list[QuestionEntry],
+    default_entry_by_num: dict[int, QuestionEntry],
+    question_columns: Mapping[int, Sequence[Any]],
+    export_format: str,
+    selected_rows: Sequence[Any],
+    answers_by_row: dict[int, dict[int, Any]],
+    issues: list[ReverseFillIssue],
+    question_plans: list[ReverseFillQuestionPlan],
+    _emit_progress: ProgressCallback,
+    cancellation_check: CancellationCheck | None,
+    row_progress_interval: int,
+) -> None:
+    title = str(info.title or f"第{question_num}题").strip()
+    entry = resolve_question_entry(info, question_entries)
+    question_type = infer_reverse_fill_question_type(info, entry)
+    columns = list((question_columns or {}).get(question_num) or [])
+    fallback_ready = _regular_config_ready(entry, info, question_type)
+    fallback_resolved = fallback_ready and _entry_differs_from_default(
+        entry, default_entry_by_num.get(question_num)
+    )
+
+    def _record_non_reverse(
+        *,
+        category: str,
+        reason: str,
+        use_fallback: bool,
+        sample_rows: list[int] | None = None,
+        suggestion: str | None = None,
+        severity: str | None = None,
+    ) -> None:
+        issues.append(
+            _question_issue(
+                question_num=question_num,
+                title=title,
+                category=category,
+                reason=reason,
+                fallback_ready=use_fallback,
+                sample_rows=sample_rows,
+                suggestion=suggestion,
+                severity=severity,
+            )
+        )
+        question_plans.append(
+            _build_question_plan(
+                question_num=question_num,
+                title=title,
+                question_type=question_type,
+                status=(
+                    REVERSE_FILL_STATUS_FALLBACK if use_fallback else REVERSE_FILL_STATUS_BLOCKED
+                ),
+                columns=columns,
+                detail=reason,
+                fallback_ready=use_fallback,
+                fallback_resolved=fallback_resolved if use_fallback else False,
+            )
+        )
+
+    if bool(info.unsupported):
+        _record_non_reverse(
+            category="runtime_unsupported",
+            reason=str(info.unsupported_reason or "当前程序暂不支持这道题").strip(),
+            use_fallback=False,
+            suggestion="这题不是反填没做，是程序本身还不能答，当前版本无法启动",
+            severity="block",
+        )
+        return
+
+    if question_type == "order":
+        _record_non_reverse(
+            category="auto_handled",
+            reason="排序题目前不参与反填覆盖",
+            use_fallback=False,
+            suggestion="自动按常规逻辑处理（执行时自动随机排序）",
+            severity="warn",
+        )
+        return
+
+    ordered_columns = columns
+    mapping_issue = None
+    if not supports_reverse_fill_runtime(question_type, info):
+        mapping_issue = ("unsupported_type", "当前题型或题目结构暂不支持反填")
+    elif not columns:
+        mapping_issue = ("mapping_missing", "Excel 中没有找到这道题对应的列")
+    elif question_type in {"single", "dropdown", "scale", "score", "text"} and len(columns) != 1:
+        mapping_issue = ("mapping_ambiguous", "这道题在 Excel 中对应了多列，无法确认唯一答案列")
+    elif question_type == "matrix":
+        row_texts = list(info.row_texts or [])
+        if row_texts and len(columns) != len(row_texts):
+            mapping_issue = (
+                "mapping_mismatch",
+                f"矩阵题解析出 {len(row_texts)} 行，但 Excel 里只有 {len(columns)} 列",
+            )
+        else:
+            ordered_columns = resolve_ordered_columns(columns, row_texts)
+    elif question_type == "multi_text":
+        blank_labels = list(info.text_input_labels or [])
+        if blank_labels and len(columns) != len(blank_labels):
+            mapping_issue = (
+                "mapping_mismatch",
+                f"多项填空解析出 {len(blank_labels)} 个空，但 Excel 里只有 {len(columns)} 列",
+            )
+        else:
+            ordered_columns = resolve_ordered_columns(columns, blank_labels)
+
+    if mapping_issue is not None:
+        _record_non_reverse(
+            category=mapping_issue[0], reason=mapping_issue[1], use_fallback=fallback_ready
+        )
+        return
+
+    parse_errors: list[int] = []
+    _emit_progress("samples", 0, len(selected_rows))
+    for row_index, raw_row in enumerate(selected_rows, start=1):
+        _check_cancelled(cancellation_check)
+        if row_index % row_progress_interval == 0 or row_index == len(selected_rows):
+            _emit_progress("samples", row_index, len(selected_rows))
+        try:
+            answer = _parse_row_answer(
+                question_num=question_num,
+                question_type=question_type,
+                ordered_columns=ordered_columns,
+                raw_row=raw_row,
+                export_format=export_format,
+                info=info,
+            )
+            if answer is not None:
+                answers_by_row[int(raw_row.data_row_number)][question_num] = answer
+        except ValueError, TypeError, IndexError, KeyError, OverflowError:
+            parse_errors.append(int(raw_row.data_row_number))
+            break
+
+    if parse_errors:
+        if question_type == "multiple":
+            reason = "多选题的选项列、0/1 标记或选择数量与问卷要求不匹配"
+        elif question_type in {"single", "dropdown", "scale", "score", "matrix"}:
+            reason = (
+                "这道题在样本中出现了超范围序号或不支持的复合值"
+                if export_format == REVERSE_FILL_FORMAT_WJX_SEQUENCE
+                else "这道题在样本中出现了无法匹配选项的值或不支持的复合值"
+            )
+        else:
+            reason = "这道题在样本中出现了无法稳定回放的值"
+        _record_non_reverse(
+            category="unsupported_value",
+            reason=reason,
+            use_fallback=fallback_ready,
+            sample_rows=parse_errors[:3],
+        )
+        for row_answers in answers_by_row.values():
+            _check_cancelled(cancellation_check)
+            row_answers.pop(question_num, None)
+        return
+
+    question_plans.append(
+        _build_question_plan(
+            question_num=question_num,
+            title=title,
+            question_type=question_type,
+            status=REVERSE_FILL_STATUS_REVERSE,
+            columns=ordered_columns,
+            detail=f"来源列：{' / '.join(_column_headers(ordered_columns))}",
+            fallback_ready=False,
+        )
+    )
+
+
 def build_reverse_fill_spec(
     *,
     source_path: str,
     survey_provider: str,
-    questions_info: Sequence[SurveyQuestionMeta | Dict[str, Any]],
-    question_entries: List[QuestionEntry],
+    questions_info: Sequence[SurveyQuestionMeta | dict[str, Any]],
+    question_entries: list[QuestionEntry],
     selected_format: str = REVERSE_FILL_FORMAT_AUTO,
     start_row: int = 1,
     target_num: int = 0,
@@ -267,9 +436,9 @@ def build_reverse_fill_spec(
     question_count = len(normalized_questions_info)
     _emit_progress("questions", 0, question_count)
 
-    issues: List[ReverseFillIssue] = []
-    question_plans: List[ReverseFillQuestionPlan] = []
-    answers_by_row: Dict[int, Dict[int, Any]] = {}
+    issues: list[ReverseFillIssue] = []
+    question_plans: list[ReverseFillQuestionPlan] = []
+    answers_by_row: dict[int, dict[int, Any]] = {}
     row_progress_interval = max(1, len(selected_rows) // 100)
     _emit_progress("preparing", 0, len(selected_rows))
     for row_index, row in enumerate(selected_rows, start=1):
@@ -309,164 +478,23 @@ def build_reverse_fill_spec(
         question_num = int(info.num or 0)
         if question_num <= 0:
             continue
-        title = str(info.title or f"第{question_num}题").strip()
-        entry = resolve_question_entry(info, question_entries)
-        question_type = infer_reverse_fill_question_type(info, entry)
-        columns = list((export.question_columns or {}).get(question_num) or [])
-        fallback_ready = _regular_config_ready(entry, info, question_type)
-        fallback_resolved = fallback_ready and _entry_differs_from_default(
-            entry, default_entry_by_num.get(question_num)
+        _validate_question(
+            info,
+            question_num,
+            question_entries,
+            default_entry_by_num,
+            export.question_columns,
+            export.selected_format,
+            selected_rows,
+            answers_by_row,
+            issues,
+            question_plans,
+            _emit_progress,
+            cancellation_check,
+            row_progress_interval,
         )
 
-        def _record_non_reverse(
-            *,
-            category: str,
-            reason: str,
-            use_fallback: bool,
-            sample_rows: Optional[List[int]] = None,
-            suggestion: Optional[str] = None,
-            severity: Optional[str] = None,
-        ) -> None:
-            issues.append(
-                _question_issue(
-                    question_num=question_num,
-                    title=title,
-                    category=category,
-                    reason=reason,
-                    fallback_ready=use_fallback,
-                    sample_rows=sample_rows,
-                    suggestion=suggestion,
-                    severity=severity,
-                )
-            )
-            question_plans.append(
-                _build_question_plan(
-                    question_num=question_num,
-                    title=title,
-                    question_type=question_type,
-                    status=(
-                        REVERSE_FILL_STATUS_FALLBACK
-                        if use_fallback
-                        else REVERSE_FILL_STATUS_BLOCKED
-                    ),
-                    columns=columns,
-                    detail=reason,
-                    fallback_ready=use_fallback,
-                    fallback_resolved=fallback_resolved if use_fallback else False,
-                )
-            )
-
-        if bool(info.unsupported):
-            _record_non_reverse(
-                category="runtime_unsupported",
-                reason=str(info.unsupported_reason or "当前程序暂不支持这道题").strip(),
-                use_fallback=False,
-                suggestion="这题不是反填没做，是程序本身还不能答，当前版本无法启动",
-                severity="block",
-            )
-            continue
-
-        if question_type == "order":
-            _record_non_reverse(
-                category="auto_handled",
-                reason="排序题目前不参与反填覆盖",
-                use_fallback=False,
-                suggestion="自动按常规逻辑处理（执行时自动随机排序）",
-                severity="warn",
-            )
-            continue
-
-        ordered_columns = columns
-        mapping_issue = None
-        if not supports_reverse_fill_runtime(question_type, info):
-            mapping_issue = ("unsupported_type", "当前题型或题目结构暂不支持反填")
-        elif not columns:
-            mapping_issue = ("mapping_missing", "Excel 中没有找到这道题对应的列")
-        elif (
-            question_type in {"single", "dropdown", "scale", "score", "text"} and len(columns) != 1
-        ):
-            mapping_issue = ("mapping_ambiguous", "这道题在 Excel 中对应了多列，无法确认唯一答案列")
-        elif question_type == "matrix":
-            row_texts = list(info.row_texts or [])
-            if row_texts and len(columns) != len(row_texts):
-                mapping_issue = (
-                    "mapping_mismatch",
-                    f"矩阵题解析出 {len(row_texts)} 行，但 Excel 里只有 {len(columns)} 列",
-                )
-            else:
-                ordered_columns = resolve_ordered_columns(columns, row_texts)
-        elif question_type == "multi_text":
-            blank_labels = list(info.text_input_labels or [])
-            if blank_labels and len(columns) != len(blank_labels):
-                mapping_issue = (
-                    "mapping_mismatch",
-                    f"多项填空解析出 {len(blank_labels)} 个空，但 Excel 里只有 {len(columns)} 列",
-                )
-            else:
-                ordered_columns = resolve_ordered_columns(columns, blank_labels)
-
-        if mapping_issue is not None:
-            _record_non_reverse(
-                category=mapping_issue[0], reason=mapping_issue[1], use_fallback=fallback_ready
-            )
-            continue
-
-        parse_errors: List[int] = []
-        _emit_progress("samples", 0, len(selected_rows))
-        for row_index, raw_row in enumerate(selected_rows, start=1):
-            _check_cancelled(cancellation_check)
-            if row_index % row_progress_interval == 0 or row_index == len(selected_rows):
-                _emit_progress("samples", row_index, len(selected_rows))
-            try:
-                answer = _parse_row_answer(
-                    question_num=question_num,
-                    question_type=question_type,
-                    ordered_columns=ordered_columns,
-                    raw_row=raw_row,
-                    export_format=export.selected_format,
-                    info=info,
-                )
-                if answer is not None:
-                    answers_by_row[int(raw_row.data_row_number)][question_num] = answer
-            except Exception:
-                parse_errors.append(int(raw_row.data_row_number))
-                break
-
-        if parse_errors:
-            if question_type == "multiple":
-                reason = "多选题的选项列、0/1 标记或选择数量与问卷要求不匹配"
-            elif question_type in {"single", "dropdown", "scale", "score", "matrix"}:
-                reason = (
-                    "这道题在样本中出现了超范围序号或不支持的复合值"
-                    if export.selected_format == REVERSE_FILL_FORMAT_WJX_SEQUENCE
-                    else "这道题在样本中出现了无法匹配选项的值或不支持的复合值"
-                )
-            else:
-                reason = "这道题在样本中出现了无法稳定回放的值"
-            _record_non_reverse(
-                category="unsupported_value",
-                reason=reason,
-                use_fallback=fallback_ready,
-                sample_rows=parse_errors[:3],
-            )
-            for row_answers in answers_by_row.values():
-                _check_cancelled(cancellation_check)
-                row_answers.pop(question_num, None)
-            continue
-
-        question_plans.append(
-            _build_question_plan(
-                question_num=question_num,
-                title=title,
-                question_type=question_type,
-                status=REVERSE_FILL_STATUS_REVERSE,
-                columns=ordered_columns,
-                detail=f"来源列：{' / '.join(_column_headers(ordered_columns))}",
-                fallback_ready=False,
-            )
-        )
-
-    samples: List[ReverseFillSampleRow] = []
+    samples: list[ReverseFillSampleRow] = []
     _emit_progress("assembling", 0, len(selected_rows))
     for row_index, raw_row in enumerate(selected_rows, start=1):
         _check_cancelled(cancellation_check)
@@ -516,12 +544,12 @@ def format_reverse_fill_blocking_message(spec: ReverseFillSpec) -> str:
 
 def build_enabled_reverse_fill_spec(
     config: RuntimeConfig,
-    questions_info: List[SurveyQuestionMeta | Dict[str, Any]],
-    question_entries: List[QuestionEntry],
+    questions_info: list[SurveyQuestionMeta | dict[str, Any]],
+    question_entries: list[QuestionEntry],
     *,
     progress_callback: ProgressCallback | None = None,
     cancellation_check: CancellationCheck | None = None,
-) -> Optional[ReverseFillSpec]:
+) -> ReverseFillSpec | None:
     if not bool(getattr(config, "reverse_fill_enabled", False)):
         return None
     source_path = str(getattr(config, "reverse_fill_source_path", "") or "").strip()

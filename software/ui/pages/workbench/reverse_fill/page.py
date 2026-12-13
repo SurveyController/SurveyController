@@ -63,7 +63,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
 
     def __init__(
         self,
-        controller: "RunController",
+        controller: RunController,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -138,10 +138,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
 
         self._file_drop_widgets = self.workspace_panel.drop_widgets()
         for widget in self._file_drop_widgets:
-            try:
-                widget.setAcceptDrops(True)
-            except Exception:
-                pass
+            widget.setAcceptDrops(True)
             widget.installEventFilter(self)
 
     def _bind_events(self) -> None:
@@ -225,25 +222,23 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
                 return False
 
         if watched in getattr(self, "_link_entry_widgets", ()):
-            if event.type() == QEvent.Type.DragEnter:
-                if (
-                    isinstance(event, QDragEnterEvent)
-                    and self._context_ready()
-                    and self._mime_has_excel_file(event)
-                ):
+            if event.type() == QEvent.Type.DragEnter and (
+                isinstance(event, QDragEnterEvent)
+                and self._context_ready()
+                and self._mime_has_excel_file(event)
+            ):
+                event.acceptProposedAction()
+                return True
+            if event.type() == QEvent.Type.Drop and (
+                isinstance(event, QDropEvent)
+                and self._context_ready()
+                and self._mime_has_excel_file(event)
+            ):
+                file_path = self._extract_excel_path_from_drop(event)
+                if file_path:
+                    self._apply_excel_source_path(file_path)
                     event.acceptProposedAction()
                     return True
-            if event.type() == QEvent.Type.Drop:
-                if (
-                    isinstance(event, QDropEvent)
-                    and self._context_ready()
-                    and self._mime_has_excel_file(event)
-                ):
-                    file_path = self._extract_excel_path_from_drop(event)
-                    if file_path:
-                        self._apply_excel_source_path(file_path)
-                        event.acceptProposedAction()
-                        return True
 
         return super().eventFilter(watched, event)
 

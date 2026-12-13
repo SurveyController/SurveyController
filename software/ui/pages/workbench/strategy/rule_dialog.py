@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import uuid
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 from qfluentwidgets import (
@@ -59,9 +59,9 @@ class ConditionRuleDialog(MessageBoxBase):
 
     def __init__(
         self,
-        questions_info: List[SurveyQuestionMeta],
+        questions_info: list[SurveyQuestionMeta],
         parent=None,
-        rule_data: Optional[Dict[str, Any]] = None,
+        rule_data: dict[str, Any] | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle("添加条件规则" if not rule_data else "编辑条件规则")
@@ -71,11 +71,11 @@ class ConditionRuleDialog(MessageBoxBase):
         self.cancelButton.hide()
         self.buttonLayout.insertStretch(0, 1)
         self._rule_data = copy.deepcopy(rule_data) if rule_data else None
-        self._result_rule: Optional[Dict[str, Any]] = None
+        self._result_rule: dict[str, Any] | None = None
         self._questions_info = ensure_survey_question_metas(questions_info or [])
-        self._question_map: Dict[int, SurveyQuestionMeta] = {}
-        self._condition_checks: List[CheckBox] = []
-        self._target_checks: List[CheckBox] = []
+        self._question_map: dict[int, SurveyQuestionMeta] = {}
+        self._condition_checks: list[CheckBox] = []
+        self._target_checks: list[CheckBox] = []
         self._build_question_map()
         build_rule_dialog_ui(self)
         self._bind_events()
@@ -126,11 +126,11 @@ class ConditionRuleDialog(MessageBoxBase):
         condition_indices = to_int_list(self._rule_data.get("condition_option_indices"))
         target_indices = to_int_list(self._rule_data.get("target_option_indices"))
         raw_cri = self._rule_data.get("condition_row_index")
-        condition_row_index: Optional[int] = to_int(raw_cri, -1) if raw_cri is not None else None
+        condition_row_index: int | None = to_int(raw_cri, -1) if raw_cri is not None else None
         if condition_row_index is not None and condition_row_index < 0:
             condition_row_index = None
         raw_tri = self._rule_data.get("target_row_index")
-        target_row_index: Optional[int] = to_int(raw_tri, -1) if raw_tri is not None else None
+        target_row_index: int | None = to_int(raw_tri, -1) if raw_tri is not None else None
         if target_row_index is not None and target_row_index < 0:
             target_row_index = None
 
@@ -201,7 +201,7 @@ class ConditionRuleDialog(MessageBoxBase):
         row_index = self._get_combo_row_index(self.target_row_combo)
         self._render_target_options([], q_num, row_index)
 
-    def _get_combo_question_num(self, combo: ComboBox) -> Optional[int]:
+    def _get_combo_question_num(self, combo: ComboBox) -> int | None:
         idx = combo.currentIndex()
         if idx < 0:
             return None
@@ -211,7 +211,7 @@ class ConditionRuleDialog(MessageBoxBase):
         q_num = to_int(data, -1)
         return q_num if q_num > 0 else None
 
-    def _get_combo_row_index(self, combo: ComboBox) -> Optional[int]:
+    def _get_combo_row_index(self, combo: ComboBox) -> int | None:
         idx = combo.currentIndex()
         if idx < 0:
             return None
@@ -221,7 +221,7 @@ class ConditionRuleDialog(MessageBoxBase):
         row_idx = to_int(data, -1)
         return row_idx if row_idx >= 0 else None
 
-    def _is_matrix_question(self, question_num: Optional[int]) -> bool:
+    def _is_matrix_question(self, question_num: int | None) -> bool:
         if not question_num:
             return False
         info = self._question_map.get(question_num) or {}
@@ -237,7 +237,7 @@ class ConditionRuleDialog(MessageBoxBase):
         if q_num is not None and self._is_matrix_question(q_num):
             info = self._question_map.get(q_num) or {}
             raw_row_texts = info.get("row_texts")
-            row_texts: List[Any] = raw_row_texts if isinstance(raw_row_texts, list) else []
+            row_texts: list[Any] = raw_row_texts if isinstance(raw_row_texts, list) else []
             row_combo.clear()
             row_combo.addItem("请选择行", userData=None)
             for i, text in enumerate(row_texts):
@@ -250,9 +250,9 @@ class ConditionRuleDialog(MessageBoxBase):
 
     def _render_condition_options(
         self,
-        selected_indices: List[int],
-        question_num: Optional[int],
-        row_index: Optional[int],
+        selected_indices: list[int],
+        question_num: int | None,
+        row_index: int | None,
     ) -> None:
         self._condition_checks = self._render_option_checks(
             self.condition_options_layout,
@@ -264,9 +264,9 @@ class ConditionRuleDialog(MessageBoxBase):
 
     def _render_target_options(
         self,
-        selected_indices: List[int],
-        question_num: Optional[int],
-        row_index: Optional[int],
+        selected_indices: list[int],
+        question_num: int | None,
+        row_index: int | None,
     ) -> None:
         self._target_checks = self._render_option_checks(
             self.target_options_layout,
@@ -279,11 +279,11 @@ class ConditionRuleDialog(MessageBoxBase):
     def _render_option_checks(
         self,
         layout: QVBoxLayout,
-        selected_indices: List[int],
-        question_num: Optional[int],
-        row_index: Optional[int],
+        selected_indices: list[int],
+        question_num: int | None,
+        row_index: int | None,
         empty_hint: str,
-    ) -> List[CheckBox]:
+    ) -> list[CheckBox]:
         clear_layout(layout)
         if not question_num:
             label = BodyLabel(empty_hint, self)
@@ -300,7 +300,7 @@ class ConditionRuleDialog(MessageBoxBase):
         option_texts = (
             info.get("option_texts") if isinstance(info.get("option_texts"), list) else []
         )
-        checks: List[CheckBox] = []
+        checks: list[CheckBox] = []
         if not option_texts:
             label = BodyLabel("该题未解析到选项，无法配置条件规则", self)
             apply_muted_text_color(label, subtle=True)
@@ -315,7 +315,7 @@ class ConditionRuleDialog(MessageBoxBase):
             checks.append(check)
         return checks
 
-    def _collect_checked_indices(self, checks: List[CheckBox]) -> List[int]:
+    def _collect_checked_indices(self, checks: list[CheckBox]) -> list[int]:
         return [idx for idx, check in enumerate(checks) if check.isChecked()]
 
     def _warn(self, message: str) -> None:
@@ -334,7 +334,7 @@ class ConditionRuleDialog(MessageBoxBase):
         self._result_rule = rule
         self.accept()
 
-    def _build_rule(self) -> Optional[Dict[str, Any]]:
+    def _build_rule(self) -> dict[str, Any] | None:
         condition_num = self._get_combo_question_num(self.condition_question_combo)
         target_num = self._get_combo_question_num(self.target_question_combo)
         if not condition_num:
@@ -367,14 +367,14 @@ class ConditionRuleDialog(MessageBoxBase):
             self._warn("目标题目类型不支持")
             return None
 
-        condition_row_index: Optional[int] = None
+        condition_row_index: int | None = None
         if self._is_matrix_question(condition_num):
             condition_row_index = self._get_combo_row_index(self.condition_row_combo)
             if condition_row_index is None:
                 self._warn("请先选择条件行")
                 return None
 
-        target_row_index: Optional[int] = None
+        target_row_index: int | None = None
         if self._is_matrix_question(target_num):
             target_row_index = self._get_combo_row_index(self.target_row_combo)
             if target_row_index is None:
@@ -400,7 +400,7 @@ class ConditionRuleDialog(MessageBoxBase):
         if not rule_id:
             rule_id = uuid.uuid4().hex
 
-        rule: Dict[str, Any] = {
+        rule: dict[str, Any] = {
             "id": rule_id,
             "condition_question_num": condition_num,
             "condition_mode": condition_mode,
@@ -415,7 +415,7 @@ class ConditionRuleDialog(MessageBoxBase):
             rule["target_row_index"] = target_row_index
         return normalize_rule_dict(rule)
 
-    def get_rule(self) -> Optional[Dict[str, Any]]:
+    def get_rule(self) -> dict[str, Any] | None:
         return copy.deepcopy(self._result_rule)
 
 
@@ -423,8 +423,8 @@ __all__ = [
     "ACTION_MODE_LABELS",
     "ALLOWED_RULE_TYPE_CODES",
     "CONDITION_MODE_LABELS",
-    "ConditionRuleDialog",
     "RULE_TYPE_CODE_LABELS",
+    "ConditionRuleDialog",
     "build_question_label",
     "normalize_question_type_code",
     "to_int",

@@ -104,7 +104,7 @@ class AdaptiveFlowLayout(QLayout):
 
         r = self._effective_rect(rect)
         cols = self._column_count(r.width())
-        rows = int(ceil(len(self._items) / cols))
+        rows = ceil(len(self._items) / cols)
 
         total_spacing = self._h_spacing * (cols - 1)
         item_width = r.width() if cols == 1 else max(1, (r.width() - total_spacing) // cols)

@@ -21,7 +21,6 @@ from surveycore.providers.http_logic import (
     _ordered_questions,
     _question_is_visible,
     _resolve_jump_target,
-    build_http_logic_plan,
     get_http_logic_fallback_reason,
 )
 from surveycore.providers.http_progress import update_http_submit_step
@@ -75,6 +74,7 @@ import software.network.http as http_client
 from software.core.ai.batch_runtime import (
     assert_no_ai_placeholders_in_actions,
     prefill_ai_answers_for_questions,
+    prefill_and_record_changes,
     record_ai_aware_answer_action,
 )
 from software.core.config.codec import UserAgentProfile
@@ -93,7 +93,6 @@ _DEFAULT_RAISE_PAGE_STATE_ERRORS = _raise_wjx_page_state_errors
 _DEFAULT_EXTRACT_EMPTY_GAPFILL = _extract_empty_gapfill_question_numbers
 _DEFAULT_EXTRACT_SCENE_ID = _extract_wjx_scene_id
 _DEFAULT_PREFILL_AI_ANSWERS = prefill_ai_answers_for_questions
-_DEFAULT_BUILD_HTTP_LOGIC_PLAN = build_http_logic_plan
 
 
 @lru_cache(maxsize=64)
@@ -121,11 +120,7 @@ def _get_cached_wjx_questions(
     )
     fallback_reason = str(get_http_logic_fallback_reason(ordered) or "")
     max_qnum = max((int(getattr(item, "num", 0) or 0) for item in ordered), default=0)
-    setattr(
-        config,
-        "_wjx_questions_cache",
-        (cache_key, ordered, has_logic, fallback_reason, max_qnum),
-    )
+    config._wjx_questions_cache = cache_key, ordered, has_logic, fallback_reason, max_qnum
     return ordered, has_logic, fallback_reason, max_qnum
 
 
@@ -238,117 +233,67 @@ async def _build_action_plan(
                 f"问卷星第{question.num}题暂不支持：{question.unsupported_reason or question.type_code}"
             )
 
-    if build_http_logic_plan is _DEFAULT_BUILD_HTTP_LOGIC_PLAN:
-        if fallback_reason:
-            raise RuntimeError(f"{fallback_reason}，暂不支持纯 HTTP 提交")
-        fast_actions: list[AnswerAction] = []
-        skipped_question_nums: list[int] = []
-        if not has_logic:
-            for question in questions:
-                if stop_signal is not None and stop_signal.is_set():
-                    return HttpLogicPlan(actions=())
-                q_num = int(question.num or 0)
-                if q_num <= 0:
-                    continue
-                action = await build_answer_action(
-                    None,
-                    question,
-                    ctx,
-                    psycho_plan=psycho_plan,
-                    thread_name=thread_name,
-                    allow_ai_placeholder=True,
-                )
-                if action is None:
-                    raise RuntimeError(f"第{q_num}题暂不支持纯 HTTP 提交")
-                record_ai_aware_answer_action(ctx, action, thread_name)
-                fast_actions.append(action)
-            plan = HttpLogicPlan(actions=tuple(fast_actions))
-        else:
-            action_by_question_num: dict[int, AnswerAction] = {}
-            jump_target_num: int | None = None
-            terminated_early = False
-            for question_index, question in enumerate(questions):
-                if stop_signal is not None and stop_signal.is_set():
-                    return HttpLogicPlan(actions=())
-                q_num = int(question.num or 0)
-                if q_num <= 0:
-                    continue
-                if jump_target_num is not None:
-                    if q_num < jump_target_num:
-                        skipped_question_nums.append(q_num)
-                        continue
-                    jump_target_num = None
-                if question.has_display_condition or question.display_conditions:
-                    if not _question_is_visible(question, action_by_question_num):
-                        skipped_question_nums.append(q_num)
-                        continue
-                action = await build_answer_action(
-                    None,
-                    question,
-                    ctx,
-                    psycho_plan=psycho_plan,
-                    thread_name=thread_name,
-                    allow_ai_placeholder=True,
-                )
-                if action is None:
-                    raise RuntimeError(f"第{q_num}题暂不支持纯 HTTP 提交")
-                record_ai_aware_answer_action(ctx, action, thread_name)
-                action_by_question_num[q_num] = action
-                fast_actions.append(action)
-                if question.has_jump or question.jump_rules:
-                    jump_target, terminates_survey = _resolve_jump_target(question, action)
-                    if jump_target is None:
-                        continue
-                    if terminates_survey or jump_target > max_question_num:
-                        skipped_question_nums.extend(
-                            item.num for item in questions[question_index + 1 :]
-                        )
-                        terminated_early = True
-                        break
-                    jump_target_num = jump_target
-            plan = HttpLogicPlan(
-                actions=tuple(fast_actions),
-                skipped_question_nums=tuple(skipped_question_nums),
-                terminated_early=terminated_early,
-            )
-    else:
-
-        async def _build_action(question: SurveyQuestionMeta) -> AnswerAction | None:
-            if stop_signal is not None and stop_signal.is_set():
-                return None
-            action = await build_answer_action(
-                None,
-                question,
-                ctx,
-                psycho_plan=psycho_plan,
-                thread_name=thread_name,
-                allow_ai_placeholder=True,
-            )
-            if action is not None:
-                record_ai_aware_answer_action(ctx, action, thread_name)
-            return action
-
-        plan = await build_http_logic_plan(
-            questions,
-            build_action=_build_action,
+    if fallback_reason:
+        raise RuntimeError(f"{fallback_reason}，暂不支持纯 HTTP 提交")
+    fast_actions: list[AnswerAction] = []
+    skipped_question_nums: list[int] = []
+    action_by_question_num: dict[int, AnswerAction] = {}
+    jump_target_num: int | None = None
+    terminated_early = False
+    for question_index, question in enumerate(questions):
+        if stop_signal is not None and stop_signal.is_set():
+            return HttpLogicPlan(actions=())
+        q_num = int(question.num or 0)
+        if q_num <= 0:
+            continue
+        if jump_target_num is not None:
+            if q_num < jump_target_num:
+                skipped_question_nums.append(q_num)
+                continue
+            jump_target_num = None
+        if (
+            question.has_display_condition or question.display_conditions
+        ) and not _question_is_visible(question, action_by_question_num):
+            skipped_question_nums.append(q_num)
+            continue
+        action = await build_answer_action(
+            None,
+            question,
+            ctx,
+            psycho_plan=psycho_plan,
+            thread_name=thread_name,
+            allow_ai_placeholder=True,
         )
+        if action is None:
+            raise RuntimeError(f"第{q_num}题暂不支持纯 HTTP 提交")
+        record_ai_aware_answer_action(ctx, action, thread_name)
+        fast_actions.append(action)
+        if not has_logic:
+            continue
+        action_by_question_num[q_num] = action
+        if question.has_jump or question.jump_rules:
+            jump_target, terminates_survey = _resolve_jump_target(question, action)
+            if jump_target is None:
+                continue
+            if terminates_survey or jump_target > max_question_num:
+                skipped_question_nums.extend(item.num for item in questions[question_index + 1 :])
+                terminated_early = True
+                break
+            jump_target_num = jump_target
+    plan = HttpLogicPlan(
+        actions=tuple(fast_actions),
+        skipped_question_nums=tuple(skipped_question_nums),
+        terminated_early=terminated_early,
+    )
     if (
         prefill_ai_answers_for_questions is _DEFAULT_PREFILL_AI_ANSWERS
         and not _config_may_need_ai_prefill(config)
     ):
         return plan
     actions = list(plan.actions)
-    original_actions = {int(action.question_num or 0): action for action in actions}
-    await prefill_ai_answers_for_questions(
-        questions,
-        actions,
-        ctx,
-        thread_name=thread_name,
+    await prefill_and_record_changes(
+        questions, actions, ctx, thread_name, prefill_ai_answers_for_questions
     )
-    for action in actions:
-        before = original_actions.get(int(action.question_num or 0))
-        if before is not None and action != before:
-            record_ai_aware_answer_action(ctx, action, thread_name)
     return HttpLogicPlan(
         actions=tuple(actions),
         skipped_question_nums=plan.skipped_question_nums,

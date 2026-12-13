@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import software.network.http as http_client
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
+
 from .models import RandomIPAuthError
 from .normalize import _to_non_negative_int, _to_non_negative_quota
 
@@ -23,7 +24,7 @@ _SENSITIVE_PREVIEW_PATTERNS = (
 )
 
 
-def _build_headers(*, access_token: str = "", device_id: str = "") -> Dict[str, str]:
+def _build_headers(*, access_token: str = "", device_id: str = "") -> dict[str, str]:
     headers = {
         "Content-Type": "application/json",
         **DEFAULT_HTTP_HEADERS,
@@ -67,10 +68,10 @@ def _response_body_preview(response: Any) -> str:
 def _log_extract_proxy_issue(
     message: str,
     *,
-    request_body: Dict[str, Any],
+    request_body: dict[str, Any],
     attempt: int,
     response: Any = None,
-    error: Optional[BaseException] = None,
+    error: BaseException | None = None,
 ) -> None:
     status_code = int(getattr(response, "status_code", 0) or 0) if response is not None else 0
     detail = ""
@@ -137,9 +138,9 @@ def _network_error_detail(exc: BaseException) -> str:
 async def _apost_json(
     url: str,
     *,
-    json_body: Dict[str, Any],
-    headers: Optional[Dict[str, str]] = None,
-    timeout: float = 10,
+    json_body: dict[str, Any],
+    headers: dict[str, str] | None = None,
+    request_timeout: float = 10,
 ) -> Any:
     from .auth import _endpoint_name
 
@@ -148,7 +149,7 @@ async def _apost_json(
             url,
             json=json_body,
             headers=headers or _build_headers(),
-            timeout=timeout,
+            timeout=request_timeout,
         )
     except Exception as exc:
         detail = _network_error_detail(exc)
@@ -160,11 +161,11 @@ async def _apost_json(
         raise RandomIPAuthError(f"network_error:{detail}") from exc
 
 
-async def _aget_json(url: str, *, headers: Dict[str, str], timeout: float = 10) -> Any:
+async def _aget_json(url: str, *, headers: dict[str, str], request_timeout: float = 10) -> Any:
     from .auth import _endpoint_name
 
     try:
-        return await http_client.aget(url, headers=headers, timeout=timeout)
+        return await http_client.aget(url, headers=headers, timeout=request_timeout)
     except Exception as exc:
         detail = _network_error_detail(exc)
         logging.warning(
@@ -175,7 +176,7 @@ async def _aget_json(url: str, *, headers: Dict[str, str], timeout: float = 10) 
         raise RandomIPAuthError(f"network_error:{detail}") from exc
 
 
-def _extract_proxy_item(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _extract_proxy_item(data: dict[str, Any]) -> dict[str, Any] | None:
     host = str(data.get("host") or "").strip()
     port = _to_non_negative_int(data.get("port"), 0)
     account = str(data.get("account") or "").strip()
@@ -199,13 +200,13 @@ def _normalize_extract_provider(value: Any) -> str:
 
 
 def _parse_single_extract_payload(
-    data: Dict[str, Any],
+    data: dict[str, Any],
     *,
-    request_body: Dict[str, Any],
+    request_body: dict[str, Any],
     attempt: int,
     response: Any,
     expected_revision: int | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     from .auth import _apply_quota_payload
 
     item = _extract_proxy_item(data)
@@ -234,13 +235,13 @@ def _parse_single_extract_payload(
 
 
 def _parse_batch_extract_payload(
-    data: Dict[str, Any],
+    data: dict[str, Any],
     *,
-    request_body: Dict[str, Any],
+    request_body: dict[str, Any],
     attempt: int,
     response: Any,
     expected_revision: int | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     from .auth import _apply_quota_payload
 
     raw_items = data.get("items")
@@ -253,7 +254,7 @@ def _parse_batch_extract_payload(
         )
         raise RandomIPAuthError("invalid_response")
 
-    items: List[Dict[str, Any]] = []
+    items: list[dict[str, Any]] = []
     for raw in raw_items:
         if not isinstance(raw, dict):
             continue

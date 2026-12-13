@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
 from threading import local
+from typing import Any
 
 from software.app.settings_store import app_settings
 

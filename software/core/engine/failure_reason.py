@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class FailureReason(str, Enum):
+class FailureReason(StrEnum):
     PROXY_UNAVAILABLE = "proxy_unavailable"
     FILL_FAILED = "fill_failed"
     SUBMISSION_VERIFICATION_REQUIRED = "submission_verification_required"

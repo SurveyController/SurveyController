@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.providers.http_logic import get_http_logic_fallback_reason
@@ -44,8 +44,8 @@ class AsyncHttpSubmitter:
         self,
         *,
         stop_signal: StopSignalLike,
-        proxy_address: Optional[str],
-        user_agent: Optional[str],
+        proxy_address: str | None,
+        user_agent: str | None,
         user_agent_profile: Any = None,
         submit_proxy_lease_factory: Any = None,
     ) -> bool:
@@ -66,4 +66,4 @@ class AsyncHttpSubmitter:
         return result.submitted
 
 
-__all__ = ["AsyncHttpSubmitter", "HTTP_RUNTIME_PROVIDERS"]
+__all__ = ["HTTP_RUNTIME_PROVIDERS", "AsyncHttpSubmitter"]

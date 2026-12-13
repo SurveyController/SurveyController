@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 
 from software.app.settings_store import app_settings
@@ -97,7 +99,7 @@ async def test_missing_key_fails_before_provider_request(monkeypatch) -> None:
 
 def test_ai_settings_normalize_legacy_builtin_provider_to_openai_compatible(monkeypatch) -> None:
     class Store:
-        values = {
+        values: ClassVar[dict[str, str]] = {
             "ai/provider": "deepseek",
             "ai/base_url": "https://example.test/v1",
             "ai/model": "legacy-model",

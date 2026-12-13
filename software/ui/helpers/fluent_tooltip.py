@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import ToolTipFilter, ToolTipPosition
 
@@ -27,12 +25,12 @@ class FluentToolTipFilter(ToolTipFilter):
 
 
 def install_tooltip_filter(
-    widget: Optional[QWidget],
+    widget: QWidget | None,
     *,
     position: ToolTipPosition = ToolTipPosition.TOP,
     show_delay: int = 300,
     show_on_disabled: bool = True,
-) -> Optional[FluentToolTipFilter]:
+) -> FluentToolTipFilter | None:
 
     if widget is None:
         return None

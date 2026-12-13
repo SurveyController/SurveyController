@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
@@ -40,22 +40,22 @@ _MODE_PLACEHOLDERS = {
 
 class WizardSectionsTextMixin:
     if TYPE_CHECKING:
-        text_container_map: Dict[int, QWidget]
-        text_add_btn_map: Dict[int, PushButton]
-        text_random_mode_map: Dict[int, str]
-        text_random_int_min_edit_map: Dict[int, LineEdit]
-        text_random_int_max_edit_map: Dict[int, LineEdit]
-        ai_check_map: Dict[int, Any]
-        text_edit_map: Dict[int, Any]
-        multi_text_blank_integer_range_edits: Dict[int, List[Tuple[LineEdit, LineEdit]]]
-        multi_text_blank_radio_groups: Dict[int, List[Any]]
-        multi_text_blank_ai_checkboxes: Dict[int, List[Any]]
+        text_container_map: dict[int, QWidget]
+        text_add_btn_map: dict[int, PushButton]
+        text_random_mode_map: dict[int, str]
+        text_random_int_min_edit_map: dict[int, LineEdit]
+        text_random_int_max_edit_map: dict[int, LineEdit]
+        ai_check_map: dict[int, Any]
+        text_edit_map: dict[int, Any]
+        multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
+        multi_text_blank_radio_groups: dict[int, list[Any]]
+        multi_text_blank_ai_checkboxes: dict[int, list[Any]]
 
         def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
         @staticmethod
         def _resolve_text_random_int_range(
             entry: QuestionEntry,
-        ) -> Tuple[Optional[int], Optional[int]]: ...
+        ) -> tuple[int | None, int | None]: ...
         @staticmethod
         def _resolve_text_random_mode(entry: QuestionEntry) -> str: ...
         @staticmethod
@@ -67,14 +67,14 @@ class WizardSectionsTextMixin:
             *,
             list_label: str,
             initial_mode: str,
-            min_value: Optional[int],
-            max_value: Optional[int],
-            initial_texts: List[str],
+            min_value: int | None,
+            max_value: int | None,
+            initial_texts: list[str],
             placeholder_text: str,
-            symbolic_placeholders: Dict[str, str],
-            strip_default_text: Optional[str] = None,
+            symbolic_placeholders: dict[str, str],
+            strip_default_text: str | None = None,
             on_mode_changed: Any = None,
-        ) -> Tuple[FillModeSelector, PushButton, QWidget, LineEdit, List[LineEdit]]: ...
+        ) -> tuple[FillModeSelector, PushButton, QWidget, LineEdit, list[LineEdit]]: ...
 
     def _build_text_section(
         self,
@@ -161,7 +161,7 @@ class WizardSectionsTextMixin:
         selectors_layout.setContentsMargins(0, 0, 0, 0)
         selectors_layout.setSpacing(6)
 
-        blank_selectors: List[FillModeSelector] = []
+        blank_selectors: list[FillModeSelector] = []
         for blank_idx in range(blank_count):
             parsed_range = try_parse_random_int_range(saved_int_ranges[blank_idx])
             range_min, range_max = parsed_range if parsed_range is not None else (None, None)
@@ -231,7 +231,7 @@ class WizardSectionsTextMixin:
         rows_layout.setSpacing(4)
         matrix_layout.addWidget(rows_container)
 
-        row_edits: List[List[LineEdit]] = []
+        row_edits: list[list[LineEdit]] = []
         texts = list(entry.texts or [DEFAULT_FILL_TEXT])
 
         def sync_column_states() -> None:
@@ -246,8 +246,8 @@ class WizardSectionsTextMixin:
                         row[col_idx].setEnabled(use_list)
                         row[col_idx].setPlaceholderText(placeholder)
 
-        def add_row(initial_values: Optional[List[str]] = None) -> None:
-            values: List[str] = initial_values if initial_values is not None else [""] * blank_count
+        def add_row(initial_values: list[str] | None = None) -> None:
+            values: list[str] = initial_values if initial_values is not None else [""] * blank_count
 
             row_widget = QWidget(rows_container)
             row_widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
@@ -263,7 +263,7 @@ class WizardSectionsTextMixin:
             _apply_label_color(num_lbl, "#888888", "#a6a6a6")
             row_layout.addWidget(num_lbl)
 
-            edits_in_row: List[LineEdit] = []
+            edits_in_row: list[LineEdit] = []
             for i in range(blank_count):
                 edit = LineEdit(row_widget)
                 normalized_value = str(values[i] if i < len(values) else "").strip()

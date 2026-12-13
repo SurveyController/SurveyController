@@ -350,10 +350,9 @@ class QuestionWizardBase(
             and self._detail_stack is not None
             and watched is self._detail_stack.currentWidget()
         )
-        if viewport_resized or current_page_changed:
-            if not self._detail_sync_pending:
-                self._detail_sync_pending = True
-                QTimer.singleShot(0, self._sync_detail_content_width)
+        if (viewport_resized or current_page_changed) and not self._detail_sync_pending:
+            self._detail_sync_pending = True
+            QTimer.singleShot(0, self._sync_detail_content_width)
         return super().eventFilter(watched, event)
 
     def _reset_detail_scroll_position(self) -> None:

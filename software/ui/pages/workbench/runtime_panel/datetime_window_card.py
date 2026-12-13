@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from PySide6.QtCore import QDate, QDateTime, Qt, QTime, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
@@ -29,7 +27,7 @@ class AnswerDateTimeWindowSettingCard(OptionsSettingCard):
 
     datetimeWindowChanged = Signal(tuple)
 
-    def __init__(self, icon, title, content, max_seconds: Optional[int] = 30 * 60, parent=None):
+    def __init__(self, icon, title, content, max_seconds: int | None = 30 * 60, parent=None):
         self.max_seconds = None if max_seconds is None else max(0, int(max_seconds))
         self._datetime_window = ("", "")
         self._base_content = str(content or "")

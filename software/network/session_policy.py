@@ -235,12 +235,10 @@ def _should_stop_proxy_wait(
 async def _wait_for_next_proxy_cycle_async(
     ctx: ExecutionState,
     stop_signal: StopSignalLike | None,
-    *,
-    timeout: float = _PROXY_WAIT_POLL_SECONDS,
 ) -> bool:
     return await ctx.wait_for_runtime_change_async(
         stop_signal=stop_signal,
-        timeout=timeout,
+        wait_seconds=_PROXY_WAIT_POLL_SECONDS,
     )
 
 
@@ -293,10 +291,7 @@ async def _select_proxy_for_session_async(
             try:
                 with ctx.lock:
                     selected = _pop_available_proxy_lease_locked(ctx)
-                    if selected is None:
-                        request_num = _resolve_proxy_request_num_locked(ctx)
-                    else:
-                        request_num = 0
+                    request_num = _resolve_proxy_request_num_locked(ctx) if selected is None else 0
                 if selected is not None:
                     return _mark_proxy_in_use(ctx, thread_name, selected)
 

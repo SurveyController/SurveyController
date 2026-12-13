@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout
@@ -12,6 +13,7 @@ from qfluentwidgets import (
     TableWidget,
     TitleLabel,
 )
+
 from software.ui.helpers.qfluent_compat import QFluentCompat
 
 
@@ -19,7 +21,7 @@ class QuestionSelectorDialog(MessageBoxBase):
     def __init__(
         self,
         title: str,
-        questions: Sequence[Dict[str, Any]],
+        questions: Sequence[dict[str, Any]],
         parent=None,
     ):
         resolved_parent = QFluentCompat.mask_parent(parent)
@@ -34,7 +36,7 @@ class QuestionSelectorDialog(MessageBoxBase):
         self.widget.setMinimumHeight(480)
 
         self._all_questions = list(questions or [])
-        self._selected_indices: List[int] = []
+        self._selected_indices: list[int] = []
 
         self._build_ui()
         self._populate_table()
@@ -94,9 +96,12 @@ class QuestionSelectorDialog(MessageBoxBase):
             type_label = str(question.get("type_label", ""))
             group_name = str(question.get("group_name", "未分组"))
 
-            if filter_lower:
-                if filter_lower not in question_num.lower() and filter_lower not in title.lower():
-                    continue
+            if (
+                filter_lower
+                and filter_lower not in question_num.lower()
+                and filter_lower not in title.lower()
+            ):
+                continue
 
             row_index = self.table.rowCount()
             self.table.insertRow(row_index)
@@ -133,6 +138,6 @@ class QuestionSelectorDialog(MessageBoxBase):
 
         return True
 
-    def get_selected_indices(self) -> List[int]:
+    def get_selected_indices(self) -> list[int]:
 
         return sorted(set(self._selected_indices))

@@ -5,10 +5,16 @@ import concurrent.futures
 import logging
 import threading
 import time
-from typing import Any, Callable, Dict, Optional, TYPE_CHECKING
+from collections.abc import Callable, Coroutine
+from typing import TYPE_CHECKING, Any
 
 from software.application.errors import ProxyAuthenticationError
-from software.application.ports import ProxyGatewayPort
+from software.application.ports import ProxyGatewayPort, RuntimeEnginePort
+
+if TYPE_CHECKING:
+    from software.application.run_service import _ProxyStateAdapter
+    from software.application.run_state_store import RunStateStore
+
 from software.logging.log_utils import (
     log_deduped_message,
     reset_deduped_log_message,
@@ -19,12 +25,12 @@ _RANDOM_IP_SYNC_FAILURE_LOG_KEY = "random_ip_quota_sync_failure"
 
 class RandomIpRuntimeService:
     if TYPE_CHECKING:
-        adapter: Any
-        _async_engine_client: Any
+        adapter: _ProxyStateAdapter
+        _async_engine_client: RuntimeEnginePort
         _proxy_gateway: ProxyGatewayPort
-        _random_ip_toggle_lock: Any
+        _random_ip_toggle_lock: threading.Lock
         _random_ip_toggle_active: bool
-        _state_store: Any
+        _state_store: RunStateStore
 
         def sync_random_ip_enabled(self, enabled: bool) -> None: ...
 
@@ -32,7 +38,7 @@ class RandomIpRuntimeService:
         _random_ip_background_threads_lock: threading.Lock
 
         def notify_random_ip_loading(self, loading: bool, message: str = "") -> None: ...
-        def _dispatch(self, callback: Any) -> None: ...
+        def _dispatch(self, callback: Callable[[], None]) -> None: ...
 
     def _track_random_ip_background_thread(self, thread: threading.Thread) -> None:
         lock = getattr(self, "_random_ip_background_threads_lock", None)
@@ -61,10 +67,10 @@ class RandomIpRuntimeService:
     def _proxy_callbacks_active(self) -> bool:
         return not bool(getattr(self, "_closing", False))
 
-    def _submit_random_ip_background_task(
-        self, task_name: str, target: Any
-    ) -> concurrent.futures.Future[Any]:
-        future: concurrent.futures.Future[Any] = concurrent.futures.Future()
+    def _submit_random_ip_background_task[T](
+        self, task_name: str, target: Callable[[], T]
+    ) -> concurrent.futures.Future[T]:
+        future: concurrent.futures.Future[T] = concurrent.futures.Future()
 
         def _runner() -> None:
             current = threading.current_thread()
@@ -86,14 +92,14 @@ class RandomIpRuntimeService:
         thread.start()
         return future
 
-    def _resolve_counter_snapshot_values(self, snapshot: Dict[str, Any]) -> tuple[float, float]:
+    def _resolve_counter_snapshot_values(self, snapshot: dict[str, Any]) -> tuple[float, float]:
         total = max(0.0, float(snapshot.get("total_quota") or 0.0))
         remaining = max(0.0, float(snapshot.get("remaining_quota") or 0.0))
         return max(0.0, total - remaining), total
 
     def _show_random_ip_message(
         self,
-        adapter: Optional[Any],
+        adapter: _ProxyStateAdapter | None,
         code: str,
         detail: str = "",
         *,
@@ -110,7 +116,7 @@ class RandomIpRuntimeService:
 
     def _apply_random_ip_counter(
         self,
-        adapter: Optional[Any],
+        adapter: _ProxyStateAdapter | None,
         *,
         used: float,
         total: float,
@@ -125,7 +131,7 @@ class RandomIpRuntimeService:
         except Exception:
             logging.info("更新随机IP额度显示失败", exc_info=True)
 
-    def _set_random_ip_enabled(self, adapter: Optional[Any], enabled: bool) -> None:
+    def _set_random_ip_enabled(self, adapter: _ProxyStateAdapter | None, enabled: bool) -> None:
         if not self._proxy_callbacks_active():
             return
         if not adapter:
@@ -172,7 +178,7 @@ class RandomIpRuntimeService:
 
     def _refresh_random_ip_counter_now(
         self,
-        adapter: Optional[Any],
+        adapter: _ProxyStateAdapter | None,
         *,
         ensure_account_session: bool = False,
     ) -> None:
@@ -208,11 +214,13 @@ class RandomIpRuntimeService:
             used, total, custom_api = self._get_counter_snapshot()
         self._apply_random_ip_counter(adapter, used=used, total=total, custom_api=custom_api)
 
-    async def _refresh_random_ip_counter_async(self, adapter: Optional[Any]) -> None:
+    async def _refresh_random_ip_counter_async(self, adapter: _ProxyStateAdapter | None) -> None:
         self._refresh_random_ip_counter_now(adapter)
 
-    def _submit_random_ip_task(self, task_name: str, coro_factory: Any) -> Any:
-        engine_client = getattr(self, "_async_engine_client", None)
+    def _submit_random_ip_task[T](
+        self, task_name: str, coro_factory: Callable[[], Coroutine[Any, Any, T]]
+    ) -> concurrent.futures.Future[T]:
+        engine_client = self._async_engine_client
         if engine_client is None:
             raise RuntimeError("异步引擎未初始化")
         return engine_client.submit_ui_task(task_name, coro_factory)
@@ -220,7 +228,7 @@ class RandomIpRuntimeService:
     def refresh_random_ip_counter(
         self,
         *,
-        adapter: Optional[Any] = None,
+        adapter: _ProxyStateAdapter | None = None,
         ensure_account_session: bool = False,
     ) -> None:
         if not self._proxy_callbacks_active():
@@ -242,7 +250,7 @@ class RandomIpRuntimeService:
     async def _sync_random_ip_counter_from_server_task(
         self,
         *,
-        adapter: Optional[Any],
+        adapter: _ProxyStateAdapter | None,
         silent: bool,
         min_interval_seconds: float,
     ) -> None:
@@ -314,7 +322,7 @@ class RandomIpRuntimeService:
     def sync_random_ip_counter_from_server(
         self,
         *,
-        adapter: Optional[Any] = None,
+        adapter: _ProxyStateAdapter | None = None,
         silent: bool = True,
         min_interval_seconds: float = 0.0,
     ) -> None:
@@ -337,7 +345,7 @@ class RandomIpRuntimeService:
 
     async def _try_connect_random_ip_account_async(
         self,
-        adapter: Optional[Any],
+        adapter: _ProxyStateAdapter | None,
     ) -> bool:
         try:
             session = await self._proxy_gateway.ensure_authenticated_session()
@@ -357,13 +365,15 @@ class RandomIpRuntimeService:
         self._apply_random_ip_counter(adapter, used=used_quota, total=total_quota, custom_api=False)
         return True
 
-    async def _ensure_random_ip_ready_async(self, adapter: Optional[Any]) -> bool:
+    async def _ensure_random_ip_ready_async(self, adapter: _ProxyStateAdapter | None) -> bool:
         if self._proxy_gateway.has_authenticated_session():
             return True
         self.notify_random_ip_loading(True, "connecting_account")
         return await self._try_connect_random_ip_account_async(adapter)
 
-    async def _toggle_random_ip_async(self, enabled: bool, adapter: Optional[Any]) -> bool:
+    async def _toggle_random_ip_async(
+        self, enabled: bool, adapter: _ProxyStateAdapter | None
+    ) -> bool:
         adapter = adapter or getattr(self, "adapter", None)
         enabled = bool(enabled)
         if not adapter:
@@ -408,7 +418,9 @@ class RandomIpRuntimeService:
         self._set_random_ip_enabled(adapter, True)
         return True
 
-    def submit_toggle_random_ip(self, enabled: bool, *, adapter: Optional[Any] = None) -> Any:
+    def submit_toggle_random_ip(
+        self, enabled: bool, *, adapter: _ProxyStateAdapter | None = None
+    ) -> concurrent.futures.Future[bool]:
         return self._submit_random_ip_task(
             "toggle_random_ip",
             lambda: self._toggle_random_ip_async(enabled, adapter),
@@ -417,8 +429,8 @@ class RandomIpRuntimeService:
     async def _handle_random_ip_submission_async(
         self,
         *,
-        stop_signal: Optional[threading.Event],
-        adapter: Optional[Any] = None,
+        stop_signal: threading.Event | None,
+        adapter: _ProxyStateAdapter | None = None,
     ) -> None:
         adapter = adapter or getattr(self, "adapter", None)
         if not adapter or self._proxy_gateway.is_custom_api_active():
@@ -434,8 +446,8 @@ class RandomIpRuntimeService:
     def handle_random_ip_submission(
         self,
         *,
-        stop_signal: Optional[threading.Event],
-        adapter: Optional[Any] = None,
+        stop_signal: threading.Event | None,
+        adapter: _ProxyStateAdapter | None = None,
     ) -> None:
         if not self._proxy_callbacks_active():
             return
@@ -455,7 +467,7 @@ class RandomIpRuntimeService:
         self,
         enabled: bool,
         *,
-        on_done: Optional[Callable[[bool], None]] = None,
+        on_done: Callable[[bool], None] | None = None,
     ) -> bool:
         if not self._proxy_callbacks_active():
             return False
@@ -492,7 +504,7 @@ class RandomIpRuntimeService:
                 self.notify_random_ip_loading(False, "")
             return False
 
-        def _on_done_callback(done_future: Any) -> None:
+        def _on_done_callback(done_future: concurrent.futures.Future[bool]) -> None:
             final_enabled = bool(enabled)
             try:
                 final_enabled = bool(done_future.result())

@@ -1,18 +1,18 @@
 import asyncio
 import logging
 import re
+from collections.abc import Callable
 from enum import StrEnum
-from typing import Any, Callable, List, Optional, Union, cast
+from typing import Any, cast
 
 import httpx
 
-from software.core.task import ExecutionState
 from software.core.ai.batch_models import PendingAIAnswer
+from software.core.task import ExecutionState
+from software.core.text_constants import WHITESPACE_PATTERN
+from software.integrations.ai.client import agenerate_answer
 from software.integrations.ai.errors import AIConfigurationError
 from software.logging.log_utils import log_suppressed_exception
-
-from software.integrations.ai.client import agenerate_answer
-from software.core.text_constants import WHITESPACE_PATTERN
 
 
 class AIRuntimeError(RuntimeError):
@@ -20,7 +20,7 @@ class AIRuntimeError(RuntimeError):
         self,
         message: str,
         *,
-        kind: "AIErrorKind | None" = None,
+        kind: AIErrorKind | None = None,
         retryable: bool = False,
     ) -> None:
         super().__init__(message)
@@ -52,7 +52,7 @@ def is_ai_timeout_runtime_error(error: object) -> bool:
     return False
 
 
-def _normalize_text(value: Optional[str]) -> str:
+def _normalize_text(value: str | None) -> str:
     if not value:
         return ""
     return WHITESPACE_PATTERN.sub(" ", str(value)).strip()
@@ -138,11 +138,11 @@ async def agenerate_ai_answer(
     question_title: str,
     *,
     question_type: str = "fill_blank",
-    blank_count: Optional[int] = None,
+    blank_count: int | None = None,
     description: str = "",
     question_number: int = 0,
     ctx: ExecutionState | None = None,
-) -> Union[str, List[str]]:
+) -> str | list[str]:
     cleaned = build_ai_question_prompt(
         question_title,
         description=description,
@@ -152,7 +152,7 @@ async def agenerate_ai_answer(
         raise AIRuntimeError("题干为空，无法调用 AI", kind=AIErrorKind.CONFIGURATION)
 
     return cast(
-        Union[str, List[str]],
+        str | list[str],
         await generate_ai_answer_with_retry(
             cleaned,
             question_type=question_type,
@@ -166,7 +166,7 @@ async def generate_ai_answer_with_retry(
     prompt: str,
     *,
     question_type: str = "fill_blank",
-    blank_count: Optional[int] = None,
+    blank_count: int | None = None,
     ctx: ExecutionState | None = None,
     validate: Callable[[Any], Any] | None = None,
     provider_call: Callable[..., Any] | None = None,
@@ -195,7 +195,7 @@ async def generate_ai_answer_with_retry(
                             retryable=True,
                         )
                     return str(answer).strip()
-                cleaned_answers: List[str] = []
+                cleaned_answers: list[str] = []
                 for item in answer:
                     text = str(item or "").strip()
                     if not text:

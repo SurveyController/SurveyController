@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QSignalBlocker, QTime, Signal
 from PySide6.QtWidgets import QWidget
@@ -82,7 +82,7 @@ class DashboardRunSetupPanel(QWidget):
     save_cfg_btn: PushButton
     start_btn: PrimaryPushButton
 
-    def __init__(self, dashboard: Any, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, dashboard: Any, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.dashboard = dashboard
         self._reverse_fill_mode = False

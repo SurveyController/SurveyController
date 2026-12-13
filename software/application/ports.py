@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import concurrent.futures
 import threading
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Callable, Coroutine, Protocol
+from collections.abc import Callable, Coroutine, Mapping
+from typing import TYPE_CHECKING, Any, Protocol
 
 from software.application.interactions import InteractionRequest
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 class RuntimeEnginePort(Protocol):
     @property
-    def thread(self) -> Any: ...
+    def thread(self) -> threading.Thread | None: ...
 
     def parse_survey(self, url: str) -> concurrent.futures.Future[ProviderParseResult]: ...
 
@@ -35,11 +35,11 @@ class RuntimeEnginePort(Protocol):
 
     def resume_run(self) -> None: ...
 
-    def submit_ui_task(
+    def submit_ui_task[T](
         self,
         task_name: str,
-        coro_factory: Callable[[], Coroutine[Any, Any, Any]],
-    ) -> concurrent.futures.Future[Any]: ...
+        coro_factory: Callable[[], Coroutine[Any, Any, T]],
+    ) -> concurrent.futures.Future[T]: ...
 
     def shutdown(self, *, timeout: float = 5.0) -> None: ...
 

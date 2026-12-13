@@ -95,10 +95,7 @@ async def test_prefill_provider_ai_answers_for_questions_replaces_placeholders(m
 
     async def fake_generate(question, *, question_type="fill_blank", blank_count=None, ctx=None):
         calls.append((question, question_type, blank_count))
-        if question_type == "multi_fill_blank":
-            answer = '["教师", "三年"]'
-        else:
-            answer = "很甜"
+        answer = '["教师", "三年"]' if question_type == "multi_fill_blank" else "很甜"
         return answer
 
     monkeypatch.setattr(batch_runtime, "agenerate_answer", fake_generate)

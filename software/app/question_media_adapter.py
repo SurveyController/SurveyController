@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import socket
 from urllib.parse import urlsplit
@@ -81,10 +82,8 @@ async def fetch_question_media(url: str) -> bytes:
         return b""
     finally:
         if response is not None:
-            try:
+            with contextlib.suppress(OSError, RuntimeError):
                 await response.aclose()
-            except Exception:
-                pass
 
 
 __all__ = ["fetch_question_media"]

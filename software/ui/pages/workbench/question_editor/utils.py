@@ -10,6 +10,7 @@ from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_meta
 
 from software.application.run_plan import question_id
+from software.core.config.codec import set_question_id
 from software.providers.common import (
     SURVEY_PROVIDER_WJX,
     normalize_survey_provider,
@@ -259,7 +260,7 @@ def migrate_question_ids(
     source_by_num_title: dict[tuple[int | None, str], list[tuple[Any, tuple[str, str] | None]]] = {}
     for item in normalized_info:
         if not getattr(item, "question_id", None):
-            setattr(item, "question_id", uuid4().hex)
+            set_question_id(item, uuid4().hex)
         num_key = _normalize_question_num(getattr(item, "num", None))
         title_key = _normalize_question_title(getattr(item, "title", None))
         provider_key = _normalize_provider_key(
@@ -272,8 +273,8 @@ def migrate_question_ids(
         info_id = str(getattr(info, "question_id", "") or "").strip()
         stable_id = entry_id or info_id or uuid4().hex
         if not entry_id:
-            setattr(entry, "question_id", stable_id)
-        setattr(info, "question_id", stable_id)
+            set_question_id(entry, stable_id)
+        set_question_id(info, stable_id)
         info_provider_key = _normalize_provider_key(
             getattr(info, "provider", None), getattr(info, "provider_question_id", None)
         )
@@ -283,7 +284,7 @@ def migrate_question_ids(
         )
         for source_item, source_provider_key in source_by_num_title.get(key, ()):
             if not source_provider_key or source_provider_key == info_provider_key:
-                setattr(source_item, "question_id", stable_id)
+                set_question_id(source_item, stable_id)
 
 
 def build_entry_info_list(

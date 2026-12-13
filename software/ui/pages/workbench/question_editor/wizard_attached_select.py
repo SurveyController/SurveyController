@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
@@ -27,7 +27,7 @@ def build_attached_select_section(
     if not isinstance(raw_configs, list) or not raw_configs:
         return
 
-    stored_configs: List[Dict[str, Any]] = []
+    stored_configs: list[dict[str, Any]] = []
     separator = HorizontalSeparator(card)
     separator.setContentsMargins(0, 4, 0, 4)
     card_layout.addWidget(separator)
@@ -58,7 +58,7 @@ def build_attached_select_section(
         option_text = str(item.get("option_text") or "").strip() or f"第{option_index + 1}项"
 
         raw_weights = item.get("weights")
-        weights: List[float] = []
+        weights: list[float] = []
         if isinstance(raw_weights, list) and raw_weights:
             for opt_idx in range(len(select_options)):
                 raw_weight = raw_weights[opt_idx] if opt_idx < len(raw_weights) else 0.0
@@ -78,7 +78,7 @@ def build_attached_select_section(
         _apply_label_color(item_title, "#0f6cbd", "#63b3ff")
         card_layout.addWidget(item_title)
 
-        sliders: List[NoWheelSlider] = []
+        sliders: list[NoWheelSlider] = []
         for opt_idx, select_text in enumerate(select_options):
             num_label = BodyLabel(f"{opt_idx + 1}.", card)
             num_label.setFixedWidth(24)

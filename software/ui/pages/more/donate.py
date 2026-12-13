@@ -1,24 +1,24 @@
 import os
-from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
-    QHBoxLayout,
     QBoxLayout,
+    QHBoxLayout,
     QSizePolicy,
+    QVBoxLayout,
+    QWidget,
 )
 from qfluentwidgets import (
-    ScrollArea,
-    TitleLabel,
     BodyLabel,
     CaptionLabel,
     CardWidget,
-    StrongBodyLabel,
     ImageLabel,
+    ScrollArea,
+    StrongBodyLabel,
+    TitleLabel,
 )
+
 from software.app.runtime_paths import get_resource_path
 from software.ui.helpers.theme_style import (
     apply_accent_text_color,
@@ -102,7 +102,7 @@ class DonatePage(ScrollArea):
         title: str,
         qr_path: str,
         tip_text: str,
-        brand_color: Optional[str] = None,
+        brand_color: str | None = None,
     ) -> CardWidget:
         card = CardWidget(self)
 

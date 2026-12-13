@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+from typing import ClassVar
 
 from software.app import question_media_adapter
 
@@ -25,7 +26,7 @@ def test_fetch_question_media_disables_redirects_and_closes_stream(monkeypatch) 
     calls: list[tuple[str, dict[str, object]]] = []
 
     class _Response:
-        headers = {"content-length": "4"}
+        headers: ClassVar[dict[str, str]] = {"content-length": "4"}
         closed = False
 
         def raise_for_status(self) -> None:
@@ -62,7 +63,7 @@ def test_fetch_question_media_disables_redirects_and_closes_stream(monkeypatch) 
 
 def test_fetch_question_media_rejects_declared_size_over_five_mib(monkeypatch) -> None:
     class _Response:
-        headers = {"content-length": str(5 * 1024 * 1024 + 1)}
+        headers: ClassVar[dict[str, str]] = {"content-length": str(5 * 1024 * 1024 + 1)}
         closed = False
 
         def raise_for_status(self) -> None:

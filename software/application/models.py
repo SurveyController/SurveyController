@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
+from surveycore.core.questions.config import QuestionEntry
+from surveycore.providers.contracts import SurveyQuestionMeta
+
 
 class RuntimeProgress(TypedDict, total=False):
     current: int
@@ -68,8 +71,8 @@ class SurveySnapshot(TypedDict, total=False):
     survey_title: str
     survey_provider: str
     allow_weixin: bool | None
-    questions_info: list[Any]
-    question_entries: list[Any]
+    questions_info: list[SurveyQuestionMeta]
+    question_entries: list[QuestionEntry]
     error_code: str
     parse_error: str
     has_question_entries: bool

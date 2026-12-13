@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-import logging
 import asyncio
-from typing import Any, Awaitable, Callable, Dict, Iterable, TypeVar
+import logging
+from collections.abc import Awaitable, Callable, Iterable
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import software.network.http as http_client
@@ -16,7 +17,7 @@ _AI_RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
 _AI_RETRY_BACKOFF_SECONDS = 1.0
 
 logger = logging.getLogger(__name__)
-_ResponseT = TypeVar("_ResponseT")
+
 
 __all__ = [
     "_AI_REQUEST_TIMEOUT_SECONDS",
@@ -108,7 +109,7 @@ def _extract_text_parts(content: Any) -> Iterable[str]:
             yield text
 
 
-def _extract_chat_completion_text(data: Dict[str, Any]) -> str:
+def _extract_chat_completion_text(data: dict[str, Any]) -> str:
     choices = data.get("choices")
     if not isinstance(choices, list) or not choices:
         raise RuntimeError("API 返回中缺少 choices")
@@ -121,7 +122,7 @@ def _extract_chat_completion_text(data: Dict[str, Any]) -> str:
     raise RuntimeError("API 返回内容为空")
 
 
-def _extract_responses_text(data: Dict[str, Any]) -> str:
+def _extract_responses_text(data: dict[str, Any]) -> str:
     top_level_text = str(data.get("output_text") or "").strip()
     if top_level_text:
         return top_level_text
@@ -158,10 +159,10 @@ def _should_retry_ai_request(exc: Exception) -> bool:
     return False
 
 
-async def _aexecute_ai_request_with_retry(
+async def _aexecute_ai_request_with_retry[ResponseT](
     request_name: str,
-    request_func: Callable[[], Awaitable[_ResponseT]],
-) -> _ResponseT:
+    request_func: Callable[[], Awaitable[ResponseT]],
+) -> ResponseT:
     last_error: Exception | None = None
     for attempt in range(1, _AI_MAX_RETRY_ATTEMPTS + 1):
         try:
@@ -190,7 +191,7 @@ async def acall_chat_completions(
     model: str,
     question: str,
     system_prompt: str,
-    timeout: int = _AI_REQUEST_TIMEOUT_SECONDS,
+    request_timeout: int = _AI_REQUEST_TIMEOUT_SECONDS,
 ) -> str:
     headers = {
         "Content-Type": "application/json",
@@ -208,7 +209,7 @@ async def acall_chat_completions(
 
     async def request():
         response = await http_client.apost(
-            url, headers=headers, json=payload, timeout=timeout, proxies={}
+            url, headers=headers, json=payload, timeout=request_timeout, proxies={}
         )
         response.raise_for_status()
         return response
@@ -226,7 +227,7 @@ async def acall_responses_api(
     model: str,
     question: str,
     system_prompt: str,
-    timeout: int = _AI_REQUEST_TIMEOUT_SECONDS,
+    request_timeout: int = _AI_REQUEST_TIMEOUT_SECONDS,
 ) -> str:
     headers = {
         "Content-Type": "application/json",
@@ -242,7 +243,7 @@ async def acall_responses_api(
 
     async def request():
         response = await http_client.apost(
-            url, headers=headers, json=payload, timeout=timeout, proxies={}
+            url, headers=headers, json=payload, timeout=request_timeout, proxies={}
         )
         response.raise_for_status()
         return response

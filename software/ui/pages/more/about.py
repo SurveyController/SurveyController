@@ -1,51 +1,51 @@
+import logging
 import threading
 import webbrowser
 from datetime import datetime
-import logging
 from typing import Any, cast
+
+from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+from qfluentwidgets import (
+    BodyLabel,
+    CaptionLabel,
+    CardWidget,
+    FlowLayout,
+    FluentIcon,
+    HyperlinkButton,
+    ImageLabel,
+    IndeterminateProgressRing,
+    InfoBarIcon,
+    InfoBarPosition,
+    PrimaryPushButton,
+    PushButton,
+    ScrollArea,
+    StrongBodyLabel,
+    TitleLabel,
+)
+from shiboken6 import isValid
+
+from software.app.app_info import APP_VERSION
+from software.app.project_links import REPOSITORY_URL
+from software.app.runtime_paths import get_resource_path
 from software.logging.action_logger import log_action
 from software.logging.log_utils import log_suppressed_exception
+from software.ui.helpers.message_bar import InfoBar
+from software.ui.helpers.qfluent_compat import (
+    QFluentCompat,
+)
 from software.ui.helpers.theme_style import (
     apply_muted_text_color,
     apply_transparent_scroll_area,
     apply_transparent_surface,
 )
-
-from PySide6.QtCore import Signal, Qt, Slot
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
-    QHBoxLayout,
-    QSizePolicy,
-)
-from qfluentwidgets import (
-    ScrollArea,
-    BodyLabel,
-    CaptionLabel,
-    TitleLabel,
-    PushButton,
-    PrimaryPushButton,
-    HyperlinkButton,
-    IndeterminateProgressRing,
-    InfoBarIcon,
-    InfoBarPosition,
-    ImageLabel,
-    CardWidget,
-    StrongBodyLabel,
-    FluentIcon,
-    FlowLayout,
-)
-
-from software.app.app_info import APP_VERSION
-from software.app.project_links import REPOSITORY_URL
 from software.ui.widgets.full_width_infobar import FullWidthInfoBar
-from software.ui.helpers.message_bar import InfoBar
-from software.app.runtime_paths import get_resource_path
-from software.ui.helpers.qfluent_compat import (
-    QFluentCompat,
-)
-from shiboken6 import isValid
 
 
 class AboutPage(ScrollArea):

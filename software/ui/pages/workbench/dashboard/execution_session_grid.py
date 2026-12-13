@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt
@@ -305,10 +306,8 @@ class ExecutionSessionGrid:
     def _stop_step_animation(row: dict[str, Any]) -> None:
         anim = row.get("step_anim")
         if anim is not None:
-            try:
+            with contextlib.suppress(RuntimeError):
                 anim.stop()
-            except Exception:
-                pass
 
     def _set_step_bar_value(
         self,
@@ -348,10 +347,8 @@ class ExecutionSessionGrid:
         self._stop_step_animation(row)
         busy_bar = row.get("step_busy_bar")
         if busy_bar is not None:
-            try:
+            with contextlib.suppress(RuntimeError):
                 busy_bar.stop()
-            except Exception:
-                pass
         widget = row.get("widget")
         if widget is None:
             return

@@ -38,9 +38,11 @@ def _collect_dunder_all_names(tree: ast.Module) -> list[tuple[int, int, str]]:
         if not any(isinstance(t, ast.Name) and t.id == "__all__" for t in node.targets):
             continue
         if isinstance(node.value, (ast.List, ast.Tuple)):
-            for elt in node.value.elts:
-                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
-                    exported.append((elt.lineno, elt.col_offset + 1, elt.value))
+            exported.extend(
+                (elt.lineno, elt.col_offset + 1, elt.value)
+                for elt in node.value.elts
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+            )
     return exported
 
 
@@ -128,9 +130,11 @@ def find_dead_code_issues(
                     }
                 )
 
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                top_level_defs.append((path, node.lineno, node.col_offset + 1, node.name))
+        top_level_defs.extend(
+            (path, node.lineno, node.col_offset + 1, node.name)
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        )
 
         names, strs = _collect_references(tree, exclude_all_strings=True)
         src_name_refs.update(names)

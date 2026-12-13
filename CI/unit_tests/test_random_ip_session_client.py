@@ -64,7 +64,9 @@ class RandomIPSessionClientTests:
             return (url, kwargs)
 
         monkeypatch.setattr(client.http_client, "apost", _apost)
-        assert await client._apost_json("https://api.test/y", json_body={"b": 2}, timeout=13) == (
+        assert await client._apost_json(
+            "https://api.test/y", json_body={"b": 2}, request_timeout=13
+        ) == (
             "https://api.test/y",
             {"json": {"b": 2}, "headers": {"X-Test": "1"}, "timeout": 13},
         )

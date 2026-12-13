@@ -1,13 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional, cast
-
-from software.ui.helpers.theme_style import (
-    apply_error_text_color,
-    apply_font,
-    apply_warning_text_color,
-)
+from typing import cast
 
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QGraphicsEffect, QHBoxLayout, QVBoxLayout, QWidget
@@ -17,8 +11,8 @@ from qfluentwidgets import (
     ExpandGroupSettingCard,
     FluentIcon,
     IconInfoBadge,
-    IndicatorPosition,
     IndeterminateProgressRing,
+    IndicatorPosition,
     InfoBarPosition,
     InfoLevel,
     LineEdit,
@@ -37,6 +31,11 @@ from software.ui.helpers.proxy_access import (
     test_custom_proxy_api,
 )
 from software.ui.helpers.qfluent_compat import QFluentCompat
+from software.ui.helpers.theme_style import (
+    apply_error_text_color,
+    apply_font,
+    apply_warning_text_color,
+)
 from software.ui.pages.workbench.runtime_panel.random_ip_workers import (
     _BenefitAreaPrefetchWorker,
     _ProxyApiTestWorker,
@@ -69,11 +68,11 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self._area_source = _PROXY_SOURCE_DEFAULT
         self._benefit_prefetch_done = False
         self._benefit_prefetch_running = False
-        self._benefit_prefetch_thread: Optional[QThread] = None
-        self._benefit_prefetch_worker: Optional[_BenefitAreaPrefetchWorker] = None
-        self._pending_benefit_area_code: Optional[str] = None
-        self._test_thread: Optional[QThread] = None
-        self._test_worker: Optional[_ProxyApiTestWorker] = None
+        self._benefit_prefetch_thread: QThread | None = None
+        self._benefit_prefetch_worker: _BenefitAreaPrefetchWorker | None = None
+        self._pending_benefit_area_code: str | None = None
+        self._test_thread: QThread | None = None
+        self._test_worker: _ProxyApiTestWorker | None = None
 
         self._build_header_widgets()
         self._build_group_container()
@@ -309,7 +308,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self._benefit_prefetch_thread = None
         self._benefit_prefetch_worker = None
 
-    def _load_area_options(self, source: Optional[str] = None):
+    def _load_area_options(self, source: str | None = None):
         selected_source = (
             str(source or self._get_selected_source() or _PROXY_SOURCE_DEFAULT).strip().lower()
         )
@@ -357,7 +356,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
     def _populate_cities(
         self,
         province_code: str,
-        preferred_city_code: Optional[str] = None,
+        preferred_city_code: str | None = None,
     ) -> None:
         self.cityCombo.clear()
         is_municipality = province_code in _MUNICIPALITY_PROVINCE_CODES
@@ -409,13 +408,13 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             return
         self._apply_area_override(self.cityCombo.currentData())
 
-    def _apply_area_override(self, area_code: Optional[str]) -> None:
+    def _apply_area_override(self, area_code: str | None) -> None:
         if not self.areaRow.isVisible() or area_code is None:
             apply_proxy_area_code(None)
             return
         apply_proxy_area_code(str(area_code))
 
-    def get_area_code(self) -> Optional[str]:
+    def get_area_code(self) -> str | None:
         if not self.areaRow.isVisible():
             return None
         province_code = self.provinceCombo.currentData()
@@ -423,7 +422,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             return ""
         return str(self.cityCombo.currentData() or "")
 
-    def set_area_code(self, area_code: Optional[str]) -> None:
+    def set_area_code(self, area_code: str | None) -> None:
         if area_code is None:
             area_code = get_proxy_settings().default_area_code
         normalized = str(area_code or "").strip()

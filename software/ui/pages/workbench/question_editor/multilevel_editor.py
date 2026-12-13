@@ -14,6 +14,7 @@ from qfluentwidgets import (
     TransparentPushButton,
 )
 from surveycore.core.questions.config import QuestionEntry
+
 from software.ui.widgets.full_width_infobar import FullWidthInfoBar
 
 from .multilevel_distribution import MultilevelDistributionWidget

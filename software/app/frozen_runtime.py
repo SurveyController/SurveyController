@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
-from typing import Iterable
+from collections.abc import Iterable
 
 
 def _iter_existing_directories(paths: Iterable[str]) -> list[str]:
@@ -20,10 +21,8 @@ def _add_dll_directories(paths: list[str]) -> None:
     if add_dll_directory is None:
         return
     for path in paths:
-        try:
+        with contextlib.suppress(OSError):
             add_dll_directory(path)
-        except OSError:
-            pass
 
 
 def prepare_frozen_runtime() -> None:
@@ -45,4 +44,11 @@ def prepare_frozen_runtime() -> None:
         os.environ["QT_PLUGIN_PATH"] = plugins_dir
 
 
-__all__ = ["prepare_frozen_runtime"]
+def launch() -> int:
+    prepare_frozen_runtime()
+    from software.app.main import main
+
+    return main()
+
+
+__all__ = ["launch", "prepare_frozen_runtime"]

@@ -1,19 +1,20 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from typing import TYPE_CHECKING, Any, cast
 
-from PySide6.QtCore import QObject, QThread, QTimer, Qt
+from packaging.version import Version
+from PySide6.QtCore import QObject, Qt, QThread, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 from qfluentwidgets import (
     IndeterminateProgressRing,
     InfoBadge,
 )
-from packaging.version import Version
 
-from software.app.config import app_settings, get_bool_from_qsettings
 from software.app.app_info import APP_VERSION
+from software.app.config import app_settings, get_bool_from_qsettings
 from software.ui.helpers.qfluent_compat import (
     QFluentCompat,
 )
@@ -172,10 +173,8 @@ class MainWindowUpdateMixin:
         worker = self._update_check_worker
         try:
             if worker is not None:
-                try:
+                with contextlib.suppress(RuntimeError):
                     worker.finished.disconnect(self._on_update_checked)
-                except Exception:
-                    pass
             try:
                 thread.requestInterruption()
             except Exception:

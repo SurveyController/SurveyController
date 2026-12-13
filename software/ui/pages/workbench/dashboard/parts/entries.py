@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtWidgets import QDialog
 from shiboken6 import isValid
 from surveycore.core.questions.config import QuestionEntry
+from surveycore.models import OptionFillText
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.ui.pages.workbench.question_editor.wizard_dialog import (
@@ -13,14 +15,14 @@ from software.ui.pages.workbench.question_editor.wizard_dialog import (
     QuestionWizardPanel,
 )
 
-WizardResultGetter = Callable[[QuestionWizardBase], Dict[int, Any]]
+WizardResultGetter = Callable[[QuestionWizardBase], dict[int, Any]]
 WizardEntryApplier = Callable[[QuestionEntry, Any], None]
 WizardApplyRule = tuple[WizardResultGetter, WizardEntryApplier]
 
 
 def _normalize_wizard_weights(raw: Any) -> Any:
     if isinstance(raw, list) and any(isinstance(item, (list, tuple)) for item in raw):
-        cleaned: List[List[float]] = []
+        cleaned: list[list[float]] = []
         for row in raw:
             if not isinstance(row, (list, tuple)):
                 continue
@@ -32,8 +34,8 @@ def _normalize_wizard_weights(raw: Any) -> Any:
 
 
 def _apply_result_updates(
-    entries: List[QuestionEntry],
-    updates: Dict[int, Any],
+    entries: list[QuestionEntry],
+    updates: dict[int, Any],
     applier: WizardEntryApplier,
 ) -> None:
     for idx, value in updates.items():
@@ -48,15 +50,17 @@ def _apply_distribution_result(entry: QuestionEntry, raw_weights: Any) -> None:
     entry.distribution_mode = "custom"
 
 
-def _apply_text_result(entry: QuestionEntry, texts: Any) -> None:
+def _apply_text_result(entry: QuestionEntry, texts: list[str]) -> None:
     entry.texts = texts
 
 
-def _apply_location_result(entry: QuestionEntry, parts: Any) -> None:
+def _apply_location_result(entry: QuestionEntry, parts: list[str]) -> None:
     entry.location_parts = [str(item or "").strip() for item in list(parts or [])[:3]]
 
 
-def _apply_option_fill_result(entry: QuestionEntry, option_fill_texts: Any) -> None:
+def _apply_option_fill_result(
+    entry: QuestionEntry, option_fill_texts: list[OptionFillText]
+) -> None:
     if entry.question_type not in ("single", "multiple", "dropdown"):
         return
     entry.option_fill_texts = (
@@ -64,35 +68,39 @@ def _apply_option_fill_result(entry: QuestionEntry, option_fill_texts: Any) -> N
     )
 
 
-def _apply_text_random_mode_result(entry: QuestionEntry, random_mode: Any) -> None:
+def _apply_text_random_mode_result(entry: QuestionEntry, random_mode: str) -> None:
     entry.text_random_mode = str(random_mode or "none") if entry.question_type == "text" else "none"
 
 
-def _apply_text_random_int_range_result(entry: QuestionEntry, int_range: Any) -> None:
+def _apply_text_random_int_range_result(entry: QuestionEntry, int_range: list[int]) -> None:
     entry.text_random_int_range = int_range if entry.question_type == "text" else []
 
 
-def _apply_ai_flag_result(entry: QuestionEntry, enabled: Any) -> None:
+def _apply_ai_flag_result(entry: QuestionEntry, enabled: bool) -> None:
     entry.ai_enabled = bool(enabled) if entry.question_type in ("text", "multi_text") else False
 
 
-def _apply_attached_select_result(entry: QuestionEntry, attached_configs: Any) -> None:
+def _apply_attached_select_result(
+    entry: QuestionEntry, attached_configs: list[dict[str, Any]]
+) -> None:
     entry.attached_option_selects = attached_configs
 
 
-def _apply_multi_text_blank_modes_result(entry: QuestionEntry, modes: Any) -> None:
+def _apply_multi_text_blank_modes_result(entry: QuestionEntry, modes: list[str]) -> None:
     entry.multi_text_blank_modes = modes
 
 
-def _apply_multi_text_blank_int_ranges_result(entry: QuestionEntry, int_ranges: Any) -> None:
+def _apply_multi_text_blank_int_ranges_result(
+    entry: QuestionEntry, int_ranges: list[list[int]]
+) -> None:
     entry.multi_text_blank_int_ranges = int_ranges
 
 
-def _apply_multi_text_blank_ai_flags_result(entry: QuestionEntry, flags: Any) -> None:
+def _apply_multi_text_blank_ai_flags_result(entry: QuestionEntry, flags: list[bool]) -> None:
     entry.multi_text_blank_ai_flags = flags
 
 
-def _apply_dimension_result(entry: QuestionEntry, dimension: Any) -> None:
+def _apply_dimension_result(entry: QuestionEntry, dimension: str | None) -> None:
     entry.dimension = dimension
 
 
@@ -169,7 +177,7 @@ class DashboardEntriesMixin:
     def _step_is_back(self, target_step: str) -> bool:
         return _STEP_ORDER.get(target_step, 0) < _STEP_ORDER.get(self._current_step, 0)
 
-    def _apply_wizard_results(self, entries: List[QuestionEntry], dlg: QuestionWizardBase) -> None:
+    def _apply_wizard_results(self, entries: list[QuestionEntry], dlg: QuestionWizardBase) -> None:
         for rules in (_WIZARD_DISTRIBUTION_RULES, _WIZARD_TEXT_RULES, _WIZARD_META_RULES):
             for getter, applier in rules:
                 _apply_result_updates(entries, getter(dlg), applier)
@@ -389,11 +397,11 @@ class DashboardEntriesMixin:
 
     def open_inline_question_wizard(
         self,
-        entries: List[QuestionEntry],
-        info: List[SurveyQuestionMeta | Dict[str, Any]],
-        survey_title: Optional[str] = None,
+        entries: list[QuestionEntry],
+        info: list[SurveyQuestionMeta | dict[str, Any]],
+        survey_title: str | None = None,
         *,
-        on_finished: Optional[Callable[[bool], None]] = None,
+        on_finished: Callable[[bool], None] | None = None,
         pop_out_on_cancel: bool = True,
         is_back: bool = False,
     ) -> None:
@@ -461,9 +469,9 @@ class DashboardEntriesMixin:
 
     def run_question_wizard(
         self,
-        entries: List[QuestionEntry],
-        info: List[SurveyQuestionMeta | Dict[str, Any]],
-        survey_title: Optional[str] = None,
+        entries: list[QuestionEntry],
+        info: list[SurveyQuestionMeta | dict[str, Any]],
+        survey_title: str | None = None,
     ) -> bool:
         if not entries:
             self._toast("请先解析问卷或载入配置", "warning")

@@ -164,9 +164,9 @@ def _request_headers(
 def _json_payload(response: Any, label: str) -> Mapping[str, Any]:
     try:
         payload = response.json()
-    except Exception:
+    except ValueError as exc:
         response.raise_for_status()
-        raise RuntimeError(f"见数{label}接口返回了非 JSON 内容")
+        raise RuntimeError(f"见数{label}接口返回了非 JSON 内容") from exc
     if getattr(response, "is_error", False):
         message = ""
         if isinstance(payload, Mapping):

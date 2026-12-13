@@ -5,8 +5,8 @@ from typing import Any, cast
 from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QRectF, QSize, Qt
 from PySide6.QtGui import QPainter, QTextDocument
 from PySide6.QtWidgets import (
-    QApplication,
     QAbstractItemView,
+    QApplication,
     QListView,
     QStyle,
     QStyleOptionViewItem,
@@ -130,9 +130,9 @@ def apply_search_popup_style(popup: ListWidget) -> None:
 
 
 __all__ = [
-    "QuestionSearchCompleterDelegate",
     "SEARCH_RESULT_DETAIL_ROLE",
     "SEARCH_RESULT_INDEX_ROLE",
     "SEARCH_RESULT_TITLE_ROLE",
+    "QuestionSearchCompleterDelegate",
     "apply_search_popup_style",
 ]

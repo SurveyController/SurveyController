@@ -1,10 +1,9 @@
 import logging
-from typing import Optional
 
 import zxingcpp
 
 
-def decode_qrcode(image_source: object) -> Optional[str]:
+def decode_qrcode(image_source: object) -> str | None:
 
     try:
         result = zxingcpp.read_barcode(

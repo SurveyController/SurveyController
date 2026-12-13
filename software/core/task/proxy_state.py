@@ -4,7 +4,7 @@ import asyncio
 import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from surveycore.core.engine.stop_signal import StopSignalLike
 
@@ -27,15 +27,13 @@ if TYPE_CHECKING:
         successful_proxy_addresses: set[str]
         proxy_cooldown_until_by_address: dict[str, float]
         _runtime_condition: threading.Condition
-        _runtime_async_event: Optional[asyncio.Event]
-        _runtime_async_event_loop: Optional[asyncio.AbstractEventLoop]
+        _runtime_async_event: asyncio.Event | None
+        _runtime_async_event_loop: asyncio.AbstractEventLoop | None
         _runtime_change_seq: int
 
-        def _purge_expired_proxy_cooldowns_locked(
-            self, *, now_ts: Optional[float] = None
-        ) -> None: ...
+        def _purge_expired_proxy_cooldowns_locked(self, *, now_ts: float | None = None) -> None: ...
         def _is_proxy_in_cooldown_locked(
-            self, proxy_address: str, *, now_ts: Optional[float] = None
+            self, proxy_address: str, *, now_ts: float | None = None
         ) -> bool: ...
         def notify_runtime_change(self) -> None: ...
         def _runtime_change_sequence(self) -> int: ...
@@ -43,15 +41,15 @@ if TYPE_CHECKING:
 
 
 class ProxyRuntimeMixin:
-    def register_proxy_waiter(self: "_ProxyRuntimeHost") -> None:
+    def register_proxy_waiter(self: _ProxyRuntimeHost) -> None:
         with self.lock:
             self.proxy_waiting_threads = max(0, int(self.proxy_waiting_threads or 0)) + 1
 
-    def unregister_proxy_waiter(self: "_ProxyRuntimeHost") -> None:
+    def unregister_proxy_waiter(self: _ProxyRuntimeHost) -> None:
         with self.lock:
             self.proxy_waiting_threads = max(0, int(self.proxy_waiting_threads or 0) - 1)
 
-    def mark_proxy_in_use(self: "_ProxyRuntimeHost", thread_name: str, lease: ProxyLease) -> None:
+    def mark_proxy_in_use(self: _ProxyRuntimeHost, thread_name: str, lease: ProxyLease) -> None:
         key = str(thread_name or "").strip()
         if not key or not isinstance(lease, ProxyLease):
             return
@@ -59,9 +57,9 @@ class ProxyRuntimeMixin:
             self.proxy_in_use_by_thread[key] = lease
 
     def _purge_expired_proxy_cooldowns_locked(
-        self: "_ProxyRuntimeHost",
+        self: _ProxyRuntimeHost,
         *,
-        now_ts: Optional[float] = None,
+        now_ts: float | None = None,
     ) -> None:
         current = float(now_ts if now_ts is not None else time.time())
         expired = [
@@ -73,10 +71,10 @@ class ProxyRuntimeMixin:
             self.proxy_cooldown_until_by_address.pop(address, None)
 
     def _is_proxy_in_cooldown_locked(
-        self: "_ProxyRuntimeHost",
+        self: _ProxyRuntimeHost,
         proxy_address: str,
         *,
-        now_ts: Optional[float] = None,
+        now_ts: float | None = None,
     ) -> bool:
         normalized = str(proxy_address or "").strip()
         if not normalized:
@@ -86,7 +84,7 @@ class ProxyRuntimeMixin:
         return float(self.proxy_cooldown_until_by_address.get(normalized, 0.0) or 0.0) > current
 
     def mark_proxy_in_cooldown(
-        self: "_ProxyRuntimeHost",
+        self: _ProxyRuntimeHost,
         proxy_address: str,
         cooldown_seconds: float,
     ) -> None:
@@ -105,7 +103,7 @@ class ProxyRuntimeMixin:
             self.proxy_cooldown_until_by_address[normalized] = max(previous_until, cooldown_until)
         self.notify_runtime_change()
 
-    def active_proxy_addresses_locked(self: "_ProxyRuntimeHost") -> set[str]:
+    def active_proxy_addresses_locked(self: _ProxyRuntimeHost) -> set[str]:
         active = set()
         for lease in self.proxy_in_use_by_thread.values():
             address = str(getattr(lease, "address", "") or "").strip()
@@ -113,14 +111,14 @@ class ProxyRuntimeMixin:
                 active.add(address)
         return active
 
-    def successful_proxy_addresses_locked(self: "_ProxyRuntimeHost") -> set[str]:
+    def successful_proxy_addresses_locked(self: _ProxyRuntimeHost) -> set[str]:
         return {
             str(address or "").strip()
             for address in set(self.successful_proxy_addresses or set())
             if str(address or "").strip()
         }
 
-    def mark_successful_proxy_address(self: "_ProxyRuntimeHost", proxy_address: str) -> bool:
+    def mark_successful_proxy_address(self: _ProxyRuntimeHost, proxy_address: str) -> bool:
         normalized = str(proxy_address or "").strip()
         if not normalized:
             return False
@@ -132,11 +130,11 @@ class ProxyRuntimeMixin:
             self.notify_runtime_change()
         return changed
 
-    def _runtime_change_sequence(self: "_ProxyRuntimeHost") -> int:
+    def _runtime_change_sequence(self: _ProxyRuntimeHost) -> int:
         with self._runtime_condition:
             return int(self._runtime_change_seq)
 
-    def _ensure_runtime_async_event(self: "_ProxyRuntimeHost") -> asyncio.Event:
+    def _ensure_runtime_async_event(self: _ProxyRuntimeHost) -> asyncio.Event:
         loop = asyncio.get_running_loop()
         event = self._runtime_async_event
         if event is None or self._runtime_async_event_loop is not loop:
@@ -146,14 +144,14 @@ class ProxyRuntimeMixin:
         return event
 
     async def wait_for_runtime_change_async(
-        self: "_ProxyRuntimeHost",
+        self: _ProxyRuntimeHost,
         *,
-        stop_signal: Optional[StopSignalLike] = None,
-        timeout: Optional[float] = None,
+        stop_signal: StopSignalLike | None = None,
+        wait_seconds: float | None = None,
     ) -> bool:
         if stop_signal is not None and stop_signal.is_set():
             return True
-        wait_timeout = None if timeout is None else max(0.0, float(timeout))
+        wait_timeout = None if wait_seconds is None else max(0.0, float(wait_seconds))
         observed_seq = self._runtime_change_sequence()
         event = self._ensure_runtime_async_event()
         while True:
@@ -169,10 +167,10 @@ class ProxyRuntimeMixin:
                     await event.wait()
                 else:
                     await asyncio.wait_for(event.wait(), timeout=wait_timeout)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 return bool(stop_signal is not None and stop_signal.is_set())
 
-    def release_proxy_in_use(self: "_ProxyRuntimeHost", thread_name: str) -> Optional[ProxyLease]:
+    def release_proxy_in_use(self: _ProxyRuntimeHost, thread_name: str) -> ProxyLease | None:
         key = str(thread_name or "").strip()
         if not key:
             return None

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import functools
 import logging
-from typing import Any, Callable, Mapping, Optional
+from collections.abc import Callable, Mapping
+from typing import Any
 
 _IMPORTANT_INFO_EVENTS = frozenset(
     {
@@ -39,7 +40,7 @@ def _normalize_payload_value(value: Any) -> str:
     return "_".join(text.split())
 
 
-def _normalize_payload(payload: Optional[Mapping[str, Any]]) -> dict[str, str]:
+def _normalize_payload(payload: Mapping[str, Any] | None) -> dict[str, str]:
     normalized: dict[str, str] = {}
     if not isinstance(payload, Mapping):
         return normalized
@@ -76,7 +77,7 @@ def log_action(
     result: str = "requested",
     level: int = logging.INFO,
     detail: Any = None,
-    payload: Optional[Mapping[str, Any]] = None,
+    payload: Mapping[str, Any] | None = None,
 ) -> None:
 
     if not _should_emit_action_log(scope, event, level, result):
@@ -126,13 +127,13 @@ def bind_logged_action(
     result: str = "requested",
     level: int = logging.INFO,
     detail: Any = None,
-    payload_factory: Optional[Callable[..., Optional[Mapping[str, Any]]]] = None,
+    payload_factory: Callable[..., Mapping[str, Any] | None] | None = None,
     forward_signal_args: bool = True,
 ) -> Callable[..., Any]:
 
     @functools.wraps(callback)
     def _wrapped(*args: Any, **kwargs: Any) -> Any:
-        payload: Optional[Mapping[str, Any]] = None
+        payload: Mapping[str, Any] | None = None
         if payload_factory is not None:
             try:
                 payload = payload_factory(*args, **kwargs)

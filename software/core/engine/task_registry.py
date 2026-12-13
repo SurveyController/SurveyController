@@ -11,12 +11,12 @@ class TaskRegistry:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._accepting = True
 
-    def create_task(
+    def create_task[T](
         self,
-        coroutine: Coroutine[Any, Any, Any],
+        coroutine: Coroutine[Any, Any, T],
         *,
         name: str,
-    ) -> asyncio.Task[Any]:
+    ) -> asyncio.Task[T]:
         if not self._accepting:
             coroutine.close()
             raise RuntimeError("任务注册表正在关闭，不接受新任务")
@@ -37,12 +37,12 @@ class TaskRegistry:
         if exception is not None:
             logging.warning("后台任务失败：%s：%s", task.get_name(), exception)
 
-    async def drain(self, timeout: float = 5.0) -> int:
+    async def drain(self, grace_seconds: float = 5.0) -> int:
         self._accepting = False
         tasks = set(self._tasks)
         if not tasks:
             return 0
-        _, pending = await asyncio.wait(tasks, timeout=max(0.0, timeout))
+        _, pending = await asyncio.wait(tasks, timeout=max(0.0, grace_seconds))
         if not pending:
             return 0
         for task in pending:

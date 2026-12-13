@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
-
 from PySide6.QtCore import QRegularExpression, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QRegularExpressionValidator
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QWidget
@@ -49,13 +47,13 @@ class FillModeSelector(QWidget):
 
     def __init__(
         self,
-        parent: Optional[QWidget] = None,
+        parent: QWidget | None = None,
         *,
         list_label: str = "答案列表",
-        leading_label: Optional[str] = None,
+        leading_label: str | None = None,
         leading_width: int = 48,
-        min_value: Optional[int] = None,
-        max_value: Optional[int] = None,
+        min_value: int | None = None,
+        max_value: int | None = None,
     ) -> None:
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, False)
@@ -127,7 +125,7 @@ class FillModeSelector(QWidget):
     def set_trailing_stretch(self, enabled: bool) -> None:
         self._trailing_spacer.setVisible(enabled)
 
-    def _create_int_edit(self, initial_value: Optional[int], placeholder: str) -> LineEdit:
+    def _create_int_edit(self, initial_value: int | None, placeholder: str) -> LineEdit:
         edit = LineEdit(self.range_widget)
         edit.setFixedWidth(84)
         edit.setAlignment(Qt.AlignmentFlag.AlignCenter)

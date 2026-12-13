@@ -90,7 +90,7 @@ def refresh_quota_subtitle(panel: Any) -> None:
             "remaining_quota": remaining,
         }
     )
-    percent = 0 if total <= 0 else max(0, min(int(round((remaining / total) * 100)), 100))
+    percent = 0 if total <= 0 else max(0, min(round((remaining / total) * 100), 100))
     ratio_text = f"{format_quota_value(remaining)} / {format_quota_value(total)}"
     panel.quota_ratio_label.setText(f"{ratio_text}（{percent}%）")
     panel.quota_progress_bar.setValue(percent)

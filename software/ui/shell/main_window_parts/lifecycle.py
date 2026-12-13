@@ -42,10 +42,7 @@ class MainWindowLifecycleMixin:
         def _cancel_startup_update_check(self) -> None: ...
 
     def _cleanup_runtime_resources_on_close(self) -> None:
-        try:
-            self._is_closing = True
-        except Exception:
-            pass
+        self._is_closing = True
 
         try:
             if self.dashboard is not None:

@@ -215,7 +215,7 @@ class HttpClientTests:
             await async_http_client.request("GET", "https://example.com", stream=True)
 
         assert fake_client.close_calls == 0
-        assert list(manager._clients.values())[0].active_requests == 0
+        assert next(iter(manager._clients.values())).active_requests == 0
 
     @pytest.mark.asyncio
     async def test_async_client_manager_reuses_client_in_same_loop(self, monkeypatch) -> None:

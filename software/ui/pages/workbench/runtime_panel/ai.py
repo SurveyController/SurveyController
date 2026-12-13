@@ -1,6 +1,7 @@
+import contextlib
 import logging
 from concurrent.futures import Future
-from typing import Any, Optional, cast
+from typing import Any, cast
 
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QVBoxLayout, QWidget
@@ -57,7 +58,7 @@ class AIPromptSettingCard(ExpandGroupSettingCard):
     def set_default_prompt(self, default_prompt: str) -> None:
         self._default_prompt = (default_prompt or "").strip() or self._default_prompt
 
-    def set_prompt_text(self, value: str, default_prompt: Optional[str] = None) -> None:
+    def set_prompt_text(self, value: str, default_prompt: str | None = None) -> None:
         if default_prompt is not None:
             self.set_default_prompt(default_prompt)
         self.promptEdit.setPlainText((value or "").strip() or self._default_prompt)
@@ -94,7 +95,7 @@ class RuntimeAISection(QObject):
         self.group = SettingCardGroup("AI 填空助手", parent_view)
         self._ai_loading = True
         self._ai_test_future: Future[Any] | None = None
-        self._current_infobar: Optional[InfoBar] = None
+        self._current_infobar: InfoBar | None = None
         ai_config = self._ai_settings.get_settings()
         self._ai_system_prompt = (
             str(ai_config.get("system_prompt") or "").strip()
@@ -246,10 +247,8 @@ class RuntimeAISection(QObject):
     def _show_ai_infobar(self, message: str, success: bool = True, duration: int = 2000):
 
         if self._current_infobar is not None:
-            try:
+            with contextlib.suppress(RuntimeError, AttributeError):
                 self._current_infobar.close()
-            except RuntimeError, AttributeError:
-                pass
             self._current_infobar = None
 
         infobar_func = InfoBar.success if success else InfoBar.error

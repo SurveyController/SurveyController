@@ -5,6 +5,7 @@ import os
 import tempfile
 import threading
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 from software.logging.log_utils import AsyncFileHandler, LogBufferHandler
@@ -68,8 +69,9 @@ class LogBufferHandlerConcurrencyTests:
         handler = self._create_handler()
         logger = logging.getLogger("unit.logbuffer.failure")
         original_format = handler.format
-        with patch("software.logging.log_utils._safe_internal_log") as mock_safe_log:
-            with patch.object(
+        with (
+            patch("software.logging.log_utils._safe_internal_log") as mock_safe_log,
+            patch.object(
                 handler,
                 "format",
                 side_effect=[
@@ -80,16 +82,17 @@ class LogBufferHandlerConcurrencyTests:
                         )
                     ),
                 ],
-            ):
-                handler.emit(
-                    logging.LogRecord(logger.name, logging.INFO, __file__, 10, "坏日志", (), None)
-                )
-                handler.emit(
-                    logging.LogRecord(logger.name, logging.INFO, __file__, 10, "好日志", (), None)
-                )
-                assert self._wait_until(
-                    lambda: any("恢复后的日志" in entry.text for entry in handler.get_records())
-                )
+            ),
+        ):
+            handler.emit(
+                logging.LogRecord(logger.name, logging.INFO, __file__, 10, "坏日志", (), None)
+            )
+            handler.emit(
+                logging.LogRecord(logger.name, logging.INFO, __file__, 10, "好日志", (), None)
+            )
+            assert self._wait_until(
+                lambda: any("恢复后的日志" in entry.text for entry in handler.get_records())
+            )
         assert handler._worker_thread is not None and handler._worker_thread.is_alive()
         mock_safe_log.assert_called()
 
@@ -130,7 +133,8 @@ class LogBufferHandlerConcurrencyTests:
                 handler.flush()
                 assert self._wait_until(
                     lambda: (
-                        os.path.exists(path) and "异步落盘" in open(path, encoding="utf-8").read()
+                        os.path.exists(path)
+                        and "异步落盘" in Path(path).read_text(encoding="utf-8")
                     )
                 )
             finally:

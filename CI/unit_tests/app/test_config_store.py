@@ -201,9 +201,11 @@ class ConfigStoreTests:
         original_content = '{"url": "https://existing.test"}\n'
         path.write_text(original_content, encoding="utf-8")
 
-        with patch("software.io.config.store.os.replace", side_effect=OSError("replace failed")):
-            with pytest.raises(OSError, match="replace failed"):
-                config_store.save_config(RuntimeConfig(url="https://new.test"), str(path))
+        with (
+            patch("software.io.config.store.os.replace", side_effect=OSError("replace failed")),
+            pytest.raises(OSError, match="replace failed"),
+        ):
+            config_store.save_config(RuntimeConfig(url="https://new.test"), str(path))
 
         assert path.read_text(encoding="utf-8") == original_content
         assert list(tmp_path.glob("*.tmp")) == []

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from surveycore.core.engine.stop_signal import StopSignalLike
 
@@ -36,7 +36,7 @@ class RunRuntimePort(RuntimeControlPort):
     def is_paused(self) -> bool:
         return bool(self._lifecycle.paused)
 
-    def on_random_ip_submission(self, stop_signal: Optional[StopSignalLike] = None) -> None:
+    def on_random_ip_submission(self, stop_signal: StopSignalLike | None = None) -> None:
         signal = stop_signal if isinstance(stop_signal, threading.Event) else None
         try:
             self._handle_random_ip_submission(stop_signal=signal)

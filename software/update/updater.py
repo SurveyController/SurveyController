@@ -4,7 +4,7 @@ import logging
 import re
 import sys
 import webbrowser
-from typing import Any, Optional
+from typing import Any
 
 from packaging.version import InvalidVersion, Version
 
@@ -12,9 +12,9 @@ import software.network.http as http_client
 from software.app.app_info import APP_VERSION
 from software.app.project_links import (
     GITHUB_LATEST_RELEASE_URL,
+    GITHUB_RELEASE_TAG_URL,
     GITHUB_RELEASES_PAGE_URL,
     GITHUB_RELEASES_URL,
-    GITHUB_RELEASE_TAG_URL,
 )
 from software.logging.action_logger import log_action
 
@@ -40,7 +40,7 @@ def _parse_version_text(value: str) -> Version | None:
         return None
 
 
-def _fetch_latest_github_release() -> Optional[dict[str, Any]]:
+def _fetch_latest_github_release() -> dict[str, Any] | None:
     try:
         response = http_client.get(
             GITHUB_LATEST_RELEASE_URL,

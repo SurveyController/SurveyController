@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, List
+from typing import Any
 
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QVBoxLayout, QWidget
 from qfluentwidgets import (
@@ -39,10 +39,10 @@ def to_int(value: Any, default: int = 0) -> int:
         return int(default)
 
 
-def to_int_list(values: Any) -> List[int]:
+def to_int_list(values: Any) -> list[int]:
     if not isinstance(values, list):
         return []
-    result: List[int] = []
+    result: list[int] = []
     seen = set()
     for item in values:
         try:

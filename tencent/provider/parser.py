@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from surveycore.providers.errors import SurveyProviderStatusError, SurveyStoppedError
 from surveycore.tencent.provider.parser import (
@@ -33,7 +33,7 @@ import software.network.http as http_client
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 
 
-def _build_qq_api_headers(page_url: str) -> Dict[str, str]:
+def _build_qq_api_headers(page_url: str) -> dict[str, str]:
     return {
         **DEFAULT_HTTP_HEADERS,
         "Accept": "application/json, text/plain, */*",
@@ -47,12 +47,12 @@ async def _request_qq_api(
     endpoint: str,
     *,
     hash_value: str,
-    headers: Dict[str, str],
-    extra_params: Optional[Dict[str, Any]] = None,
+    headers: dict[str, str],
+    extra_params: dict[str, Any] | None = None,
     proxies: Any = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     url = f"https://wj.qq.com/api/v2/respondent/surveys/{survey_id}/{endpoint}"
-    params: Dict[str, Any] = {
+    params: dict[str, Any] = {
         "_": str(int(time.time() * 1000)),
         "hash": hash_value,
     }
@@ -84,9 +84,9 @@ async def _request_qq_api(
 async def _fetch_qq_locale_payload(
     survey_id: str,
     hash_value: str,
-    headers: Dict[str, str],
+    headers: dict[str, str],
     locale: str,
-) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     meta_payload = await _request_qq_api(
         survey_id,
         "meta",
@@ -118,7 +118,7 @@ async def _fetch_qq_locale_payload(
 
 async def _fetch_qq_survey_via_http(
     survey_id: str, hash_value: str
-) -> Tuple[List[Dict[str, Any]], str]:
+) -> tuple[list[dict[str, Any]], str]:
     page_url = _build_qq_survey_page_url(survey_id, hash_value)
     headers = _build_qq_api_headers(page_url)
 
@@ -130,7 +130,7 @@ async def _fetch_qq_survey_via_http(
     )
     _ensure_qq_api_ok(session_payload, "session")
 
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
     for locale in _QQ_HTTP_LOCALES:
         try:
             meta_data, questions = await _fetch_qq_locale_payload(
@@ -153,7 +153,7 @@ async def _fetch_qq_survey_via_http(
     raise RuntimeError("腾讯问卷 HTTP 解析失败：未获得可用 locale")
 
 
-async def parse_qq_survey(url: str) -> Tuple[List[Dict[str, Any]], str]:
+async def parse_qq_survey(url: str) -> tuple[list[dict[str, Any]], str]:
     if _is_qq_login_required_url(url):
         _raise_qq_login_required()
     survey_id, hash_value = _extract_qq_identifiers(url)
@@ -172,7 +172,7 @@ async def parse_qq_survey(url: str) -> Tuple[List[Dict[str, Any]], str]:
 
 
 __all__ = [
-    "QQ_SUPPORTED_PROVIDER_TYPES",
     "QQ_PROVIDER_TYPE_TO_INTERNAL",
+    "QQ_SUPPORTED_PROVIDER_TYPES",
     "parse_qq_survey",
 ]

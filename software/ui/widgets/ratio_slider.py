@@ -1,6 +1,7 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, Slider as QfSlider
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from qfluentwidgets import BodyLabel
+from qfluentwidgets import Slider as QfSlider
 
 
 class RatioSlider(QWidget):

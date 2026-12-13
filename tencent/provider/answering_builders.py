@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any
 
 from surveycore.core.questions.tendency import get_tendency_index
 from surveycore.core.questions.utils import weighted_index
@@ -8,6 +8,8 @@ from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.tencent.provider.answering_builders import (
     _build_qq_matrix_action as _build_qq_matrix_action,
+)
+from surveycore.tencent.provider.answering_builders import (
     _build_qq_score_like_action as _build_qq_score_like_action,
 )
 
@@ -37,10 +39,10 @@ async def build_answer_action(
     question: SurveyQuestionMeta,
     ctx: ExecutionState,
     *,
-    psycho_plan: Optional[Any],
+    psycho_plan: Any | None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
-) -> Optional[AnswerAction]:
+) -> AnswerAction | None:
     question_id = str(getattr(question, "provider_question_id", "") or "").strip()
     if not question_id:
         return None

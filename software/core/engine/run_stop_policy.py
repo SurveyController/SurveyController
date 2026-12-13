@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import math
 import time
-from typing import Optional
 
 from surveycore.core.engine.stop_signal import StopSignalLike
 
@@ -29,7 +28,7 @@ class RunStopPolicy:
         self,
         config: ExecutionConfig,
         state: ExecutionState,
-        runtime_bridge: Optional[RuntimeControlPort] = None,
+        runtime_bridge: RuntimeControlPort | None = None,
     ):
         self.config = config
         self.state = state
@@ -39,7 +38,7 @@ class RunStopPolicy:
         base_threshold = max(1, int(self.config.fail_threshold or 1))
         num_threads = max(1, int(self.config.num_threads or 1))
         if num_threads > 10:
-            return max(base_threshold, int(math.ceil(num_threads / 2.0)))
+            return max(base_threshold, math.ceil(num_threads / 2.0))
         return base_threshold
 
     def proxy_unavailable_threshold(self) -> int:
@@ -50,13 +49,13 @@ class RunStopPolicy:
 
     def record_failure(
         self,
-        stop_signal: Optional[StopSignalLike],
-        thread_name: Optional[str] = None,
+        stop_signal: StopSignalLike | None,
+        thread_name: str | None = None,
         *,
         failure_reason: FailureReason = FailureReason.FILL_FAILED,
         status_text: str = "失败重试",
         log_message: str = "",
-        threshold_override: Optional[int] = None,
+        threshold_override: int | None = None,
         terminal_stop_category: str = "fail_threshold",
         force_stop_when_threshold_reached: bool = False,
         consume_reverse_fill_attempt: bool = True,
@@ -151,7 +150,7 @@ class RunStopPolicy:
     def record_success(
         self,
         stop_signal: StopSignalLike,
-        thread_name: Optional[str] = None,
+        thread_name: str | None = None,
         *,
         status_text: str = "提交成功",
         terminal_message: str = "目标份数已达成",
@@ -219,7 +218,7 @@ class RunStopPolicy:
 
     def trigger_target_reached_stop(
         self,
-        stop_signal: Optional[StopSignalLike],
+        stop_signal: StopSignalLike | None,
         *,
         message: str = "目标份数已达成",
     ) -> None:

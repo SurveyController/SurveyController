@@ -1,18 +1,18 @@
 from __future__ import annotations
+
 import os
+from collections.abc import Callable
 from datetime import datetime
-from typing import Callable, List, Optional
 
 from PySide6.QtCore import (
     QByteArray,
-    QPoint,
     QEasingCurve,
+    QPoint,
     QPropertyAnimation,
-    QUrl,
     Qt,
+    QUrl,
 )
 from PySide6.QtGui import QDesktopServices
-from software.ui.helpers.theme_style import apply_config_drawer_style, apply_muted_text_color
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QListWidgetItem,
@@ -36,10 +36,11 @@ from software.app.user_paths import (
     get_user_config_directory,
 )
 from software.ui.helpers.fluent_tooltip import install_tooltip_filter
+from software.ui.helpers.theme_style import apply_config_drawer_style, apply_muted_text_color
 
 
 class _OverlayWidget(QWidget):
-    def __init__(self, parent=None, on_click: Optional[Callable[[], None]] = None):
+    def __init__(self, parent=None, on_click: Callable[[], None] | None = None):
         super().__init__(parent)
         self._on_click = on_click
 
@@ -51,7 +52,7 @@ class _OverlayWidget(QWidget):
 
 
 class ConfigDrawer(QWidget):
-    def __init__(self, parent=None, on_select: Optional[Callable[[str], None]] = None):
+    def __init__(self, parent=None, on_select: Callable[[str], None] | None = None):
         super().__init__(parent)
         self.setObjectName("configDrawer")
         self._on_select = on_select
@@ -130,7 +131,7 @@ class ConfigDrawer(QWidget):
         configs_dir = get_user_config_directory()
         os.makedirs(configs_dir, exist_ok=True)
 
-        files: List[tuple] = []
+        files: list[tuple] = []
         for name in os.listdir(configs_dir):
             path = os.path.join(configs_dir, name)
             if not os.path.isfile(path) or not name.lower().endswith(".json"):

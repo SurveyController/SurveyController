@@ -13,6 +13,7 @@ from surveycore.core.task import (
     ExecutionState as CoreExecutionState,
 )
 from surveycore.core.task.progress_state import ThreadProgressState
+from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.core.task.proxy_state import ProxyLease, ProxyRuntimeMixin
 
@@ -26,6 +27,12 @@ class ExecutionConfig(CoreExecutionConfig):
     proxy_ip_pool: deque[ProxyLease] = field(default_factory=deque)
     reverse_fill_intent_by_question: dict[int, str] = field(default_factory=dict)
     max_submit_attempts: int = 0
+    _normalized_single_prob_cache: dict[
+        tuple[bool, int, int, int], tuple[tuple[float, ...], bool]
+    ] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _wjx_questions_cache: (
+        tuple[tuple[int, int], list[SurveyQuestionMeta], bool, str, int] | None
+    ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.ai_mode = "provider"

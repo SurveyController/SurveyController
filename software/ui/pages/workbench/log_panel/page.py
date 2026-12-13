@@ -277,10 +277,7 @@ class LogPage(QWidget):
     def _restore_scroll_position(scrollbar, old_value, old_max):
 
         new_max = scrollbar.maximum()
-        if new_max < old_max:
-            target = max(0, old_value - (old_max - new_max))
-        else:
-            target = old_value
+        target = max(0, old_value - (old_max - new_max)) if new_max < old_max else old_value
         scrollbar.setValue(min(max(target, 0), new_max))
 
     def _load_last_session_logs(self):

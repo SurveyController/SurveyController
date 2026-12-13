@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 import queue
 import threading
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from PySide6.QtCore import QCoreApplication
 
@@ -25,7 +26,7 @@ class _QueuedCallback:
 class UiCallbackDispatcher:
     def __init__(self, emit_signal: Callable[[], Any]) -> None:
         self._emit_signal = emit_signal
-        self._queue: "queue.Queue[Callable[[], Any]]" = queue.Queue()
+        self._queue: queue.Queue[Callable[[], Any]] = queue.Queue()
 
     def drain(self) -> None:
         while True:

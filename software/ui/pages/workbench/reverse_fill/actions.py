@@ -145,9 +145,12 @@ def apply_excel_source_path(page: Any, file_path: str) -> None:
         {"reverse_fill_source_path": normalized, "reverse_fill_enabled": True}
     )
     page._refresh_preview()
-    if callable(getattr(page, "_context_ready", None)) and page._context_ready():
-        if hasattr(page, "open_workspace_step"):
-            page.open_workspace_step()
+    if (
+        callable(getattr(page, "_context_ready", None))
+        and page._context_ready()
+        and hasattr(page, "open_workspace_step")
+    ):
+        page.open_workspace_step()
 
 
 def on_parse_clicked(page: Any) -> None:

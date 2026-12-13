@@ -56,8 +56,8 @@ def get_resource_path(relative_path: str) -> str:
 
 
 __all__ = [
-    "get_runtime_directory",
-    "get_bundle_resource_root",
     "get_assets_directory",
+    "get_bundle_resource_root",
     "get_resource_path",
+    "get_runtime_directory",
 ]

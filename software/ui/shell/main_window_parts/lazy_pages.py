@@ -13,6 +13,7 @@ from qfluentwidgets import (
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QStackedWidget
+
     from software.ui.pages.workbench.dashboard.page import DashboardPage
     from software.ui.shell.top_fluent_window import TopFluentTitleBar
 

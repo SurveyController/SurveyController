@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
@@ -20,7 +20,7 @@ from .utils import _apply_label_color
 
 class WizardSectionsLocationMixin:
     if TYPE_CHECKING:
-        location_combo_map: Dict[int, List[Any]]
+        location_combo_map: dict[int, list[Any]]
 
     def _build_location_section(
         self,

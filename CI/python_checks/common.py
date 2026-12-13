@@ -6,11 +6,13 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 TARGET_DIRS = [
+    ROOT_DIR / "surveycontroller",
     ROOT_DIR / "wjx",
     ROOT_DIR / "software",
     ROOT_DIR / "tencent",
@@ -293,7 +295,7 @@ def build_unit_test_pytest_args(*, verbose_in_ci: bool) -> list[str]:
             "--cov=tencent",
             "--cov=credamo",
             "--cov-branch",
-            "--cov-fail-under=74",
+            "--cov-fail-under=76",
             "--cov-report=term-missing:skip-covered",
             "--cov-report=xml:coverage.xml",
             "--cov-report=json:coverage.json",
@@ -331,8 +333,6 @@ def run_ruff_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str | None]
             "-m",
             "ruff",
             "check",
-            "--select",
-            "F",
             *target_args,
             "--output-format",
             "json",
@@ -354,18 +354,17 @@ def run_ruff_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str | None]
     except json.JSONDecodeError:
         return [], f"Failed to parse Ruff output: {raw}"
 
-    issues: list[dict] = []
-    for item in diagnostics:
-        issues.append(
-            {
-                "phase": "ruff",
-                "path": format_path(item["filename"]),
-                "row": item["location"]["row"],
-                "column": item["location"]["column"],
-                "code": item.get("code", "?"),
-                "message": item.get("message", ""),
-            }
-        )
+    issues = [
+        {
+            "phase": "ruff",
+            "path": format_path(item["filename"]),
+            "row": item["location"]["row"],
+            "column": item["location"]["column"],
+            "code": item.get("code", "?"),
+            "message": item.get("message", ""),
+        }
+        for item in diagnostics
+    ]
     return issues, None
 
 
@@ -414,9 +413,7 @@ def run_ruff_format_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str 
 def run_ty_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str | None]:
     target_args = [str(path) for path in target_dirs]
     env = make_child_env()
-    for entry_file in ENTRY_FILES:
-        if entry_file.exists():
-            target_args.append(str(entry_file))
+    target_args.extend(str(path) for path in ENTRY_FILES if path.exists())
 
     if not target_args:
         return [], "No target paths found for ty diagnostics."
@@ -635,16 +632,21 @@ def extract_coverage_summary(stdout: str) -> str | None:
 def run_unit_tests() -> tuple[dict | None, str | None]:
     env = make_child_env()
     try:
-        result = subprocess.run(
-            build_unit_test_pytest_args(verbose_in_ci=True),
-            cwd=str(ROOT_DIR),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            timeout=UNIT_TEST_TIMEOUT_SECONDS,
-        )
+        with tempfile.TemporaryDirectory(prefix="survey-tests-") as root:
+            result = subprocess.run(
+                [
+                    *build_unit_test_pytest_args(verbose_in_ci=True),
+                    "--basetemp",
+                    str(Path(root) / "session"),
+                ],
+                cwd=str(ROOT_DIR),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+                timeout=UNIT_TEST_TIMEOUT_SECONDS,
+            )
     except subprocess.TimeoutExpired as exc:
         stdout_text = (exc.stdout or "").strip()
         stderr_text = (exc.stderr or "").strip()

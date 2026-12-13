@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 import threading
@@ -29,9 +30,8 @@ def _write_workbook(rows: list[list[object]]) -> str:
     sheet = workbook.active
     for row in rows:
         sheet.append(list(row))
-    handle = tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx")
-    handle.close()
-    workbook.save(handle.name)
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as handle:
+        workbook.save(handle)
     workbook.close()
     return handle.name
 
@@ -39,10 +39,8 @@ def _write_workbook(rows: list[list[object]]) -> str:
 class WjxReverseFillTests:
     def teardown_method(self, _method) -> None:
         for path in getattr(self, "_temp_paths", []):
-            try:
+            with contextlib.suppress(FileNotFoundError):
                 os.remove(path)
-            except FileNotFoundError:
-                pass
 
     def _track(self, path: str) -> str:
         if not hasattr(self, "_temp_paths"):

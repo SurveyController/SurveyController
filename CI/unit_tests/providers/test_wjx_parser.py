@@ -81,8 +81,8 @@ class WjxParserTests:
         with pytest.raises(SurveyNotOpenError) as exc_newline:
             await wjx_parser.parse_wjx_survey_definition("https://www.wjx.cn/vm/demo.aspx")
 
-        assert getattr(exc_inline.value, "server_time_offset_seconds") == pytest.approx(5.0)
-        assert getattr(exc_newline.value, "server_time_offset_seconds") == pytest.approx(5.0)
+        assert exc_inline.value.server_time_offset_seconds == pytest.approx(5.0)
+        assert exc_newline.value.server_time_offset_seconds == pytest.approx(5.0)
 
     @pytest.mark.asyncio
     async def test_parse_wjx_survey_returns_http_parse_result(self, patch_attrs) -> None:
@@ -120,7 +120,7 @@ class WjxParserTests:
             (core_parser, "extract_survey_title_from_html", lambda _html: "HTTP 标题"),
             (wjx_parser.asyncio, "sleep", AsyncMock()),
         )
-        with pytest.raises(RuntimeError, match="无法打开问卷链接.*http-empty"):
+        with pytest.raises(RuntimeError, match=r"无法打开问卷链接.*http-empty"):
             await wjx_parser.parse_wjx_survey_definition("https://www.wjx.cn/vm/demo.aspx")
 
     @pytest.mark.asyncio

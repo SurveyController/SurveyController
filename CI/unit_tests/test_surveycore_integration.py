@@ -146,7 +146,7 @@ def test_library_answers_commit_shared_samples_and_keep_application_proxy_state(
     assert config.single_prob == [[0.75, 0.25]]
     assert config.question_strict_ratio_map == {1: True}
     assert config.answer_datetime_window_ms == (1000, 2000)
-    assert list(config.proxy_ip_pool)[0].address == lease.address
+    assert next(iter(config.proxy_ip_pool)).address == lease.address
 
     state = ExecutionState(config=config)
     state.initialize_reverse_fill_runtime()
@@ -196,7 +196,7 @@ def test_library_answers_commit_shared_samples_and_keep_application_proxy_state(
     with state.lock:
         assert state.active_proxy_addresses_locked() == set()
     assert state.get_terminal_stop_snapshot()[0] == "target_reached"
-    with pytest.raises(AttributeError, match="state.config.proxy_source"):
+    with pytest.raises(AttributeError, match=r"state\.config\.proxy_source"):
         state.proxy_source = "default"
 
 

@@ -1,7 +1,7 @@
 import logging
 import time
-from datetime import datetime, timezone
-from typing import Any, List, Optional, Tuple
+from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import urlsplit
 
 from software.core.task import ProxyLease
@@ -23,7 +23,7 @@ from software.providers.common import (
 HTTP_PROXY_MIN_REMAINING_TTL_SECONDS = 0
 
 
-def _normalize_proxy_address(proxy_address: Optional[str]) -> Optional[str]:
+def _normalize_proxy_address(proxy_address: str | None) -> str | None:
     if not proxy_address:
         return None
     normalized = proxy_address.strip()
@@ -34,7 +34,7 @@ def _normalize_proxy_address(proxy_address: Optional[str]) -> Optional[str]:
     return normalized
 
 
-def _format_host_port(hostname: str, port: Optional[int]) -> str:
+def _format_host_port(hostname: str, port: int | None) -> str:
     if not hostname:
         return ""
     if port is None:
@@ -44,7 +44,7 @@ def _format_host_port(hostname: str, port: Optional[int]) -> str:
     return f"{hostname}:{port}"
 
 
-def _mask_proxy_for_log(proxy_address: Optional[str]) -> str:
+def _mask_proxy_for_log(proxy_address: str | None) -> str:
     if not proxy_address:
         return ""
     text = str(proxy_address).strip()
@@ -67,7 +67,7 @@ def _mask_proxy_for_log(proxy_address: Optional[str]) -> str:
     return raw
 
 
-def _parse_expire_at_to_ts(expire_at: Optional[str]) -> float:
+def _parse_expire_at_to_ts(expire_at: str | None) -> float:
     text = str(expire_at or "").strip()
     if not text:
         return 0.0
@@ -77,17 +77,17 @@ def _parse_expire_at_to_ts(expire_at: Optional[str]) -> float:
         logging.info("代理 expire_at 解析失败：%s", text, exc_info=True)
         return 0.0
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return float(parsed.astimezone(timezone.utc).timestamp())
+        parsed = parsed.replace(tzinfo=UTC)
+    return float(parsed.astimezone(UTC).timestamp())
 
 
 def _build_proxy_lease(
-    proxy_address: Optional[str],
+    proxy_address: str | None,
     *,
-    expire_at: Optional[str] = None,
+    expire_at: str | None = None,
     poolable: bool = True,
     source: str = "",
-) -> Optional[ProxyLease]:
+) -> ProxyLease | None:
     normalized = _normalize_proxy_address(proxy_address)
     if not normalized:
         return None
@@ -101,7 +101,7 @@ def _build_proxy_lease(
     )
 
 
-def _coerce_proxy_lease(item: Any, *, source: str = "") -> Optional[ProxyLease]:
+def _coerce_proxy_lease(item: Any, *, source: str = "") -> ProxyLease | None:
     if isinstance(item, ProxyLease):
         normalized = _normalize_proxy_address(item.address)
         if not normalized:
@@ -131,9 +131,9 @@ def _coerce_proxy_lease(item: Any, *, source: str = "") -> Optional[ProxyLease]:
 
 
 def get_proxy_required_ttl_seconds(
-    answer_duration_range_seconds: Optional[Tuple[int, int]],
+    answer_duration_range_seconds: tuple[int, int] | None,
     *,
-    survey_provider: Optional[str] = None,
+    survey_provider: str | None = None,
 ) -> int:
     max_seconds = 0
     if isinstance(answer_duration_range_seconds, (list, tuple)):
@@ -154,9 +154,7 @@ def get_proxy_required_ttl_seconds(
     return max(0, int(max_seconds)) + PROXY_TTL_GRACE_SECONDS
 
 
-def proxy_lease_has_sufficient_ttl(
-    lease: Optional[ProxyLease], *, required_ttl_seconds: int
-) -> bool:
+def proxy_lease_has_sufficient_ttl(lease: ProxyLease | None, *, required_ttl_seconds: int) -> bool:
     if lease is None:
         return False
     expire_ts = float(getattr(lease, "expire_ts", 0.0) or 0.0)
@@ -167,7 +165,7 @@ def proxy_lease_has_sufficient_ttl(
 
 def _build_default_proxy_lease(
     payload: dict[str, Any], *, source: str = PROXY_SOURCE_DEFAULT
-) -> Optional[ProxyLease]:
+) -> ProxyLease | None:
     if not isinstance(payload, dict):
         return None
     host = str(payload.get("host") or "").strip()
@@ -187,13 +185,13 @@ def _build_default_proxy_lease(
 
 def _build_default_proxy_leases_from_batch(
     payload: dict[str, Any], *, source: str = PROXY_SOURCE_DEFAULT
-) -> List[ProxyLease]:
+) -> list[ProxyLease]:
     if not isinstance(payload, dict):
         return []
     raw_items = payload.get("items")
     if not isinstance(raw_items, list):
         return []
-    leases: List[ProxyLease] = []
+    leases: list[ProxyLease] = []
     for raw in raw_items:
         if not isinstance(raw, dict):
             continue
@@ -205,17 +203,17 @@ def _build_default_proxy_leases_from_batch(
     return leases
 
 
-def normalize_proxy_address(proxy_address: Optional[str]) -> Optional[str]:
+def normalize_proxy_address(proxy_address: str | None) -> str | None:
 
     return _normalize_proxy_address(proxy_address)
 
 
-def mask_proxy_for_log(proxy_address: Optional[str]) -> str:
+def mask_proxy_for_log(proxy_address: str | None) -> str:
 
     return _mask_proxy_for_log(proxy_address)
 
 
-def coerce_proxy_lease(item: Any, *, source: str = "") -> Optional[ProxyLease]:
+def coerce_proxy_lease(item: Any, *, source: str = "") -> ProxyLease | None:
 
     return _coerce_proxy_lease(item, source=source)
 

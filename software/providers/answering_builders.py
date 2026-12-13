@@ -74,10 +74,7 @@ async def build_single_like_action(
     strict_ratio = False
 
     if forced_index is None:
-        cache = getattr(config, "_normalized_single_prob_cache", None)
-        if cache is None:
-            cache = {}
-            setattr(config, "_normalized_single_prob_cache", cache)
+        cache = ctx.app_config._normalized_single_prob_cache
         prob_list = config.droplist_prob if is_dropdown else config.single_prob
         raw_prob = prob_list[config_index] if config_index < len(prob_list) else -1
         cache_key = (is_dropdown, config_index, option_count, id(raw_prob))

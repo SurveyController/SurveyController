@@ -102,10 +102,7 @@ async def fill_survey_http(
     submit_proxy_lease_factory: SubmitProxyLeaseFactory | None = None,
 ) -> ProviderSubmissionResult:
     adapter = _get_provider_adapter(provider=provider, ctx=state)
-    try:
-        state.update_thread_status(thread_name, "构造答案", running=True)
-    except Exception:
-        pass
+    state.update_thread_status(thread_name, "构造答案", running=True)
     with provider_run_context(
         config,
         state=state,

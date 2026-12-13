@@ -9,27 +9,6 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from CI.python_checks.comment_check import run_comment_check
-from CI.python_checks.dead_code_check import run_dead_code_check
-from CI.python_checks.policy_check import run_policy_check
-from CI.python_checks.common import (
-    configure_console_encoding,
-    ensure_target_dirs,
-    iter_compile_targets,
-    iter_module_names,
-    iter_python_files,
-    print_issues,
-    print_scan_targets,
-    run_compile_checks,
-    run_module_import_checks,
-    run_ruff_check,
-    run_ruff_format_check,
-    run_ty_check,
-    run_unicode_escape_check,
-    run_unit_tests,
-    run_window_smoke_check,
-)
-
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -44,6 +23,27 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    from CI.python_checks.comment_check import run_comment_check
+    from CI.python_checks.common import (
+        configure_console_encoding,
+        ensure_target_dirs,
+        iter_compile_targets,
+        iter_module_names,
+        iter_python_files,
+        print_issues,
+        print_scan_targets,
+        run_compile_checks,
+        run_module_import_checks,
+        run_ruff_check,
+        run_ruff_format_check,
+        run_ty_check,
+        run_unicode_escape_check,
+        run_unit_tests,
+        run_window_smoke_check,
+    )
+    from CI.python_checks.dead_code_check import run_dead_code_check
+    from CI.python_checks.policy_check import run_policy_check
+
     configure_console_encoding()
     args = parse_args()
     start_time = time.perf_counter()

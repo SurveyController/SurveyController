@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest.mock import patch
 
 from software.ui.shell.main_window_parts.dialogs import MainWindowDialogsMixin
@@ -178,7 +178,7 @@ class _FakeButtonLayout:
 
 class _FakeMessageBox:
     next_exec_result: Any = True
-    instances = []
+    instances: ClassVar[list[_FakeMessageBox]] = []
 
     def __init__(self, title: str, message: str, _parent) -> None:
         self.title = title

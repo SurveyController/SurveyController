@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from software.core.config.schema import RuntimeConfig
@@ -58,9 +59,9 @@ class PreparationJob:
             else:
                 logging.exception("运行准备失败")
                 detail = str(exc)
-            callback = lambda detail=detail: self._on_failed(detail)
+            callback = partial(self._on_failed, detail)
         else:
-            callback = lambda: self._on_prepared(prepared)
+            callback = partial(self._on_prepared, prepared)
 
         try:
             self._dispatch(callback)

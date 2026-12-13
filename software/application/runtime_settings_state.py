@@ -1,16 +1,19 @@
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, ClassVar
 
 from software.core.config.answer_datetime_window import normalize_answer_datetime_window
+from software.core.config.codec import (
+    DEFAULT_ANSWER_DURATION_RANGE_SECONDS,
+    normalize_answer_duration_range,
+    normalize_bool,
+    normalize_submit_interval,
+)
 from software.core.config.schema import RuntimeConfig
-
-DEFAULT_ANSWER_DURATION_RANGE_SECONDS = (60, 120)
-MAX_ANSWER_DURATION_SECONDS = 30 * 60
 
 
 class RuntimeSettingsState:
-    DEFAULTS: Dict[str, Any] = {
+    DEFAULTS: ClassVar[dict[str, object]] = {
         "target": 1,
         "threads": 1,
         "random_ip_enabled": False,
@@ -22,72 +25,38 @@ class RuntimeSettingsState:
     }
 
     def __init__(self) -> None:
-        self._state: Dict[str, Any] = {}
+        self._state: dict[str, object] = {}
 
     @staticmethod
     def normalize_value(key: str, value: Any) -> Any:
         if key in {"target", "threads"}:
             return max(1, int(value or 1))
         if key in {"random_ip_enabled"}:
-            return bool(value)
+            return normalize_bool(value)
         if key == "proxy_source":
             normalized = str(value or "default").strip().lower()
             return normalized if normalized in {"default", "benefit", "custom"} else "default"
         if key == "submit_interval":
-            raw = value if isinstance(value, (list, tuple)) else (0, 0)
-            low = max(0, int(raw[0] if len(raw) >= 1 else 0))
-            high = max(low, int(raw[1] if len(raw) >= 2 else low))
-            return (low, high)
+            return normalize_submit_interval(value)
         if key == "answer_datetime_window":
             return normalize_answer_datetime_window(value)
         if key == "answer_duration":
-            try:
-                if value in (None, "", []):
-                    return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
-                if isinstance(value, (list, tuple)):
-                    if len(value) >= 2:
-                        low = min(MAX_ANSWER_DURATION_SECONDS, max(0, int(value[0])))
-                        high = min(MAX_ANSWER_DURATION_SECONDS, max(low, int(value[1])))
-                        if low == 0 and high == 0:
-                            return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
-                        if low == high:
-                            single = low
-                            if single <= 0:
-                                return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
-                            low = max(0, int(round(single * 0.9)))
-                            high = min(
-                                MAX_ANSWER_DURATION_SECONDS,
-                                max(low, int(round(single * 1.1))),
-                            )
-                        return (low, high)
-                    if len(value) == 1:
-                        single = min(MAX_ANSWER_DURATION_SECONDS, max(0, int(value[0])))
-                    else:
-                        return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
-                else:
-                    single = min(MAX_ANSWER_DURATION_SECONDS, max(0, int(value)))
-                if single <= 0:
-                    return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
-                low = max(0, int(round(single * 0.9)))
-                high = min(MAX_ANSWER_DURATION_SECONDS, max(low, int(round(single * 1.1))))
-                return (low, high)
-            except Exception:
-                return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
+            return normalize_answer_duration_range(value)
         return value
 
-    def get(self) -> Dict[str, Any]:
+    def get(self) -> dict[str, object]:
         return dict(self._state)
 
     def update(
         self,
         *,
         lock_threads: bool = False,
-        **updates: Any,
-    ) -> tuple[Dict[str, Any], bool]:
+        **updates: object,
+    ) -> tuple[dict[str, object], bool]:
         if lock_threads and "threads" in updates:
             updates = dict(updates)
             updates.pop("threads", None)
-        normalized: Dict[str, Any] = {}
+        normalized: dict[str, object] = {}
         changed = False
         for key, value in updates.items():
             normalized_value = self.normalize_value(key, value)
@@ -104,16 +73,16 @@ class RuntimeSettingsState:
         *,
         preserve_threads: bool = False,
         lock_threads: bool = False,
-    ) -> tuple[Dict[str, Any], bool]:
-        updates: Dict[str, Any] = {
-            "target": getattr(config, "target", 1),
-            "random_ip_enabled": getattr(config, "random_ip_enabled", False),
-            "survey_provider": getattr(config, "survey_provider", "wjx"),
-            "proxy_source": getattr(config, "proxy_source", "default"),
-            "submit_interval": getattr(config, "submit_interval", (0, 0)),
-            "answer_duration": getattr(config, "answer_duration", (0, 0)),
-            "answer_datetime_window": getattr(config, "answer_datetime_window", ("", "")),
+    ) -> tuple[dict[str, object], bool]:
+        updates: dict[str, object] = {
+            "target": config.target,
+            "random_ip_enabled": config.random_ip_enabled,
+            "survey_provider": config.survey_provider,
+            "proxy_source": config.proxy_source,
+            "submit_interval": config.submit_interval,
+            "answer_duration": config.answer_duration,
+            "answer_datetime_window": config.answer_datetime_window,
         }
         if not (preserve_threads or lock_threads):
-            updates["threads"] = getattr(config, "threads", 1)
-        return self.update(**updates)
+            updates["threads"] = config.threads
+        return self.update(lock_threads=lock_threads, **updates)

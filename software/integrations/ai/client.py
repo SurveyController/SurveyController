@@ -1,17 +1,16 @@
 from __future__ import annotations
 
 import logging
-from typing import List, Optional, Union
 
-from software.integrations.ai.errors import AIConfigurationError
 from software.core.task import ExecutionState
+from software.integrations.ai.errors import AIConfigurationError
 from software.integrations.ai.protocols import (
     _RESPONSES_SUFFIX,
-    acall_chat_completions,
-    acall_responses_api,
     _is_endpoint_mismatch_error,
     _normalize_endpoint_url,
     _resolve_custom_endpoint,
+    acall_chat_completions,
+    acall_responses_api,
 )
 from software.integrations.ai.settings import (
     AI_MODE_PROVIDER,
@@ -38,12 +37,12 @@ __all__ = [
     "QUESTION_TYPE_FILL",
     "QUESTION_TYPE_MULTI",
     "agenerate_answer",
+    "atest_connection",
     "get_ai_readiness_error",
     "get_ai_settings",
     "get_default_system_prompt",
     "save_ai_settings",
     "update_ai_session",
-    "atest_connection",
 ]
 
 
@@ -51,9 +50,9 @@ async def agenerate_answer(
     question_title: str,
     *,
     question_type: str = QUESTION_TYPE_FILL,
-    blank_count: Optional[int] = None,
+    blank_count: int | None = None,
     ctx: ExecutionState | None = None,
-) -> Union[str, List[str]]:
+) -> str | list[str]:
 
     config = get_ai_settings()
     readiness_error = get_ai_readiness_error(config)
@@ -101,10 +100,7 @@ async def atest_connection() -> str:
             question_type=QUESTION_TYPE_FILL,
             blank_count=1,
         )
-        if isinstance(result, list):
-            preview = " | ".join(result[:3])
-        else:
-            preview = str(result)
+        preview = " | ".join(result[:3]) if isinstance(result, list) else str(result)
         logger.info("AI 连接测试成功 | provider=%s | preview=%s", provider, preview[:80])
         return f"连接成功！AI 回复: {preview[:50]}..."
     except Exception as exc:

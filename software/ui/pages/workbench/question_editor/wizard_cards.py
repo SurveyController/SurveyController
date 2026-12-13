@@ -286,8 +286,8 @@ class WizardCardsMixin:
             current = self._to_float(entry.custom_weights[0], min_val)
             max_val = max(max_val, min(current, float(SLIDER_TARGET_MAX)))
 
-        min_int = int(round(min_val))
-        max_int = int(round(max_val))
+        min_int = round(min_val)
+        max_int = round(max_val)
         if max_int <= min_int:
             max_int = min_int + 1
         return (min_int, max_int)

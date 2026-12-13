@@ -15,6 +15,7 @@ from qfluentwidgets import (
     SettingCardGroup,
 )
 
+from software.app.ai_settings_adapter import PythonAiSettingsAdapter
 from software.app.config import (
     AUTO_SAVE_LOG_RETENTION_COUNT_SETTING_KEY,
     AUTO_SAVE_LOG_RETENTION_OPTIONS,
@@ -28,13 +29,12 @@ from software.app.config import (
     get_int_from_qsettings,
 )
 from software.app.path_utils import normalize_filesystem_path
+from software.app.preferences_adapter import QSettingsPreferences
 from software.app.user_paths import (
     get_default_user_config_directory,
 )
-from software.app.ai_settings_adapter import PythonAiSettingsAdapter
 from software.application.ports import AiSettingsPort
 from software.application.preferences import PreferencesService
-from software.app.preferences_adapter import QSettingsPreferences
 from software.logging.action_logger import bind_logged_action, log_action
 from software.ui.helpers.message_bar import show_message_bar
 from software.ui.helpers.theme_style import (
@@ -64,7 +64,7 @@ class SettingsPage(ScrollArea):
     task_result_notification_card: SwitchSettingCard
     auto_update_card: SwitchSettingCard
     auto_save_logs_card: ExpandComboSwitchSettingCard
-    auto_save_logs_combo: "ComboBox"
+    auto_save_logs_combo: ComboBox
     reset_ui_card: PrimaryPushSettingCard
     config_directory_card: PushSettingCard
 

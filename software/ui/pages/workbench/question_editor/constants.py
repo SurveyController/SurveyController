@@ -1,5 +1,3 @@
-from typing import Dict
-
 from surveycore.core.questions.config import QuestionEntry
 
 TYPE_CHOICES = [
@@ -16,7 +14,7 @@ TYPE_CHOICES = [
     ("location", "地区题"),
 ]
 
-TYPE_LABEL_MAP: Dict[str, str] = dict(TYPE_CHOICES)
+TYPE_LABEL_MAP: dict[str, str] = dict(TYPE_CHOICES)
 TYPE_LABEL_MAP.update(
     {
         "multi_text": "多项填空题",

@@ -40,12 +40,11 @@ from software.network.config import (
 )
 
 __all__ = [
-    "DEFAULT_USER_AGENT",
-    "USER_AGENT_PRESETS",
-    "DEFAULT_FILL_TEXT",
-    "AUTH_TRIAL_ENDPOINT",
     "AUTH_SESSION_ENDPOINT",
+    "AUTH_TRIAL_ENDPOINT",
     "CARD_REDEEM_ENDPOINT",
+    "DEFAULT_FILL_TEXT",
+    "DEFAULT_USER_AGENT",
     "IP_EXTRACT_ENDPOINT",
     "PROXY_MAX_PROXIES",
     "PROXY_MINUTE_OPTIONS",
@@ -56,6 +55,7 @@ __all__ = [
     "PROXY_SOURCE_CUSTOM",
     "PROXY_SOURCE_DEFAULT",
     "PROXY_TTL_GRACE_SECONDS",
+    "USER_AGENT_PRESETS",
 ]
 
 app_settings = _app_settings

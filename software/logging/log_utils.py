@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import os
 import queue
@@ -542,10 +543,8 @@ class AsyncFileHandler(logging.Handler):
         if self._closed:
             return
         self._closed = True
-        try:
+        with contextlib.suppress(queue.Full):
             self._queue.put_nowait(self._STOP)
-        except Exception:
-            pass
         if self._worker_thread.is_alive():
             self._worker_thread.join(timeout=2.0)
         super().close()
@@ -631,7 +630,7 @@ def setup_logging():
     for noisy_logger in ("urllib3", "httpx", "httpcore"):
         logging.getLogger(noisy_logger).setLevel(logging.WARNING)
 
-    if not getattr(setup_logging, "_streams_hooked", False):
+    if not isinstance(sys.stdout, StreamToLogger):
         stdout_logger = StreamToLogger(root_logger, logging.INFO, stream=ORIGINAL_STDOUT)
         stderr_logger = StreamToLogger(root_logger, logging.ERROR, stream=ORIGINAL_STDERR)
         sys.stdout = stdout_logger
@@ -647,7 +646,6 @@ def setup_logging():
                 ORIGINAL_EXCEPTHOOK(exc_type, exc_value, exc_traceback)
 
         sys.excepthook = _handle_unhandled_exception
-        setattr(setup_logging, "_streams_hooked", True)
 
 
 def register_popup_handler(handler: Callable[[str, str, str], Any] | None) -> None:
@@ -680,10 +678,7 @@ def _ensure_logs_dir(runtime_directory: str) -> str:
         raise ValueError("runtime_directory 不能为空")
 
     candidate_name = os.path.basename(normalized).lower()
-    if candidate_name == "logs":
-        logs_dir = normalized
-    else:
-        logs_dir = os.path.join(normalized, "logs")
+    logs_dir = normalized if candidate_name == "logs" else os.path.join(normalized, "logs")
     os.makedirs(logs_dir, exist_ok=True)
     return logs_dir
 

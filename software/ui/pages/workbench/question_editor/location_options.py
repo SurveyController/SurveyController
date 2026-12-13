@@ -5,7 +5,7 @@ import json
 import re
 from functools import lru_cache
 from importlib import resources
-from typing import Any, List
+from typing import Any
 
 from software.network.proxy.areas import load_area_codes
 
@@ -22,7 +22,7 @@ _PROVINCE_SUFFIXES = (
 )
 
 
-def _read_location_tree() -> List[dict[str, Any]]:
+def _read_location_tree() -> list[dict[str, Any]]:
     try:
         tree_file = resources.files("software.assets").joinpath(_LOCATION_TREE_RESOURCE)
         payload = json.loads(tree_file.read_text(encoding="utf-8"))
@@ -94,7 +94,7 @@ def _normalize_province_node(raw_province: dict[str, Any]) -> dict[str, Any]:
 
 @lru_cache(maxsize=1)
 def _load_location_provinces_cached() -> tuple[dict[str, Any], ...]:
-    provinces: List[dict[str, Any]] = []
+    provinces: list[dict[str, Any]] = []
     location_tree = _read_location_tree()
     if location_tree:
         for province in location_tree:
@@ -124,5 +124,5 @@ def _load_location_provinces_cached() -> tuple[dict[str, Any], ...]:
     return tuple(provinces)
 
 
-def load_location_provinces() -> List[dict[str, Any]]:
+def load_location_provinces() -> list[dict[str, Any]]:
     return copy.deepcopy(list(_load_location_provinces_cached()))

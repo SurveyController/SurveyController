@@ -53,10 +53,7 @@ def get_int_from_qsettings(
 ) -> int:
 
     try:
-        if value is None or value == "":
-            result = int(default)
-        else:
-            result = int(value)
+        result = int(default) if value is None or value == "" else int(value)
     except TypeError, ValueError:
         result = int(default)
     if minimum is not None:

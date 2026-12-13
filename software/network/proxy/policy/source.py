@@ -1,7 +1,7 @@
 import logging
 import threading
 from dataclasses import dataclass
-from typing import Any, Optional, Tuple
+from typing import Any
 
 from software.network.config import (
     IP_EXTRACT_ENDPOINT,
@@ -34,8 +34,8 @@ _SUPPORTED_PROXY_SOURCES = frozenset(
 _OFFICIAL_PROXY_SOURCES = frozenset({PROXY_SOURCE_DEFAULT, PROXY_SOURCE_BENEFIT})
 
 _config_lock = threading.Lock()
-_proxy_api_url_override: Optional[str] = None
-_proxy_area_code_override: Optional[str] = None
+_proxy_api_url_override: str | None = None
+_proxy_area_code_override: str | None = None
 _current_proxy_source: str = PROXY_SOURCE_DEFAULT
 _proxy_occupy_minute: int = 1
 
@@ -44,12 +44,12 @@ _proxy_occupy_minute: int = 1
 class ProxySettings:
     source: str
     custom_api_url: str
-    area_code: Optional[str]
+    area_code: str | None
     default_area_code: str
     occupy_minute: int
 
 
-def normalize_proxy_source(source: Optional[str]) -> str:
+def normalize_proxy_source(source: str | None) -> str:
     try:
         cleaned = str(source or "").strip().lower()
     except Exception:
@@ -72,17 +72,17 @@ def get_proxy_source() -> str:
         return normalize_proxy_source(_current_proxy_source)
 
 
-def is_custom_proxy_source(source: Optional[str] = None) -> bool:
+def is_custom_proxy_source(source: str | None = None) -> bool:
     current = get_proxy_source() if source is None else normalize_proxy_source(source)
     return current == PROXY_SOURCE_CUSTOM
 
 
-def is_official_proxy_source(source: Optional[str] = None) -> bool:
+def is_official_proxy_source(source: str | None = None) -> bool:
     current = get_proxy_source() if source is None else normalize_proxy_source(source)
     return current in _OFFICIAL_PROXY_SOURCES
 
 
-def get_proxy_upstream(source: Optional[str] = None) -> str:
+def get_proxy_upstream(source: str | None = None) -> str:
     current = get_proxy_source() if source is None else normalize_proxy_source(source)
     if current == PROXY_SOURCE_BENEFIT:
         return PROXY_UPSTREAM_BENEFIT
@@ -111,7 +111,7 @@ def get_proxy_required_seconds_by_answer_seconds(total_seconds: int) -> int:
 def get_proxy_minute_by_answer_seconds(
     total_seconds: int,
     *,
-    survey_provider: Optional[str] = None,
+    survey_provider: str | None = None,
 ) -> int:
     normalized_provider = str(survey_provider or "").strip().lower()
     if normalized_provider in {SURVEY_PROVIDER_WJX, SURVEY_PROVIDER_QQ, SURVEY_PROVIDER_CREDAMO}:
@@ -159,9 +159,9 @@ def normalize_random_ip_enabled_value(desired_enabled: bool) -> bool:
 
 
 def set_proxy_occupy_minute_by_answer_duration(
-    answer_duration_range_seconds: Optional[Tuple[int, int]],
+    answer_duration_range_seconds: tuple[int, int] | None,
     *,
-    survey_provider: Optional[str] = None,
+    survey_provider: str | None = None,
 ) -> int:
     global _proxy_occupy_minute
     min_seconds = max_seconds = 0
@@ -220,7 +220,7 @@ def get_proxy_occupy_minute() -> int:
     return minute
 
 
-def _validate_proxy_api_url(api_url: Optional[str]) -> str:
+def _validate_proxy_api_url(api_url: str | None) -> str:
     try:
         cleaned = str(api_url or "").strip()
     except Exception:
@@ -232,7 +232,7 @@ def _validate_proxy_api_url(api_url: Optional[str]) -> str:
     return cleaned
 
 
-def _normalize_area_code(area_code: Optional[str]) -> str:
+def _normalize_area_code(area_code: str | None) -> str:
     try:
         cleaned = str(area_code or "").strip()
     except Exception:
@@ -242,7 +242,7 @@ def _normalize_area_code(area_code: Optional[str]) -> str:
     return cleaned
 
 
-def _resolve_default_pool_by_area(area_code: Optional[str]) -> Optional[str]:
+def _resolve_default_pool_by_area(area_code: str | None) -> str | None:
     normalized_area = _normalize_area_code(area_code)
     if not normalized_area:
         return None
@@ -276,12 +276,12 @@ def is_custom_proxy_api_active() -> bool:
     return is_custom_proxy_source()
 
 
-def get_proxy_area_code() -> Optional[str]:
+def get_proxy_area_code() -> str | None:
     with _config_lock:
         return _proxy_area_code_override
 
 
-def set_proxy_area_code(area_code: Optional[str]) -> Optional[str]:
+def set_proxy_area_code(area_code: str | None) -> str | None:
     global _proxy_area_code_override
     with _config_lock:
         if area_code is None:
@@ -291,7 +291,7 @@ def set_proxy_area_code(area_code: Optional[str]) -> Optional[str]:
         return _proxy_area_code_override
 
 
-def set_proxy_api_override(api_url: Optional[str]) -> str:
+def set_proxy_api_override(api_url: str | None) -> str:
     global _proxy_api_url_override
     cleaned = _validate_proxy_api_url(api_url)
     with _config_lock:
@@ -310,9 +310,7 @@ def get_proxy_settings() -> ProxySettings:
     )
 
 
-def apply_proxy_source_settings(
-    source: str, *, custom_api_url: Optional[str] = None
-) -> ProxySettings:
+def apply_proxy_source_settings(source: str, *, custom_api_url: str | None = None) -> ProxySettings:
 
     normalized = normalize_proxy_source(source)
     if normalized == PROXY_SOURCE_CUSTOM:
@@ -323,13 +321,13 @@ def apply_proxy_source_settings(
     return get_proxy_settings()
 
 
-def apply_proxy_area_code(area_code: Optional[str]) -> ProxySettings:
+def apply_proxy_area_code(area_code: str | None) -> ProxySettings:
 
     set_proxy_area_code(area_code)
     return get_proxy_settings()
 
 
-def apply_custom_proxy_api(custom_api_url: Optional[str]) -> ProxySettings:
+def apply_custom_proxy_api(custom_api_url: str | None) -> ProxySettings:
 
     set_proxy_api_override(custom_api_url if custom_api_url else None)
     return get_proxy_settings()

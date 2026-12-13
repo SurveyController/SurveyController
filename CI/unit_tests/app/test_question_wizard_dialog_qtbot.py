@@ -116,8 +116,8 @@ def test_question_wizard_dialog_tree_uses_real_question_num_when_display_num_rep
 
     assert first_row is not None
     assert second_row is not None
-    assert [label.text() for label in first_row.findChildren(BodyLabel)][0] == "1."
-    assert [label.text() for label in second_row.findChildren(BodyLabel)][0] == "2."
+    assert next(label.text() for label in first_row.findChildren(BodyLabel)) == "1."
+    assert next(label.text() for label in second_row.findChildren(BodyLabel)) == "2."
 
 
 def test_question_wizard_dialog_search_shows_realtime_suggestions(qtbot) -> None:

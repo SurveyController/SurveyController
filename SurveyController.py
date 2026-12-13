@@ -1,8 +1,4 @@
-from software.app.frozen_runtime import prepare_frozen_runtime
-
-prepare_frozen_runtime()
-
-from software.app.main import main
+from software.app.frozen_runtime import launch
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(launch())

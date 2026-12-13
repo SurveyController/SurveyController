@@ -118,7 +118,7 @@ class WizardSectionsSliderMixin:
         if entry.question_type == "multiple":
             default_weight = 50
         elif entry.question_type == "slider":
-            default_weight = int(round((slider_min + slider_max) / 2))
+            default_weight = round((slider_min + slider_max) / 2)
         else:
             default_weight = 1
         raw_weights: Any = entry.custom_weights

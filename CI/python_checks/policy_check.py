@@ -51,8 +51,9 @@ def _iter_import_entries(tree: ast.AST) -> list[tuple[int, int, tuple[str, ...]]
     entries: list[tuple[int, int, tuple[str, ...]]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                entries.append((node.lineno, node.col_offset + 1, (alias.name,)))
+            entries.extend(
+                (node.lineno, node.col_offset + 1, (alias.name,)) for alias in node.names
+            )
         elif isinstance(node, ast.ImportFrom) and node.module:
             candidates = [node.module]
             candidates.extend(f"{node.module}.{alias.name}" for alias in node.names)

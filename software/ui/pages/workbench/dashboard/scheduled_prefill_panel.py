@@ -210,9 +210,11 @@ class ScheduledPrefillPanel(QWidget):
         existing = self.get_rules()
         existing_keywords = {item["keyword"] for item in existing}
         merged = list(existing)
-        for item in DEFAULT_SCHEDULED_PREFILL_RULES:
-            if item["keyword"] not in existing_keywords:
-                merged.append(dict(item))
+        merged.extend(
+            dict(item)
+            for item in DEFAULT_SCHEDULED_PREFILL_RULES
+            if item["keyword"] not in existing_keywords
+        )
         self.set_rules(merged, emit_signal=emit_signal)
 
     def _append_row(self, keyword: str = "", answer: str = "") -> int:

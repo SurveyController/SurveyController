@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Coroutine
+import contextlib
+from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
-from typing import Any, Callable, Optional, cast
+from typing import Any, cast
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -76,7 +77,7 @@ class RunController(QObject):
             emit_event=self._emit_controller_event,
             dispatch_async=self._dispatch_to_ui_async,
         )
-        self.on_ip_counter: Optional[Callable[[float, float, bool], None]] = None
+        self.on_ip_counter: Callable[[float, float, bool], None] | None = None
         self.config = RuntimeConfig()
         self._emit_runtime_snapshot(self._state_store.get_runtime_snapshot())
         self._emit_survey_snapshot(self._state_store.get_survey_snapshot())
@@ -112,14 +113,12 @@ class RunController(QObject):
         self.runtimeSnapshotChanged.emit(dict(view))
         random_ip = snapshot.get("random_ip") or {}
         if callable(self.on_ip_counter):
-            try:
+            with contextlib.suppress(RuntimeError):
                 self.on_ip_counter(
                     float(random_ip.get("used_quota") or 0.0),
                     float(random_ip.get("total_quota") or 0.0),
                     bool(random_ip.get("custom_api")),
                 )
-            except Exception:
-                pass
 
     def _emit_survey_snapshot(self, snapshot: SurveySnapshot) -> None:
         self.surveySnapshotChanged.emit(survey_view(snapshot))
@@ -247,7 +246,7 @@ class RunController(QObject):
         self,
         enabled: bool,
         *,
-        on_done: Optional[Callable[[bool], None]] = None,
+        on_done: Callable[[bool], None] | None = None,
     ) -> bool:
         return self.proxy_operations.request_toggle_random_ip(
             bool(enabled),
@@ -272,7 +271,7 @@ class RunController(QObject):
 
     def load_saved_config(
         self,
-        path: Optional[str] = None,
+        path: str | None = None,
         *,
         strict: bool = False,
     ) -> RuntimeConfig:
@@ -283,7 +282,7 @@ class RunController(QObject):
     def save_config(
         self,
         cfg: RuntimeConfig,
-        path: Optional[str] = None,
+        path: str | None = None,
         *,
         include_secrets: bool = False,
     ) -> str:
@@ -297,7 +296,7 @@ class RunController(QObject):
 
     def save_current_config(
         self,
-        path: Optional[str] = None,
+        path: str | None = None,
         *,
         config: RuntimeConfig,
         include_secrets: bool = False,
