@@ -701,9 +701,17 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
     )
     config.answer_rules = []
     config.scheduled_prefill_rules = []
-    config.scheduled_wait_manual_completion = normalize_bool(
-        raw.get("scheduled_wait_manual_completion", True), True
+    config.scheduled_ai_review_enabled = normalize_bool(
+        raw.get("scheduled_ai_review_enabled", False), False
     )
+    config.scheduled_wait_manual_completion = (
+        False
+        if config.scheduled_ai_review_enabled
+        else normalize_bool(raw.get("scheduled_wait_manual_completion", True), True)
+    )
+    config.scheduled_ai_review_system_prompt = str(
+        raw.get("scheduled_ai_review_system_prompt") or ""
+    ).strip()
     raw_prefill = raw.get("scheduled_prefill_rules")
     if isinstance(raw_prefill, list):
         for item in raw_prefill:

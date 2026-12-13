@@ -58,6 +58,8 @@ class RuntimeConfig:
     answer_rules: list[dict[str, Any]] = field(default_factory=list)
     scheduled_prefill_rules: list[dict[str, str]] = field(default_factory=list)
     scheduled_wait_manual_completion: bool = True
+    scheduled_ai_review_enabled: bool = False
+    scheduled_ai_review_system_prompt: str = ""
     dimension_groups: list[str] = field(default_factory=list)
     question_entries: list[QuestionEntry] = field(default_factory=list)
     questions_info: list[SurveyQuestionMeta] | None = field(default_factory=list)

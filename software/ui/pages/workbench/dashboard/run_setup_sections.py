@@ -34,6 +34,9 @@ from software.ui.pages.workbench.runtime_panel.datetime_window_card import (
 )
 from software.ui.pages.workbench.runtime_panel.duration_cards import DurationTimePicker
 from software.ui.pages.workbench.runtime_panel.random_ip_card import RandomIPSettingCard
+from software.ui.pages.workbench.runtime_panel.scheduled_ai_review_card import (
+    ScheduledAIReviewSettingCard,
+)
 from software.ui.widgets.no_wheel import NoWheelSpinBox
 from software.ui.widgets.ratio_slider import RatioSlider
 from software.ui.widgets.setting_cards import SliderSettingCard
@@ -182,24 +185,13 @@ def _build_scale_group(panel: Any, container: QWidget, container_layout: QVBoxLa
     panel.timing_card.setExpand(False)
     scale_group.addSettingCard(panel.timing_card)
 
-    panel.scheduled_manual_card = SettingCard(
-        FluentIcon.EDIT,
-        "未匹配题目等待手动补全",
-        "问卷开放瞬间若有题目未命中预填规则或存在歧义，暂停提交并弹出快速补全窗口",
-        scale_group,
+    panel.scheduled_ai_review_card = ScheduledAIReviewSettingCard(
+        panel.dashboard,
+        ai_settings=panel.dashboard.controller.ai_settings,
+        parent=scale_group,
     )
-    panel.scheduled_manual_switch = SwitchButton(
-        panel.scheduled_manual_card, IndicatorPosition.RIGHT
-    )
-    panel.scheduled_manual_switch.setOnText("开")
-    panel.scheduled_manual_switch.setOffText("关")
-    panel.scheduled_manual_switch.setChecked(True)
-    panel.scheduled_manual_card.hBoxLayout.addWidget(
-        panel.scheduled_manual_switch, 0, Qt.AlignmentFlag.AlignRight
-    )
-    panel.scheduled_manual_card.hBoxLayout.addSpacing(16)
-    panel.scheduled_manual_card.setVisible(False)
-    scale_group.addSettingCard(panel.scheduled_manual_card)
+    panel.scheduled_ai_review_card.setVisible(False)
+    scale_group.addSettingCard(panel.scheduled_ai_review_card)
 
     panel.answer_datetime_card = AnswerDateTimeWindowSettingCard(
         FluentIcon.DATE_TIME,

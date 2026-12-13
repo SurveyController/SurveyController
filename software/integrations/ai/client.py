@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from software.core.task import ExecutionState
 from software.integrations.ai.errors import AIConfigurationError
@@ -36,6 +37,7 @@ __all__ = [
     "DEFAULT_SYSTEM_PROMPT_PROVIDER",
     "QUESTION_TYPE_FILL",
     "QUESTION_TYPE_MULTI",
+    "acall_ai_completion",
     "agenerate_answer",
     "atest_connection",
     "get_ai_readiness_error",
@@ -44,6 +46,72 @@ __all__ = [
     "save_ai_settings",
     "update_ai_session",
 ]
+
+
+async def acall_ai_completion(
+    user_prompt: str,
+    *,
+    system_prompt: str,
+    config: dict[str, Any] | None = None,
+    max_tokens: int = 600,
+    temperature: float = 0.1,
+) -> str:
+    resolved_config = get_ai_settings() if config is None else dict(config)
+    readiness_error = get_ai_readiness_error(resolved_config)
+    if readiness_error:
+        raise AIConfigurationError(f"AI 配置不完整：{readiness_error}")
+
+    api_key = str(resolved_config.get("api_key") or "")
+    if not api_key:
+        raise AIConfigurationError("请先配置 API Key")
+
+    base_url = str(resolved_config.get("base_url") or "")
+    api_protocol = _normalize_custom_api_protocol(resolved_config.get("api_protocol"))
+    model = str(resolved_config.get("model") or "")
+    if not base_url:
+        raise AIConfigurationError("OpenAI 兼容模式需要配置 Base URL")
+    if not model:
+        raise AIConfigurationError("OpenAI 兼容模式需要配置模型名称")
+
+    resolved_protocol, request_url, has_explicit_endpoint = _resolve_custom_endpoint(
+        base_url, api_protocol
+    )
+    if resolved_protocol == "responses":
+        return await acall_responses_api(
+            request_url,
+            api_key,
+            model,
+            user_prompt,
+            system_prompt,
+            raw_user_message=True,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+    try:
+        return await acall_chat_completions(
+            request_url,
+            api_key,
+            model,
+            user_prompt,
+            system_prompt,
+            raw_user_message=True,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+    except Exception as exc:
+        if has_explicit_endpoint or api_protocol != "auto" or not _is_endpoint_mismatch_error(exc):
+            raise
+        fallback_url = f"{_normalize_endpoint_url(base_url)}{_RESPONSES_SUFFIX}"
+        return await acall_responses_api(
+            fallback_url,
+            api_key,
+            model,
+            user_prompt,
+            system_prompt,
+            raw_user_message=True,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
 
 
 async def agenerate_answer(

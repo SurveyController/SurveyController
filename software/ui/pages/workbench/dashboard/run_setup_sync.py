@@ -143,11 +143,8 @@ def apply_config_to_panel(panel: Any, cfg: Any) -> None:
     )
     set_duration_range(panel.interval_start_picker, panel.interval_end_picker, cfg.submit_interval)
     set_duration_range(panel.duration_start_picker, panel.duration_end_picker, cfg.answer_duration)
-    if hasattr(panel, "scheduled_manual_switch"):
-        with QSignalBlocker(panel.scheduled_manual_switch):
-            panel.scheduled_manual_switch.setChecked(
-                bool(getattr(cfg, "scheduled_wait_manual_completion", True))
-            )
+    if hasattr(panel, "scheduled_ai_review_card"):
+        panel.scheduled_ai_review_card.apply_config(cfg)
     with QSignalBlocker(panel.answer_datetime_card):
         panel.answer_datetime_card.setDateTimeWindow(tuple(cfg.answer_datetime_window or ("", "")))
     source = normalize_proxy_source(str(cfg.proxy_source or "default"))

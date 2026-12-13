@@ -192,19 +192,24 @@ async def acall_chat_completions(
     question: str,
     system_prompt: str,
     request_timeout: int = _AI_REQUEST_TIMEOUT_SECONDS,
+    *,
+    raw_user_message: bool = False,
+    max_tokens: int = 200,
+    temperature: float = 0.7,
 ) -> str:
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {api_key}",
     }
+    user_content = question if raw_user_message else f"请简短回答这个问卷问题：{question}"
     payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"请简短回答这个问卷问题：{question}"},
+            {"role": "user", "content": user_content},
         ],
-        "max_tokens": 200,
-        "temperature": 0.7,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
     }
 
     async def request():
@@ -228,17 +233,22 @@ async def acall_responses_api(
     question: str,
     system_prompt: str,
     request_timeout: int = _AI_REQUEST_TIMEOUT_SECONDS,
+    *,
+    raw_user_message: bool = False,
+    max_tokens: int = 200,
+    temperature: float = 0.7,
 ) -> str:
     headers = {
         "Content-Type": "application/json",
         "Authorization": f"Bearer {api_key}",
     }
+    user_input = question if raw_user_message else f"请简短回答这个问卷问题：{question}"
     payload = {
         "model": model,
         "instructions": system_prompt,
-        "input": f"请简短回答这个问卷问题：{question}",
-        "max_output_tokens": 200,
-        "temperature": 0.7,
+        "input": user_input,
+        "max_output_tokens": max_tokens,
+        "temperature": temperature,
     }
 
     async def request():

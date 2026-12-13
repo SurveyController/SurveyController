@@ -5,6 +5,8 @@ from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QWidget
 
 from software.core.config.schema import RuntimeConfig
+from software.core.scheduled_ai_review import resolve_scheduled_ai_config
+from software.integrations.ai.settings import get_ai_readiness_error
 from software.providers.common import (
     SURVEY_PROVIDER_CREDAMO,
     SURVEY_PROVIDER_QQ,
@@ -239,6 +241,26 @@ class DashboardPage(
             return
         self.workbench_state.update_settings(scheduled_prefill_rules=rules)
         base_config = self.workbench_state.snapshot()
+        if getattr(base_config, "scheduled_ai_review_enabled", False):
+            review_card = getattr(self.run_setup_panel, "scheduled_ai_review_card", None)
+            if review_card is not None and hasattr(review_card, "update_config"):
+                review_card.update_config(base_config)
+                self.workbench_state.update_settings(
+                    scheduled_ai_review_enabled=base_config.scheduled_ai_review_enabled,
+                    scheduled_wait_manual_completion=base_config.scheduled_wait_manual_completion,
+                    ai_mode=base_config.ai_mode,
+                    ai_config_mode=base_config.ai_config_mode,
+                    ai_provider=base_config.ai_provider,
+                    ai_api_key=base_config.ai_api_key,
+                    ai_base_url=base_config.ai_base_url,
+                    ai_api_protocol=base_config.ai_api_protocol,
+                    ai_model=base_config.ai_model,
+                    scheduled_ai_review_system_prompt=base_config.scheduled_ai_review_system_prompt,
+                )
+            readiness_error = get_ai_readiness_error(resolve_scheduled_ai_config(base_config))
+            if readiness_error:
+                self._toast(f"AI 复核配置不完整：{readiness_error}", "warning", duration=3000)
+                return
         started = self.controller.start_scheduled_submit(
             url=url,
             opens_at=context.get("opens_at") or "",

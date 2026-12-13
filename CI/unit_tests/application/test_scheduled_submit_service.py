@@ -589,3 +589,112 @@ def test_scheduled_submit_manual_completion_deducts_elapsed_answer_duration(monk
     assert service.submit_manual_completion(entries, skip_answer_duration=False) is True
     assert len(started_configs) == 1
     assert started_configs[0].answer_duration == (4, 14)
+
+
+def test_scheduled_submit_ai_review_fills_unmatched_and_submits_without_manual_prompt():
+    from software.core.scheduled_ai_review import (
+        ScheduledAIReviewAnswer,
+        ScheduledAIReviewResult,
+    )
+
+    opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
+    definition = _make_definition()
+    engine = _SequenceParseEngine([ProviderParseResult(provider="wjx", definition=definition)])
+    store = RunStateStore()
+    started_configs: list[RuntimeConfig] = []
+    events: list[dict[str, Any]] = []
+    submitted_event = threading.Event()
+    review_calls: list[dict[str, Any]] = []
+
+    def fake_reviewer(**kwargs: Any) -> ScheduledAIReviewResult:
+        review_calls.append(kwargs)
+        return ScheduledAIReviewResult(
+            approved=True,
+            summary="AI 已补全第2题并复核通过",
+            answers=(ScheduledAIReviewAnswer(question_num=2, answer="技术部"),),
+        )
+
+    service = ScheduledSubmitService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        start_run_callback=lambda cfg: (started_configs.append(cfg), submitted_event.set()),
+        emit_event=lambda ev: events.append(ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)),
+        dispatch_async=lambda cb: cb(),
+        lead_probe_seconds=1.0,
+        probe_interval_seconds=0.05,
+        wait_tick_seconds=0.05,
+        ai_reviewer=fake_reviewer,
+    )
+
+    assert service.start(
+        url="https://v.wjx.cn/vm/demo1.aspx",
+        opens_at=opens_at,
+        server_offset_seconds=0.0,
+        rules=[{"keyword": "姓名", "answer": "张三"}],
+        base_config=RuntimeConfig(
+            url="https://v.wjx.cn/vm/demo1.aspx",
+            scheduled_ai_review_enabled=True,
+            scheduled_wait_manual_completion=False,
+        ),
+    )
+    assert submitted_event.wait(timeout=3.0)
+    assert len(review_calls) == 1
+    assert len(started_configs) == 1
+    assert started_configs[0].question_entries[1].custom_weights == [0.0, 100.0]
+    assert not any(ev.get("type") == "scheduled_manual_completion_required" for ev in events)
+
+
+def test_scheduled_submit_ai_review_reject_fails_without_opening_manual_dialog():
+    from software.core.scheduled_ai_review import (
+        ScheduledAIReviewIssue,
+        ScheduledAIReviewResult,
+    )
+
+    opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
+    definition = _make_definition()
+    engine = _SequenceParseEngine([ProviderParseResult(provider="wjx", definition=definition)])
+    store = RunStateStore()
+    started_configs: list[RuntimeConfig] = []
+    events: list[dict[str, Any]] = []
+    failed_event = threading.Event()
+
+    def _on_event(ev: Any) -> None:
+        payload = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+        events.append(payload)
+        if payload.get("type") == "run_failed":
+            failed_event.set()
+
+    service = ScheduledSubmitService(
+        async_engine_client=cast(Any, engine),
+        state_store=store,
+        start_run_callback=started_configs.append,
+        emit_event=_on_event,
+        dispatch_async=lambda cb: cb(),
+        lead_probe_seconds=1.0,
+        probe_interval_seconds=0.05,
+        wait_tick_seconds=0.05,
+        ai_reviewer=lambda **_kwargs: ScheduledAIReviewResult(
+            approved=False,
+            summary="存在明显错配",
+            issues=(ScheduledAIReviewIssue(question_num=2, reason="与预期选项不符"),),
+        ),
+    )
+
+    assert service.start(
+        url="https://v.wjx.cn/vm/demo1.aspx",
+        opens_at=opens_at,
+        server_offset_seconds=0.0,
+        rules=[
+            {"keyword": "姓名", "answer": "张三"},
+            {"keyword": "第一志愿", "answer": "技术部"},
+        ],
+        base_config=RuntimeConfig(
+            url="https://v.wjx.cn/vm/demo1.aspx",
+            scheduled_ai_review_enabled=True,
+            scheduled_wait_manual_completion=True,
+        ),
+    )
+    assert failed_event.wait(timeout=3.0)
+    assert started_configs == []
+    assert not any(ev.get("type") == "scheduled_manual_completion_required" for ev in events)
+    assert any("AI 复核未通过" in str(ev.get("detail") or "") for ev in events)

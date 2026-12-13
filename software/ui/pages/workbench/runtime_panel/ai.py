@@ -21,9 +21,17 @@ from qfluentwidgets import (
 
 from software.application.ports import AiSettingsPort
 from software.core.config.schema import RuntimeConfig
+from software.integrations.ai.settings import UI_AI_PROTOCOLS
 from software.logging.log_utils import log_suppressed_exception
 from software.ui.helpers.message_bar import InfoBar
 from software.ui.workers.ai_test_worker import ai_test_result
+
+
+def normalize_ui_ai_protocol(value: Any) -> str:
+    raw = str(value or "").strip().lower()
+    if raw == "responses":
+        return "responses"
+    return "chat_completions"
 
 
 class AIPromptSettingCard(ExpandGroupSettingCard):
@@ -73,10 +81,10 @@ class RuntimeAISection(QObject):
             {
                 "ai_mode": "provider",
                 "ai_config_mode": "override",
-                "ai_provider": str(self.ai_provider_combo.currentData() or "custom"),
+                "ai_provider": "custom",
                 "ai_api_key": self.ai_apikey_edit.text().strip(),
                 "ai_base_url": self.ai_baseurl_edit.text().strip(),
-                "ai_api_protocol": "auto",
+                "ai_api_protocol": self._get_current_protocol_value(),
                 "ai_model": self._get_current_model_value(),
                 "ai_system_prompt": self._ai_system_prompt,
             }
@@ -110,18 +118,17 @@ class RuntimeAISection(QObject):
     def _build_ui(self, ai_config):
         self.ai_provider_card = SettingCard(
             FluentIcon.CLOUD,
-            "AI 服务提供商",
+            "AI 供应商协议",
             "",
             self.group,
         )
         self.ai_provider_combo = ComboBox(self.ai_provider_card)
-        self.ai_provider_combo.setMinimumWidth(200)
-        for key, provider in self._ai_settings.providers.items():
-            self.ai_provider_combo.addItem(provider.get("label", key), userData=key)
-        saved_provider = ai_config.get("provider") or "custom"
-        if saved_provider not in self._ai_settings.providers:
-            saved_provider = "custom"
-        idx = self.ai_provider_combo.findData(saved_provider)
+        self.ai_protocol_combo = self.ai_provider_combo
+        self.ai_provider_combo.setMinimumWidth(260)
+        for protocol_key, label in UI_AI_PROTOCOLS:
+            self.ai_provider_combo.addItem(label, userData=protocol_key)
+        saved_protocol = normalize_ui_ai_protocol(ai_config.get("api_protocol"))
+        idx = self.ai_provider_combo.findData(saved_protocol)
         if idx >= 0:
             self.ai_provider_combo.setCurrentIndex(idx)
         self.ai_provider_card.hBoxLayout.addWidget(
@@ -219,11 +226,10 @@ class RuntimeAISection(QObject):
     def update_config(self, cfg: RuntimeConfig):
         cfg.ai_mode = "provider"
         cfg.ai_config_mode = "override"
-        idx = self.ai_provider_combo.currentIndex()
-        cfg.ai_provider = str(self.ai_provider_combo.itemData(idx)) if idx >= 0 else "custom"
+        cfg.ai_provider = "custom"
         cfg.ai_api_key = self.ai_apikey_edit.text().strip()
         cfg.ai_base_url = self.ai_baseurl_edit.text().strip()
-        cfg.ai_api_protocol = "auto"
+        cfg.ai_api_protocol = self._get_current_protocol_value()
         cfg.ai_model = self._get_current_model_value()
         cfg.ai_system_prompt = self._ai_system_prompt or self._ai_settings.default_system_prompt()
 
@@ -301,7 +307,7 @@ class RuntimeAISection(QObject):
 
         self._ai_loading = True
         self._set_ai_controls_blocked(True)
-        idx = self.ai_provider_combo.findData(cfg.ai_provider)
+        idx = self.ai_provider_combo.findData(normalize_ui_ai_protocol(cfg.ai_api_protocol))
         if idx >= 0:
             self.ai_provider_combo.setCurrentIndex(idx)
         else:
@@ -321,11 +327,15 @@ class RuntimeAISection(QObject):
 
         if self._ai_loading:
             return
-        idx = self.ai_provider_combo.currentIndex()
-        provider_key = str(self.ai_provider_combo.itemData(idx)) if idx >= 0 else "custom"
-        self._ai_settings.save_settings(provider=provider_key)
+        protocol_key = self._get_current_protocol_value()
+        self._ai_settings.save_settings(provider="custom", api_protocol=protocol_key)
         self._emit_configuration()
         self._update_ai_visibility()
+
+    def _get_current_protocol_value(self) -> str:
+        idx = self.ai_provider_combo.currentIndex()
+        raw = self.ai_provider_combo.itemData(idx) if idx >= 0 else "chat_completions"
+        return normalize_ui_ai_protocol(raw)
 
     def _on_ai_apikey_changed(self):
 
@@ -366,9 +376,10 @@ class RuntimeAISection(QObject):
         if self._ai_test_future is not None and not self._ai_test_future.done():
             return
         self._ai_settings.save_settings(
+            provider="custom",
             api_key=self.ai_apikey_edit.text(),
             base_url=self.ai_baseurl_edit.text(),
-            api_protocol="auto",
+            api_protocol=self._get_current_protocol_value(),
             model=self._get_current_model_value(),
             system_prompt=self._ai_system_prompt,
         )

@@ -14,18 +14,23 @@ AI_PROVIDERS = {
 
 CUSTOM_API_PROTOCOLS = {
     "auto": {
-        "label": "自动识别（推荐）",
+        "label": "自动识别（兼容旧配置）",
         "description": "自动识别完整端点；只填 /v1 时自动尝试兼容协议",
     },
     "chat_completions": {
-        "label": "Chat Completions",
+        "label": "OpenAI Chat Completions 协议",
         "description": "兼容 /chat/completions 协议",
     },
     "responses": {
-        "label": "Responses",
+        "label": "OpenAI Responses 协议",
         "description": "兼容 /responses 协议",
     },
 }
+
+UI_AI_PROTOCOLS: tuple[tuple[str, str], ...] = (
+    ("chat_completions", "OpenAI Chat Completions 协议"),
+    ("responses", "OpenAI Responses 协议"),
+)
 
 AI_MODE_PROVIDER = "provider"
 
@@ -73,6 +78,7 @@ __all__ = [
     "DEFAULT_SYSTEM_PROMPT_PROVIDER",
     "QUESTION_TYPE_FILL",
     "QUESTION_TYPE_MULTI",
+    "UI_AI_PROTOCOLS",
     "_normalize_custom_api_protocol",
     "configure_ai_settings_store",
     "get_ai_readiness_error",

@@ -143,18 +143,57 @@ def test_run_setup_panel_scheduled_mode_hides_target_and_threads(qtbot):
     assert panel.thread_card.isHidden() is True
     assert panel.interval_row_widget.isHidden() is True
     assert panel.quality_group.isHidden() is True
-    assert panel.scheduled_manual_card.isHidden() is False
+    assert panel.ai_section.ai_provider_card.titleLabel.text() == "AI 供应商协议"
+    assert [
+        (
+            panel.ai_section.ai_provider_combo.itemText(i),
+            panel.ai_section.ai_provider_combo.itemData(i),
+        )
+        for i in range(panel.ai_section.ai_provider_combo.count())
+    ] == [
+        ("OpenAI Chat Completions 协议", "chat_completions"),
+        ("OpenAI Responses 协议", "responses"),
+    ]
+
+    assert panel.scheduled_ai_review_card.isHidden() is False
+    assert panel.scheduled_ai_review_card.current_mode() == "manual"
+    assert panel.scheduled_ai_review_card.isExpand is False
+    assert panel.ai_section_container.isHidden() is True
     assert panel.start_btn.text() == "开始定时等待并自动提交"
 
-    panel.scheduled_manual_switch.setChecked(False)
-    assert any(u.get("scheduled_wait_manual_completion") is False for u in state.updates)
+    panel.scheduled_ai_review_card.set_mode("ai")
+    assert state.snapshot().scheduled_ai_review_enabled is True
+    assert state.snapshot().scheduled_wait_manual_completion is False
+    assert panel.scheduled_ai_review_card.isExpand is True
+    assert panel.ai_section_container.isHidden() is True
+
+    responses_idx = panel.scheduled_ai_review_card.protocolCombo.findData("responses")
+    assert responses_idx >= 0
+    panel.scheduled_ai_review_card.protocolCombo.setCurrentIndex(responses_idx)
+    assert any(u.get("ai_api_protocol") == "responses" for u in state.updates)
+
+    panel.scheduled_ai_review_card.baseUrlEdit.setText("https://api.example.com/v1")
+    panel.scheduled_ai_review_card.baseUrlEdit.editingFinished.emit()
+    panel.scheduled_ai_review_card.modelEdit.setText("demo-model")
+    panel.scheduled_ai_review_card.modelEdit.editingFinished.emit()
+    panel.scheduled_ai_review_card.promptEdit.setPlainText("自定义定时复核提示词")
+    assert state.snapshot().ai_base_url == "https://api.example.com/v1"
+    assert state.snapshot().ai_model == "demo-model"
+    assert state.snapshot().ai_api_protocol == "responses"
+    assert state.snapshot().scheduled_ai_review_system_prompt == "自定义定时复核提示词"
+
+    panel.scheduled_ai_review_card.set_mode("manual")
+    assert state.snapshot().scheduled_ai_review_enabled is False
+    assert state.snapshot().scheduled_wait_manual_completion is True
+    assert panel.scheduled_ai_review_card.isExpand is False
+    assert panel.ai_section_container.isHidden() is True
 
     panel.set_scheduled_mode(False)
     assert panel.target_card.isHidden() is False
     assert panel.thread_card.isHidden() is False
     assert panel.interval_row_widget.isHidden() is False
     assert panel.quality_group.isHidden() is False
-    assert panel.scheduled_manual_card.isHidden() is True
+    assert panel.scheduled_ai_review_card.isHidden() is True
     assert panel.start_btn.text() == "开始执行"
 
 

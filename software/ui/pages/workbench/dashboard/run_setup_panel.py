@@ -38,6 +38,9 @@ if TYPE_CHECKING:
     )
     from software.ui.pages.workbench.runtime_panel.duration_cards import DurationTimePicker
     from software.ui.pages.workbench.runtime_panel.random_ip_card import RandomIPSettingCard
+    from software.ui.pages.workbench.runtime_panel.scheduled_ai_review_card import (
+        ScheduledAIReviewSettingCard,
+    )
     from software.ui.widgets.no_wheel import NoWheelSpinBox
     from software.ui.widgets.ratio_slider import RatioSlider
     from software.ui.widgets.setting_cards import SliderSettingCard
@@ -60,8 +63,7 @@ class DashboardRunSetupPanel(QWidget):
     interval_end_picker: DurationTimePicker
     duration_start_picker: DurationTimePicker
     duration_end_picker: DurationTimePicker
-    scheduled_manual_card: SettingCard
-    scheduled_manual_switch: SwitchButton
+    scheduled_ai_review_card: ScheduledAIReviewSettingCard
     answer_datetime_card: AnswerDateTimeWindowSettingCard
     random_ip_card: RandomIPSettingCard
     random_ip_switch: SwitchButton
@@ -127,7 +129,9 @@ class DashboardRunSetupPanel(QWidget):
         self.interval_end_picker.timeChanged.connect(self._on_interval_changed)
         self.duration_start_picker.timeChanged.connect(self._on_duration_changed)
         self.duration_end_picker.timeChanged.connect(self._on_duration_changed)
-        self.scheduled_manual_switch.checkedChanged.connect(self._on_scheduled_manual_toggled)
+        self.scheduled_ai_review_card.modeChanged.connect(
+            self._on_scheduled_completion_mode_changed
+        )
         self.answer_datetime_card.datetimeWindowChanged.connect(self._on_answer_datetime_changed)
 
         self.ua_switch.checkedChanged.connect(self._on_ua_switch_changed)
@@ -135,6 +139,9 @@ class DashboardRunSetupPanel(QWidget):
         self.reliability_switch.checkedChanged.connect(self._on_reliability_toggled)
         self.alpha_edit.editingFinished.connect(self._on_alpha_finished)
         self.ai_section.configurationChanged.connect(
+            lambda changes: self.dashboard.workbench_state.update_settings(**changes)
+        )
+        self.scheduled_ai_review_card.configurationChanged.connect(
             lambda changes: self.dashboard.workbench_state.update_settings(**changes)
         )
 
@@ -222,7 +229,8 @@ class DashboardRunSetupPanel(QWidget):
             self.interval_row_widget.setVisible(False)
             self.timing_card.card.setContent("配置单份问卷的作答时长（可设为 0 秒立即提交）")
             self.timing_card.setExpand(True)
-            self.scheduled_manual_card.setVisible(True)
+            self.scheduled_ai_review_card.setVisible(True)
+            self.scheduled_ai_review_card.apply_config(self.dashboard.workbench_state.snapshot())
             self.answer_datetime_card.setVisible(False)
             self.quality_group.setVisible(False)
             self.ai_section_container.setVisible(False)
@@ -233,15 +241,17 @@ class DashboardRunSetupPanel(QWidget):
             self.thread_card.setVisible(True)
             self.interval_row_widget.setVisible(True)
             self.timing_card.card.setContent("配置提交间隔与单份问卷作答时长")
-            self.scheduled_manual_card.setVisible(False)
+            self.scheduled_ai_review_card.setVisible(False)
             self.quality_group.setVisible(True)
             self.back_btn.setToolTip("返回修改题目配置")
             self.start_btn.setText("开始执行")
             self._refresh_conditional_sections()
 
-    def _on_scheduled_manual_toggled(self, checked: bool) -> None:
+    def _on_scheduled_completion_mode_changed(self, mode: str) -> None:
+        is_ai = mode == "ai"
         self.dashboard.workbench_state.update_settings(
-            scheduled_wait_manual_completion=bool(checked)
+            scheduled_ai_review_enabled=is_ai,
+            scheduled_wait_manual_completion=not is_ai,
         )
 
     def set_reverse_fill_mode(self, enabled: bool, target_num: int = 0) -> None:

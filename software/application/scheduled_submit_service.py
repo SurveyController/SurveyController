@@ -18,6 +18,11 @@ from software.application.ports import RuntimeEnginePort
 from software.application.run_state_store import RunStateStore
 from software.core.config.schema import RuntimeConfig
 from software.core.engine.failure_reason import FailureReason
+from software.core.scheduled_ai_review import (
+    ScheduledAIReviewResult,
+    apply_ai_review_to_entries_and_report,
+    review_scheduled_prefill,
+)
 from software.core.scheduled_prefill import (
     ScheduledPrefillMatchReport,
     apply_prefill_rules_to_survey,
@@ -84,12 +89,14 @@ class ScheduledSubmitService:
         probe_interval_seconds: float = _DEFAULT_PROBE_INTERVAL_SECONDS,
         probe_timeout_after_open_seconds: float = _DEFAULT_PROBE_TIMEOUT_AFTER_OPEN_SECONDS,
         wait_tick_seconds: float = _DEFAULT_WAIT_TICK_SECONDS,
+        ai_reviewer: Callable[..., ScheduledAIReviewResult] | None = None,
     ) -> None:
         self._async_engine_client = async_engine_client
         self._state_store = state_store
         self._start_run_callback = start_run_callback
         self._emit_event = emit_event
         self._dispatch_async = dispatch_async
+        self._ai_reviewer = ai_reviewer or review_scheduled_prefill
         self._lead_probe_seconds = max(0.0, float(lead_probe_seconds))
         self._probe_interval_seconds = max(0.05, float(probe_interval_seconds))
         self._probe_timeout_after_open_seconds = max(5.0, float(probe_timeout_after_open_seconds))
@@ -420,7 +427,59 @@ class ScheduledSubmitService:
             return
 
         self._log_matches(report)
-        if report.pending_items and base_config.scheduled_wait_manual_completion:
+        if base_config.scheduled_ai_review_enabled:
+            if stop_event.is_set():
+                return
+            self._dispatch_runtime_patch(
+                {
+                    "phase": "scheduled_waiting",
+                    "running": True,
+                    "scheduled": {
+                        "active": True,
+                        "opens_at": "",
+                        "remaining_seconds": 0.0,
+                        "stage": "ai_reviewing",
+                        "status_text": "问卷已开放，正在进行 AI 预填与复核...",
+                    },
+                },
+                generation=generation,
+            )
+            try:
+                review = self._ai_reviewer(
+                    survey_title=str(definition.title or base_config.survey_title or ""),
+                    questions_info=questions_info,
+                    entries=entries,
+                    report=report,
+                    rules=rules,
+                    base_config=base_config,
+                )
+            except Exception as exc:
+                logging.exception("定时预约 AI 预填与复核失败")
+                self._fail(generation, f"AI 预填与复核失败，已中止自动提交：{exc}")
+                return
+            if stop_event.is_set():
+                return
+            report = apply_ai_review_to_entries_and_report(questions_info, entries, report, review)
+            if not review.approved:
+                logging.warning(
+                    "定时预约 AI 复核未通过 | summary=%s | issues=%s",
+                    review.summary,
+                    [(issue.question_num, issue.reason) for issue in review.issues],
+                )
+                detail = review.summary or "；".join(
+                    f"第{issue.question_num}题（{issue.reason}）" for issue in review.issues
+                )
+                self._fail(
+                    generation,
+                    f"AI 复核未通过，已中止自动提交：{detail or '请检查预填结果'}",
+                )
+                return
+            logging.info(
+                "定时预约 AI 预填与复核通过 | summary=%s | answers=%s",
+                review.summary or "全部复核通过",
+                len(review.answers),
+            )
+        elif report.pending_items and base_config.scheduled_wait_manual_completion:
             pending = _PendingCompletion(
                 generation=generation,
                 url=url,
