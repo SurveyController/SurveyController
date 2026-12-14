@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from hashlib import sha1
-from typing import Any
 
+from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.core.config.codec import (
@@ -15,7 +15,7 @@ from software.core.config.codec import (
 from software.core.config.schema import RuntimeConfig
 
 
-def question_id(question: Any) -> str:
+def question_id(question: SurveyQuestionMeta | QuestionEntry) -> str:
     stored = str(getattr(question, "question_id", "") or "").strip()
     if stored:
         return stored
@@ -47,7 +47,7 @@ def question_id(question: Any) -> str:
 def prepare_run_config(
     config: RuntimeConfig,
     *,
-    question_entries: Iterable[Any] | None = None,
+    question_entries: Iterable[QuestionEntry] | None = None,
     questions_info: Iterable[SurveyQuestionMeta] | None = None,
 ) -> RuntimeConfig:
     snapshot = build_runtime_config_snapshot(

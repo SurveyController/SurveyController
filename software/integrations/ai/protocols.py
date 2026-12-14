@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable
-from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 import software.network.http as http_client
 
@@ -57,7 +56,7 @@ def _path_endswith(path: str, suffix: str) -> bool:
     return (path or "").rstrip("/").lower().endswith(suffix)
 
 
-def _replace_path_suffix(parts: Any, suffix: str) -> str:
+def _replace_path_suffix(parts: SplitResult, suffix: str) -> str:
     return urlunsplit(
         (
             parts.scheme,
@@ -91,7 +90,7 @@ def _is_endpoint_mismatch_error(exc: Exception) -> bool:
     return any(marker in message for marker in _ENDPOINT_MISMATCH_MARKERS)
 
 
-def _extract_text_parts(content: Any) -> Iterable[str]:
+def _extract_text_parts(content: object) -> Iterable[str]:
     if isinstance(content, str):
         if text := content.strip():
             yield text
@@ -109,7 +108,7 @@ def _extract_text_parts(content: Any) -> Iterable[str]:
                 yield text
 
 
-def _extract_chat_completion_text(data: dict[str, Any]) -> str:
+def _extract_chat_completion_text(data: Mapping[str, object]) -> str:
     choices = data.get("choices")
     if not isinstance(choices, list) or not choices:
         raise RuntimeError("API 返回中缺少 choices")
@@ -120,7 +119,7 @@ def _extract_chat_completion_text(data: dict[str, Any]) -> str:
     raise RuntimeError("API 返回内容为空")
 
 
-def _extract_responses_text(data: dict[str, Any]) -> str:
+def _extract_responses_text(data: Mapping[str, object]) -> str:
     if top_level_text := str(data.get("output_text") or "").strip():
         return top_level_text
     output = data.get("output")
@@ -169,9 +168,9 @@ async def _acall_ai_protocol(
     request_name: str,
     url: str,
     api_key: str,
-    payload: dict[str, Any],
+    payload: Mapping[str, object],
     request_timeout: int,
-    extractor: Callable[[dict[str, Any]], str],
+    extractor: Callable[[Mapping[str, object]], str],
 ) -> str:
     headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
 

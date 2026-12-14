@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
-
 from surveycore.credamo.provider.parser import (
     CredamoParseError,
     _attach_credamo_logic,
@@ -25,7 +23,7 @@ from .http_runtime import (
 )
 
 
-async def parse_credamo_survey(url: str) -> tuple[list[dict[str, Any]], str]:
+async def parse_credamo_survey(url: str) -> tuple[list[dict[str, object]], str]:
     origin = _origin_from_url(url)
     short_url = _noauth_short_url(_short_url_from_url(url))
     headers = _request_headers(origin=origin, short_url=short_url, user_agent=DEFAULT_USER_AGENT)
@@ -35,7 +33,7 @@ async def parse_credamo_survey(url: str) -> tuple[list[dict[str, Any]], str]:
         )
 
     raw_by_num = _numbered_raw_questions(_iter_raw_questions(detail_data))
-    questions: list[dict[str, Any]] = []
+    questions: list[dict[str, object]] = []
     for num, raw_question in raw_by_num.items():
         normalized = _normalize_question(
             _raw_to_normalized_input(raw_question, fallback_num=num), fallback_num=num

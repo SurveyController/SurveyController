@@ -3,15 +3,26 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Protocol, TypedDict, Unpack
 
 import httpx
 from surveycore.core.engine.stop_signal import StopSignalLike
+
+from .client_policy import RequestOptions
 
 _SUBMISSION_TIMEOUT = httpx.Timeout(30, read=45)
 _SUBMISSION_RETRIES = 3
 _CONNECTION_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError, httpx.PoolTimeout)
 _RETRYABLE_ERRORS = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
+
+
+class TraceRequest(Protocol):
+    @property
+    def method(self) -> bytes: ...
+
+
+class TraceInfo(TypedDict):
+    request: TraceRequest
 
 
 class SubmissionConnectionError(httpx.TransportError):
@@ -27,7 +38,7 @@ async def post_submission(
     *,
     stop_signal: StopSignalLike | None = None,
     proxy_expire_ts: float | None = None,
-    **kwargs: Any,
+    **kwargs: Unpack[RequestOptions],
 ) -> httpx.Response:
     try:
         return await _post_once(post, url, **kwargs)
@@ -51,12 +62,12 @@ async def post_submission(
 
 
 async def _post_once(
-    post: Callable[..., Awaitable[httpx.Response]], url: str, **kwargs: Any
+    post: Callable[..., Awaitable[httpx.Response]], url: str, **kwargs: Unpack[RequestOptions]
 ) -> httpx.Response:
     request_started = False
     proxy_connect_started = False
 
-    async def trace(event: str, info: dict[str, Any]) -> None:
+    async def trace(event: str, info: TraceInfo) -> None:
         nonlocal request_started, proxy_connect_started
         if event.endswith(".send_request_headers.started"):
             if info["request"].method == b"CONNECT":

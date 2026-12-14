@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import cast
 
 from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QRectF, QSize, Qt
 from PySide6.QtGui import QPainter, QTextDocument
@@ -21,7 +21,7 @@ SEARCH_RESULT_DETAIL_ROLE = SEARCH_RESULT_INDEX_ROLE + 2
 
 class QuestionSearchCompleterDelegate(ListItemDelegate):
     def __init__(self, parent: QAbstractItemView) -> None:
-        super().__init__(cast(QListView, cast(Any, parent)))
+        super().__init__(cast(QListView, parent))
 
     def _build_document(
         self,
@@ -57,21 +57,19 @@ class QuestionSearchCompleterDelegate(ListItemDelegate):
         option: QStyleOptionViewItem,
         index: QModelIndex | QPersistentModelIndex,
     ) -> None:
-        option_view = cast(Any, option)
         option_copy = QStyleOptionViewItem(option)
-        self.initStyleOption(option_copy, cast(QModelIndex, cast(Any, index)))
-        option_copy_any = cast(Any, option_copy)
-        option_copy_any.text = ""
+        self.initStyleOption(option_copy, cast(QModelIndex, index))
+        option_copy.text = ""
 
-        widget = option_view.widget
+        widget = option.widget
         style = widget.style() if widget is not None else QApplication.style()
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, option_copy, painter, widget)
 
-        text_rect = option_view.rect.adjusted(12, 8, -12, -8)
+        text_rect = option.rect.adjusted(12, 8, -12, -8)
         document = self._build_document(
             index,
             text_rect.width(),
-            bool(option_view.state & QStyle.StateFlag.State_Selected),
+            bool(option.state & QStyle.StateFlag.State_Selected),
         )
 
         painter.save()
@@ -84,8 +82,7 @@ class QuestionSearchCompleterDelegate(ListItemDelegate):
         option: QStyleOptionViewItem,
         index: QModelIndex | QPersistentModelIndex,
     ) -> QSize:
-        option_view = cast(Any, option)
-        width = option_view.rect.width() or 480
+        width = option.rect.width() or 480
         document = self._build_document(index, width, False)
         return QSize(width, max(44, int(document.size().height()) + 16))
 

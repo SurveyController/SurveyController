@@ -3,9 +3,9 @@ from __future__ import annotations
 import contextlib
 import logging
 from concurrent.futures import Future
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, Signal, SignalInstance
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
     ComboBox,
@@ -21,6 +21,10 @@ from qfluentwidgets import (
 )
 
 from software.application.ports import AiSettingsPort
+
+if TYPE_CHECKING:
+    from software.ui.pages.workbench.dashboard.page import DashboardPage
+
 from software.core.config.schema import RuntimeConfig
 from software.integrations.ai.settings import UI_AI_PROTOCOLS
 from software.logging.log_utils import log_suppressed_exception
@@ -76,11 +80,13 @@ def resolve_ai_fields(cfg: RuntimeConfig, ai_settings: AiSettingsPort) -> dict[s
 
 
 class AIConnectionTestHelper:
-    def __init__(self, owner: QWidget, ai_settings: AiSettingsPort, finished_signal: Any) -> None:
+    def __init__(
+        self, owner: DashboardPage, ai_settings: AiSettingsPort, finished_signal: SignalInstance
+    ) -> None:
         self._owner = owner
         self._ai_settings = ai_settings
         self._finished_signal = finished_signal
-        self._future: Future[Any] | None = None
+        self._future: Future[str] | None = None
         self._current_infobar: InfoBar | None = None
 
     def show_infobar(self, message: str, *, success: bool = True, duration: int = 2000) -> None:
@@ -103,7 +109,7 @@ class AIConnectionTestHelper:
         self._ai_settings.save_settings(provider="custom", **save_kwargs)
         set_loading(True)
         try:
-            runtime_engine = cast(Any, self._owner).controller._async_engine_client
+            runtime_engine = self._owner.controller._async_engine_client
             future = runtime_engine.submit_ui_task(
                 "ai_test_connection",
                 self._ai_settings.test_connection,
@@ -114,7 +120,7 @@ class AIConnectionTestHelper:
         self._future = future
         future.add_done_callback(self._on_future_done)
 
-    def _on_future_done(self, future: Future[Any]) -> None:
+    def _on_future_done(self, future: Future[str]) -> None:
         try:
             outcome = ai_test_result(result=str(future.result() or ""))
         except Exception as exc:
@@ -172,7 +178,7 @@ class RuntimeAISection(QObject):
     def __init__(
         self,
         parent_view: QWidget,
-        owner: QWidget,
+        owner: DashboardPage,
         *,
         ai_settings: AiSettingsPort,
     ):

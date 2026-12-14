@@ -5,7 +5,6 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
 
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
@@ -59,7 +58,7 @@ class ScheduledAIReviewIssue:
 @dataclass(frozen=True)
 class ScheduledAIReviewAnswer:
     question_num: int
-    answer: Any
+    answer: str | float | list[str | float]
 
 
 @dataclass(frozen=True)
@@ -82,7 +81,7 @@ def resolve_scheduled_ai_review_prompt(base_config: RuntimeConfig) -> str:
     )
 
 
-def resolve_scheduled_ai_config(base_config: RuntimeConfig) -> dict[str, Any]:
+def resolve_scheduled_ai_config(base_config: RuntimeConfig) -> dict[str, str]:
     stored = get_ai_settings()
     use_override = getattr(base_config, "ai_config_mode", "inherit") == "override"
 
@@ -134,7 +133,7 @@ def build_scheduled_ai_review_payload(
     questions_info: Sequence[SurveyQuestionMeta],
     entries: Sequence[QuestionEntry],
     report: ScheduledPrefillMatchReport,
-    rules: Sequence[Mapping[str, Any]] = (),
+    rules: Sequence[Mapping[str, str]] = (),
 ) -> str:
     question_by_num = {int(q.num or 0): q for q in questions_info}
     item_by_num = {int(item.question_num): item for item in report.items}
@@ -196,7 +195,7 @@ def build_scheduled_ai_review_payload(
     return "\n".join(lines)
 
 
-def _extract_json_object(raw_text: str) -> dict[str, Any]:
+def _extract_json_object(raw_text: str) -> dict[str, object]:
     text = str(raw_text or "").strip()
     if not text:
         raise ValueError("AI 复核返回内容为空")
@@ -214,12 +213,13 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
             raise ValueError(f"AI 复核返回 JSON 解析失败：{exc}") from exc
     if not isinstance(parsed, dict):
         raise ValueError("AI 复核返回必须是 JSON 对象")
-    return parsed
+    return dict(parsed)
 
 
-def _parse_question_num(item: Mapping[str, Any]) -> int:
+def _parse_question_num(item: Mapping[str, object]) -> int:
     try:
-        return int(item.get("question_num") or 0)
+        value = item.get("question_num")
+        return int(value or 0) if isinstance(value, str | int | float) else 0
     except TypeError, ValueError:
         return 0
 
@@ -267,7 +267,7 @@ def parse_scheduled_ai_review_response(raw_text: str) -> ScheduledAIReviewResult
 
 
 def _apply_single_ai_answer(
-    question: SurveyQuestionMeta, entry: QuestionEntry, raw_answer: Any
+    question: SurveyQuestionMeta, entry: QuestionEntry, raw_answer: str | float | list[str | float]
 ) -> tuple[bool, str, str]:
     q_type = str(entry.question_type or "")
     option_texts = [str(item or "") for item in (question.option_texts or ())]
@@ -449,7 +449,7 @@ async def areview_scheduled_prefill(
     questions_info: Sequence[SurveyQuestionMeta],
     entries: Sequence[QuestionEntry],
     report: ScheduledPrefillMatchReport,
-    rules: Sequence[Mapping[str, Any]],
+    rules: Sequence[Mapping[str, str]],
     base_config: RuntimeConfig,
 ) -> ScheduledAIReviewResult:
     raw_text = await acall_ai_completion(
@@ -474,7 +474,7 @@ def review_scheduled_prefill(
     questions_info: Sequence[SurveyQuestionMeta],
     entries: Sequence[QuestionEntry],
     report: ScheduledPrefillMatchReport,
-    rules: Sequence[Mapping[str, Any]],
+    rules: Sequence[Mapping[str, str]],
     base_config: RuntimeConfig,
 ) -> ScheduledAIReviewResult:
     return asyncio.run(

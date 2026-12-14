@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import LineEdit
@@ -12,18 +12,23 @@ from software.ui.widgets.no_wheel import NoWheelSlider
 from .multilevel_editor import MultilevelDropdownEditor
 from .utils import _shorten_text
 
+if TYPE_CHECKING:
+    from surveycore.core.questions.config import QuestionEntry
+
+    from .editor_types import AttachedSelectConfig, OptionFillState
+
 
 class WizardValidationHost(Protocol):
     text_random_mode_map: dict[int, str]
     text_random_int_min_edit_map: dict[int, LineEdit]
     text_random_int_max_edit_map: dict[int, LineEdit]
     multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
-    option_fill_state_map: dict[int, dict[int, dict[str, Any]]]
+    option_fill_state_map: dict[int, dict[int, OptionFillState]]
     slider_map: dict[int, list[NoWheelSlider]]
     multilevel_map: dict[int, MultilevelDropdownEditor]
     matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]]
-    attached_select_slider_map: dict[int, list[dict[str, Any]]]
-    entries: list[Any]
+    attached_select_slider_map: dict[int, list[AttachedSelectConfig]]
+    entries: list[QuestionEntry]
 
     def _format_question_label(self, idx: int) -> str: ...
     def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...

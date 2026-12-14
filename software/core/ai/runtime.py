@@ -3,7 +3,7 @@ import logging
 import re
 from collections.abc import Callable
 from enum import StrEnum
-from typing import Any, cast
+from typing import Protocol
 
 import httpx
 
@@ -133,15 +133,27 @@ async def agenerate_ai_answer(
     )
     if not cleaned:
         raise AIRuntimeError("题干为空，无法调用 AI", kind=AIErrorKind.CONFIGURATION)
-    return cast(
-        str | list[str],
-        await generate_ai_answer_with_retry(
-            cleaned, question_type=question_type, blank_count=blank_count, ctx=ctx
-        ),
+    return await generate_ai_answer_with_retry(
+        cleaned, question_type=question_type, blank_count=blank_count, ctx=ctx
     )
 
 
-def _validate_default_answer(answer: Any, question_type: str) -> str | list[str]:
+type AIAnswer = str | list[str]
+
+
+class _AIProvider(Protocol):
+    async def __call__(
+        self,
+        prompt: str,
+        /,
+        *,
+        question_type: str,
+        blank_count: int | None,
+        ctx: ExecutionState | None,
+    ) -> AIAnswer: ...
+
+
+def _validate_default_answer(answer: AIAnswer, question_type: str) -> str | list[str]:
     if question_type == "multi_fill_blank" and isinstance(answer, list):
         cleaned: list[str] = []
         for item in answer:
@@ -181,9 +193,9 @@ async def generate_ai_answer_with_retry(
     question_type: str = "fill_blank",
     blank_count: int | None = None,
     ctx: ExecutionState | None = None,
-    validate: Callable[[Any], Any] | None = None,
-    provider_call: Callable[..., Any] | None = None,
-) -> Any:
+    validate: Callable[[AIAnswer], AIAnswer] | None = None,
+    provider_call: _AIProvider | None = None,
+) -> AIAnswer:
     if not str(prompt or "").strip():
         raise AIRuntimeError("题干为空，无法调用 AI", kind=AIErrorKind.CONFIGURATION)
     last_error: Exception | None = None

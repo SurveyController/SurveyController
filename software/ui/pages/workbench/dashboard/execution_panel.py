@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
@@ -34,6 +34,10 @@ from software.ui.pages.workbench.dashboard.execution_visual_state import (
 )
 from software.ui.pages.workbench.log_panel.page import LogPage
 from software.ui.pages.workbench.shared.layout_helpers import hbox, make_button, vbox
+
+if TYPE_CHECKING:
+    from software.ui.controller.presentation import RuntimeViewDict
+    from software.ui.pages.workbench.dashboard.execution_session_grid import ThreadProgress
 
 
 class DashboardExecutionPanel(QWidget):
@@ -229,7 +233,7 @@ class DashboardExecutionPanel(QWidget):
         self.overall_indeterminate_ring.show()
         self.overall_indeterminate_ring.start()
 
-    def apply_runtime_snapshot(self, snapshot: dict[str, Any]) -> None:
+    def apply_runtime_snapshot(self, snapshot: RuntimeViewDict) -> None:
         data = snapshot or {}
         paused = bool(data.get("paused"))
         phase_code = str(data.get("phase_code") or data.get("phase") or "")
@@ -253,7 +257,7 @@ class DashboardExecutionPanel(QWidget):
             failed=failed,
         )
         self._session_grid.update(
-            {"threads": (data.get("threads") or {}).get("rows") or (), "paused": paused},
+            {"threads": (data.get("threads") or {}).get("rows") or [], "paused": paused},
             default_paused=self._paused,
         )
 
@@ -343,7 +347,7 @@ class DashboardExecutionPanel(QWidget):
         self.pause_resume_btn.setIcon(FluentIcon.PLAY if self._paused else FluentIcon.PAUSE)
         self.pause_resume_btn.setText("继续执行" if self._paused else "暂停")
 
-    def update_thread_progress(self, payload: dict[str, Any]) -> None:
+    def update_thread_progress(self, payload: ThreadProgress) -> None:
         self._session_grid.update(payload, default_paused=self._paused)
 
     def _clear_session_rows(self) -> None:

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Awaitable, Callable
-from typing import Any, NoReturn
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Concatenate, NoReturn, Protocol, TypedDict
+
+from httpx import Response
 
 import software.network.http as http_client
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
@@ -24,6 +26,45 @@ _SENSITIVE_PREVIEW_PATTERNS = (
 )
 
 
+class JsonResponse(Protocol):
+    @property
+    def headers(self) -> Mapping[str, str]: ...
+    @property
+    def text(self) -> str: ...
+    @property
+    def status_code(self) -> int: ...
+    def json(self) -> object: ...
+
+
+class ExtractRequest(TypedDict, total=False):
+    user_id: int
+    minute: int
+    pool: str
+    upstream: str
+    num: int
+    area: str
+
+
+class ProxyItem(TypedDict, total=False):
+    host: str
+    port: int
+    account: str
+    password: str
+    expire_at: str
+
+
+class ExtractResult(ProxyItem, total=False):
+    items: list[ProxyItem]
+    provider: str
+    remaining_quota: float
+    total_quota: float
+    used_quota: float
+    quota_cost: float
+    quota_cost_total: float
+    requested_count: int
+    returned_count: int
+
+
 def _build_headers(*, access_token: str = "", device_id: str = "") -> dict[str, str]:
     return {
         "Content-Type": "application/json",
@@ -33,7 +74,7 @@ def _build_headers(*, access_token: str = "", device_id: str = "") -> dict[str, 
     }
 
 
-def _preview_text(value: Any, *, limit: int = _LOG_BODY_PREVIEW_LIMIT) -> str:
+def _preview_text(value: object, *, limit: int = _LOG_BODY_PREVIEW_LIMIT) -> str:
     text = str(value or "").strip()
     if not text:
         return "<empty>"
@@ -43,18 +84,18 @@ def _preview_text(value: Any, *, limit: int = _LOG_BODY_PREVIEW_LIMIT) -> str:
     return f"{text[:limit]}...(truncated)" if len(text) > limit else text
 
 
-def _response_header_value(response: Any, header_name: str) -> str:
-    headers = getattr(response, "headers", {}) or {}
+def _response_header_value(response: JsonResponse, header_name: str) -> str:
+    headers = response.headers or {}
     return str(headers.get(header_name) or headers.get(header_name.lower()) or "").strip()
 
 
-def _response_content_type(response: Any) -> str:
+def _response_content_type(response: JsonResponse) -> str:
     return _response_header_value(response, "Content-Type")
 
 
-def _response_body_preview(response: Any) -> str:
+def _response_body_preview(response: JsonResponse) -> str:
     try:
-        return _preview_text(getattr(response, "text", ""))
+        return _preview_text(response.text)
     except Exception as exc:
         return f"<unavailable:{exc}>"
 
@@ -62,9 +103,9 @@ def _response_body_preview(response: Any) -> str:
 def _log_extract_proxy_issue(
     message: str,
     *,
-    request_body: dict[str, Any],
+    request_body: ExtractRequest,
     attempt: int,
-    response: Any = None,
+    response: JsonResponse | None = None,
     error: BaseException | None = None,
 ) -> None:
     detail = (
@@ -76,7 +117,7 @@ def _log_extract_proxy_issue(
         "%s attempt=%s status=%s detail=%s minute=%s pool=%s area=%s upstream=%s num=%s cf_ray=%s content_type=%s response=%s",
         message,
         int(attempt),
-        int(getattr(response, "status_code", 0) or 0) if response is not None else 0,
+        int(response.status_code or 0) if response is not None else 0,
         detail,
         request_body.get("minute"),
         request_body.get("pool"),
@@ -90,10 +131,10 @@ def _log_extract_proxy_issue(
 
 
 def _extract_error_payload(
-    response: Any, *, sensitive_values: tuple[str, ...] = ()
+    response: JsonResponse, *, sensitive_values: tuple[str, ...] = ()
 ) -> RandomIPAuthError:
     try:
-        retry_after = int((getattr(response, "headers", {}) or {}).get("Retry-After") or 0)
+        retry_after = int((response.headers or {}).get("Retry-After") or 0)
     except Exception:
         retry_after = 0
     try:
@@ -106,7 +147,7 @@ def _extract_error_payload(
         retry_after = max(
             retry_after, _to_non_negative_int(payload.get("retry_after_seconds"), retry_after)
         )
-    status_code = int(getattr(response, "status_code", 0) or 0)
+    status_code = int(response.status_code or 0)
     detail = detail or f"http_{status_code}"
     for value in sensitive_values:
         if value:
@@ -119,11 +160,16 @@ def _network_error_detail(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
 
 
-async def _arequest_json(fn: Callable[..., Awaitable[Any]], url: str, **kwargs: Any) -> Any:
+async def _arequest_json[**P](
+    fn: Callable[Concatenate[str, P], Awaitable[Response]],
+    url: str,
+    *args: P.args,
+    **kwargs: P.kwargs,
+) -> Response:
     from .auth import _endpoint_name
 
     try:
-        return await fn(url, **kwargs)
+        return await fn(url, *args, **kwargs)
     except Exception as exc:
         detail = _network_error_detail(exc)
         logging.warning("随机IP异步请求失败：endpoint=%s error=%s", _endpoint_name(url), detail)
@@ -133,10 +179,10 @@ async def _arequest_json(fn: Callable[..., Awaitable[Any]], url: str, **kwargs: 
 async def _apost_json(
     url: str,
     *,
-    json_body: dict[str, Any],
+    json_body: Mapping[str, str | int] | ExtractRequest,
     headers: dict[str, str] | None = None,
     request_timeout: float = 10,
-) -> Any:
+) -> Response:
     return await _arequest_json(
         http_client.apost,
         url,
@@ -146,11 +192,11 @@ async def _apost_json(
     )
 
 
-async def _aget_json(url: str, *, headers: dict[str, str], request_timeout: float = 10) -> Any:
+async def _aget_json(url: str, *, headers: dict[str, str], request_timeout: float = 10) -> Response:
     return await _arequest_json(http_client.aget, url, headers=headers, timeout=request_timeout)
 
 
-def _extract_proxy_item(data: dict[str, Any]) -> dict[str, Any] | None:
+def _extract_proxy_item(data: Mapping[str, object]) -> ProxyItem | None:
     host = str(data.get("host") or "").strip()
     port = _to_non_negative_int(data.get("port"), 0)
     account = str(data.get("account") or "").strip()
@@ -166,21 +212,21 @@ def _extract_proxy_item(data: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _normalize_extract_provider(value: Any) -> str:
+def _normalize_extract_provider(value: object) -> str:
     provider = str(value or "").strip().lower()
     return provider if provider in {"default", "idiot"} else ""
 
 
 def _fail_extract(
-    message: str, request_body: dict[str, Any], attempt: int, response: Any
+    message: str, request_body: ExtractRequest, attempt: int, response: JsonResponse
 ) -> NoReturn:
     _log_extract_proxy_issue(message, request_body=request_body, attempt=attempt, response=response)
     raise RandomIPAuthError("invalid_response")
 
 
 def _finalize_extract(
-    data: dict[str, Any], *, log_context: str, expected_revision: int | None
-) -> dict[str, Any]:
+    data: Mapping[str, object], *, log_context: str, expected_revision: int | None
+) -> ExtractResult:
     from .auth import _apply_quota_payload
 
     session = _apply_quota_payload(
@@ -195,13 +241,13 @@ def _finalize_extract(
 
 
 def _parse_single_extract_payload(
-    data: dict[str, Any],
+    data: Mapping[str, object],
     *,
-    request_body: dict[str, Any],
+    request_body: ExtractRequest,
     attempt: int,
-    response: Any,
+    response: JsonResponse,
     expected_revision: int | None = None,
-) -> dict[str, Any]:
+) -> ExtractResult:
     item = _extract_proxy_item(data)
     if item is None:
         _fail_extract(
@@ -217,13 +263,13 @@ def _parse_single_extract_payload(
 
 
 def _parse_batch_extract_payload(
-    data: dict[str, Any],
+    data: Mapping[str, object],
     *,
-    request_body: dict[str, Any],
+    request_body: ExtractRequest,
     attempt: int,
-    response: Any,
+    response: JsonResponse,
     expected_revision: int | None = None,
-) -> dict[str, Any]:
+) -> ExtractResult:
     raw_items = data.get("items")
     if not isinstance(raw_items, list):
         _fail_extract("随机IP批量提取响应缺少 items", request_body, attempt, response)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QWidget
@@ -14,6 +14,10 @@ from qfluentwidgets import (
 )
 
 from software.application.ports import AiSettingsPort
+
+if TYPE_CHECKING:
+    from software.ui.pages.workbench.dashboard.page import DashboardPage
+
 from software.core.config.schema import RuntimeConfig
 from software.core.scheduled_ai_review import get_default_scheduled_ai_review_system_prompt
 from software.integrations.ai.settings import UI_AI_PROTOCOLS
@@ -50,7 +54,7 @@ class ScheduledAIReviewSettingCard(ExpandGroupSettingCard):
 
     def __init__(
         self,
-        owner: QWidget,
+        owner: DashboardPage,
         *,
         ai_settings: AiSettingsPort,
         parent: QWidget | None = None,

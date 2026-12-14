@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QStackedWidget, QWidget
+from PySide6.QtWidgets import QLayout, QStackedWidget, QWidget
 from qfluentwidgets import (
     Action,
     CommandBar,
@@ -26,6 +26,9 @@ from software.ui.pages.workbench.shared.layout_helpers import hbox, make_button,
 from software.ui.pages.workbench.shared.survey_link_entry import build_survey_link_entry
 from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidget
 
+if TYPE_CHECKING:
+    from .page import DashboardPage
+
 
 def _make_host(parent: QWidget, child: QWidget | None = None) -> QWidget:
     host = QWidget(parent)
@@ -34,7 +37,7 @@ def _make_host(parent: QWidget, child: QWidget | None = None) -> QWidget:
     return host
 
 
-def build_dashboard_page_ui(page: Any) -> None:
+def build_dashboard_page_ui(page: DashboardPage) -> None:
     page.save_cfg_action = Action(FluentIcon.SAVE, "保存配置", page)
     main_stack = HorizontalSlideStackedWidget(page)
     apply_transparent_stacked_widget(main_stack)
@@ -60,7 +63,7 @@ def build_dashboard_page_ui(page: Any) -> None:
     main_stack.setCurrentWidget(page.home_view)
 
 
-def _build_import_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+def _build_import_step(page: DashboardPage, main_stack: HorizontalSlideStackedWidget) -> None:
     home_view = QWidget(main_stack)
     apply_transparent_surface(home_view)
     page.home_view = home_view
@@ -105,7 +108,7 @@ def _build_import_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> N
     vbox(home_view, margins=(24, 14, 24, 18), items=((scroll, 1),))
 
 
-def _build_questions_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+def _build_questions_step(page: DashboardPage, main_stack: HorizontalSlideStackedWidget) -> None:
     question_step_host = QWidget(main_stack)
     apply_transparent_surface(question_step_host)
 
@@ -147,7 +150,9 @@ def _build_questions_step(page: Any, main_stack: HorizontalSlideStackedWidget) -
     mode_segmented.currentItemChanged.connect(page._on_fill_mode_selected)
 
 
-def _build_scheduled_prefill_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+def _build_scheduled_prefill_step(
+    page: DashboardPage, main_stack: HorizontalSlideStackedWidget
+) -> None:
     panel = ScheduledPrefillPanel(main_stack)
     page.scheduled_prefill_host = _make_host(main_stack, panel)
     page.scheduled_prefill_panel = panel
@@ -157,10 +162,10 @@ def _build_scheduled_prefill_step(page: Any, main_stack: HorizontalSlideStackedW
     panel.rulesChanged.connect(page._on_scheduled_rules_changed)
 
 
-def _build_strategy_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+def _build_strategy_step(page: DashboardPage, main_stack: HorizontalSlideStackedWidget) -> None:
     host = QWidget(main_stack)
     apply_transparent_surface(host)
-    items: list[Any] = []
+    items: list[tuple[QWidget, int] | QWidget | QLayout] = []
     if page.strategy_page is not None:
         page.strategy_page.setParent(host)
         items.append((page.strategy_page, 1))
@@ -183,7 +188,7 @@ def _build_strategy_step(page: Any, main_stack: HorizontalSlideStackedWidget) ->
     page.strategy_next_btn = next_btn
 
 
-def _build_run_setup_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+def _build_run_setup_step(page: DashboardPage, main_stack: HorizontalSlideStackedWidget) -> None:
     panel = DashboardRunSetupPanel(page, main_stack)
     page.run_setup_host = _make_host(main_stack, panel)
     page.run_setup_panel = panel
@@ -192,7 +197,7 @@ def _build_run_setup_step(page: Any, main_stack: HorizontalSlideStackedWidget) -
     panel.startRequested.connect(lambda: page._on_start_clicked())
 
 
-def _build_execution_step(page: Any, main_stack: HorizontalSlideStackedWidget) -> None:
+def _build_execution_step(page: DashboardPage, main_stack: HorizontalSlideStackedWidget) -> None:
     panel = DashboardExecutionPanel(main_stack)
     page.execution_host = _make_host(main_stack, panel)
     page.execution_panel = panel

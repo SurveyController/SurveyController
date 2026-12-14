@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import TypedDict
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidgetItem, QWidget
@@ -24,6 +24,14 @@ from software.ui.helpers.theme_style import apply_transparent_surface
 from software.ui.pages.workbench.shared.layout_helpers import hbox, make_button, vbox
 
 _BEIJING_TIME = timezone(timedelta(hours=8))
+
+
+class ScheduledContext(TypedDict):
+    url: str
+    title: str
+    opens_at: str
+    server_offset_seconds: float
+    rules: list[dict[str, str]]
 
 
 class ScheduledPrefillPanel(QWidget):
@@ -127,7 +135,7 @@ class ScheduledPrefillPanel(QWidget):
         self.back_btn.clicked.connect(self.backRequested.emit)
         self.start_btn.clicked.connect(self.startRequested.emit)
 
-    def _mutate_table(self, action: Callable[[], Any]) -> Any:
+    def _mutate_table[T](self, action: Callable[[], T]) -> T:
         self._syncing_table = True
         try:
             return action()
@@ -169,7 +177,7 @@ class ScheduledPrefillPanel(QWidget):
         if self._countdown_timer.isActive():
             self._countdown_timer.stop()
 
-    def get_scheduled_context(self) -> dict[str, Any]:
+    def get_scheduled_context(self) -> ScheduledContext:
         return {
             "url": self._url,
             "title": self._survey_title,

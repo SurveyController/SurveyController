@@ -129,11 +129,16 @@ async def test_multilevel_options_use_client_http_and_keep_complete_paths(monkey
         return _FakeResponse(text='<input id="hfLevelData" value="甲|---甲\n乙" />')
 
     monkeypatch.setattr(wjx_parser.http_client, "aget", fake_aget)
-    q = {"num": 2, "provider_type": "multilevel_dropdown", "provider_page_raw": {"cid": ""}}
+    q: dict[str, object] = {
+        "num": 2,
+        "provider_type": "multilevel_dropdown",
+        "provider_page_raw": {"cid": ""},
+    }
     await wjx_parser._load_multilevel_options(
         [q], "<script>var activityId = 123;</script>", _WJX_URL
     )
     assert calls[0][0] == "https://www.wjx.cn/joinnew/setmenuselnew.aspx"
     assert calls[0][1]["params"] == {"activityid": "123", "ct": "5", "pos": "2"}
     assert q["option_texts"] == ["甲‐乙"] and q["options"] == 1
+    assert isinstance(q["provider_page_raw"], dict)
     assert q["provider_page_raw"]["submit_values"] == ["甲‐乙"]

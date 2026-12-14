@@ -6,9 +6,11 @@ import ssl
 import time
 import uuid
 from functools import lru_cache
-from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from surveycore.core.engine.stop_signal import StopSignalLike
+from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
+from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.errors import (
@@ -51,10 +53,12 @@ from software.core.ai.batch_runtime import (
 )
 from software.core.config.codec import UserAgentProfile
 from software.core.task import ExecutionConfig, ExecutionState
+from software.network.http.client_policy import Proxies, RequestOptions
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.http.submission import SubmissionConnectionError, post_submission
 from software.network.proxy.pool import mask_proxy_for_log
 from software.network.session_policy import mark_submit_proxy_success
+from software.providers.contracts import SubmitProxyLeaseFactory
 from software.providers.http_runtime_base import (
     is_stopped,
     raise_submission_rejected,
@@ -149,7 +153,7 @@ def _has_tls_certificate_error(exc: BaseException) -> bool:
     return False
 
 
-async def _load_wjx_page(url: str, *, headers: dict[str, str], proxies: Any) -> str:
+async def _load_wjx_page(url: str, *, headers: dict[str, str], proxies: Proxies) -> str:
     response = await http_client.aget(
         url, timeout=_WJX_PAGE_LOAD_TIMEOUT_SECONDS, headers=headers, proxies=proxies
     )
@@ -169,8 +173,8 @@ async def _build_action_plan(
     config: ExecutionConfig,
     ctx: ExecutionState,
     *,
-    psycho_plan: Any,
-    stop_signal: Any,
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None,
+    stop_signal: StopSignalLike | None,
     thread_name: str = "",
 ) -> HttpLogicPlan:
     questions, fallback_reason = _get_cached_wjx_questions(config)
@@ -221,13 +225,13 @@ async def brush_wjx_http(
     config: ExecutionConfig,
     ctx: ExecutionState,
     *,
-    stop_signal: Any = None,
+    stop_signal: StopSignalLike | None = None,
     thread_name: str = "",
-    psycho_plan: Any = None,
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None = None,
     proxy_address: str | None = None,
     user_agent: str | None = None,
     user_agent_profile: UserAgentProfile | None = None,
-    submit_proxy_lease_factory: Any = None,
+    submit_proxy_lease_factory: SubmitProxyLeaseFactory | None = None,
 ) -> bool:
     if is_stopped(stop_signal):
         return False
@@ -305,17 +309,20 @@ async def brush_wjx_http(
             "Origin": f"https://{domain}",
             "X-Requested-With": "XMLHttpRequest",
         }
-        req_kwargs: dict[str, Any] = {
+        req_kwargs: RequestOptions = {
+            "headers": submit_headers,
             "params": params,
             "data": {"submitdata": submitdata, "sceneId": scene_id},
             "proxies": _proxy_arg(submit_proxy),
             "allow_redirects": False,
-            "stop_signal": stop_signal,
-            "proxy_expire_ts": proxy_expire_ts,
         }
         try:
             response = await post_submission(
-                http_client.apost, submit_url, headers=submit_headers, **req_kwargs
+                http_client.apost,
+                submit_url,
+                stop_signal=stop_signal,
+                proxy_expire_ts=proxy_expire_ts,
+                **req_kwargs,
             )
         except SubmissionConnectionError as exc:
             if (
@@ -327,14 +334,16 @@ async def brush_wjx_http(
             if is_stopped(stop_signal):
                 return False
             logging.info("问卷星 HTTPS 提交连接失败，尝试 HTTP 提交")
+            req_kwargs["headers"] = {
+                **submit_headers,
+                "Origin": f"http://{domain}",
+                "Referer": _http_url(config.url) or config.url,
+            }
             response = await post_submission(
                 http_client.apost,
                 f"http://{domain}/joinnew/processjq.ashx",
-                headers={
-                    **submit_headers,
-                    "Origin": f"http://{domain}",
-                    "Referer": _http_url(config.url) or config.url,
-                },
+                stop_signal=stop_signal,
+                proxy_expire_ts=proxy_expire_ts,
                 **req_kwargs,
             )
         try:

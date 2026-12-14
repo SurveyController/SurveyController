@@ -4,7 +4,7 @@ import asyncio
 import threading
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import cast
 
 from surveycore.core.task import (
     ExecutionConfig as CoreExecutionConfig,
@@ -48,8 +48,10 @@ class ExecutionState(ProxyRuntimeMixin, CoreExecutionState):
     proxy_in_use_by_thread: dict[str, ProxyLease] = field(default_factory=dict)
     successful_proxy_addresses: set[str] = field(default_factory=set)
     proxy_cooldown_until_by_address: dict[str, float] = field(default_factory=dict)
-    _runtime_async_event: Any = field(default=None, init=False, repr=False)
-    _runtime_async_event_loop: Any = field(default=None, init=False, repr=False)
+    _runtime_async_event: asyncio.Event | None = field(default=None, init=False, repr=False)
+    _runtime_async_event_loop: asyncio.AbstractEventLoop | None = field(
+        default=None, init=False, repr=False
+    )
     progress_kind_by_thread: dict[str, str] = field(default_factory=dict)
     http_submit_step_min_visible_seconds: float | None = 0.0
     proxy_fetch_async_lock: asyncio.Lock = field(

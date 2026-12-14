@@ -126,10 +126,7 @@ def _option_combo(card: CardWidget, labels: list[str]) -> ComboBox:
 
 def _apply_custom_weights(entry: QuestionEntry, weights: list[float] | list[list[float]]) -> None:
     entry.custom_weights = weights
-    if weights and isinstance(weights[0], list):
-        entry.probabilities = [list(row) for row in weights if isinstance(row, list)]
-    else:
-        entry.probabilities = [value for value in weights if isinstance(value, float)]
+    entry.probabilities = copy.deepcopy(weights)
     entry.distribution_mode = "custom"
 
 

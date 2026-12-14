@@ -15,7 +15,6 @@ from qfluentwidgets import (
 
 from software.ui.helpers.qfluent_compat import QFluentCompat
 
-
 _QuestionRow = Mapping[str, str | int]
 
 

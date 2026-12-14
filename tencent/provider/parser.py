@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
 
 from surveycore.providers.errors import SurveyProviderStatusError, SurveyStoppedError
 from surveycore.tencent.provider.parser import (
@@ -24,6 +23,7 @@ from surveycore.tencent.provider.parser import (
 )
 
 import software.network.http as http_client
+from software.network.http.client_policy import Proxies
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 
 
@@ -42,10 +42,10 @@ async def _request_qq_api(
     *,
     hash_value: str,
     headers: dict[str, str],
-    extra_params: dict[str, Any] | None = None,
-    proxies: Any = None,
-) -> dict[str, Any]:
-    params: dict[str, Any] = {
+    extra_params: dict[str, str] | None = None,
+    proxies: Proxies = None,
+) -> dict[str, object]:
+    params: dict[str, str] = {
         "_": str(int(time.time() * 1000)),
         "hash": hash_value,
         **(extra_params or {}),
@@ -75,7 +75,7 @@ async def _request_qq_api(
 
 async def _fetch_qq_locale_payload(
     survey_id: str, hash_value: str, headers: dict[str, str], locale: str
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+) -> tuple[dict[str, object], list[dict[str, object]]]:
     meta_data = _ensure_qq_api_ok(
         await _request_qq_api(
             survey_id,
@@ -111,7 +111,7 @@ async def _fetch_qq_locale_payload(
 
 async def _fetch_qq_survey_via_http(
     survey_id: str, hash_value: str
-) -> tuple[list[dict[str, Any]], str]:
+) -> tuple[list[dict[str, object]], str]:
     headers = _build_qq_api_headers(_build_qq_survey_page_url(survey_id, hash_value))
     _ensure_qq_api_ok(
         await _request_qq_api(survey_id, "session", hash_value=hash_value, headers=headers),
@@ -139,7 +139,7 @@ async def _fetch_qq_survey_via_http(
     ) from last_error
 
 
-async def parse_qq_survey(url: str) -> tuple[list[dict[str, Any]], str]:
+async def parse_qq_survey(url: str) -> tuple[list[dict[str, object]], str]:
     if _is_qq_login_required_url(url):
         _raise_qq_login_required()
     survey_id, hash_value = _extract_qq_identifiers(url)

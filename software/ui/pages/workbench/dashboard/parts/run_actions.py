@@ -1,20 +1,26 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from software.logging.action_logger import log_action
+
+if TYPE_CHECKING:
+    from software.ui.helpers.message_bar import InfoBar
+    from software.ui.pages.workbench.dashboard.execution_panel import DashboardExecutionPanel
+    from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
+    from software.ui.pages.workbench.session import WorkbenchRunCoordinator, WorkbenchState
 
 
 class DashboardRunActionsMixin:
     if TYPE_CHECKING:
-        run_coordinator: Any
-        workbench_state: Any
-        run_setup_panel: Any
-        execution_panel: Any
+        run_coordinator: WorkbenchRunCoordinator | None
+        workbench_state: WorkbenchState
+        run_setup_panel: DashboardRunSetupPanel
+        execution_panel: DashboardExecutionPanel
         _survey_title: str
 
-        def _toast(self, text: str, level: str = "info") -> Any: ...
+        def _toast(self, text: str, level: str = "info") -> InfoBar | None: ...
         def open_execution_step(self) -> None: ...
 
     def _on_start_clicked(self, enable_reverse_fill: bool | None = None) -> None:

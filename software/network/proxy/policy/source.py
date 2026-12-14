@@ -1,7 +1,6 @@
 import logging
 import threading
 from dataclasses import dataclass
-from typing import Any
 
 from software.core.config.proxy_address import looks_like_ai_key
 from software.network.config import (
@@ -20,6 +19,7 @@ from software.network.proxy.session.auth import (
     has_unknown_local_quota,
     is_quota_exhausted,
 )
+from software.network.proxy.session.normalize import _to_non_negative_int
 from software.providers.common import (
     SURVEY_PROVIDER_CREDAMO,
     SURVEY_PROVIDER_QQ,
@@ -288,10 +288,3 @@ def apply_proxy_area_code(area_code: str | None) -> ProxySettings:
 def apply_custom_proxy_api(custom_api_url: str | None) -> ProxySettings:
     set_proxy_api_override(custom_api_url or None)
     return get_proxy_settings()
-
-
-def _to_non_negative_int(value: Any, default: int = 0) -> int:
-    try:
-        return max(0, int(value))
-    except Exception:
-        return max(0, int(default))

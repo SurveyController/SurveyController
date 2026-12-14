@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from typing import Any
+from collections.abc import Awaitable, Callable, Mapping
 
 from software.application.errors import ProxyAuthenticationError
 from software.application.ports import ProxyGatewayPort
@@ -19,6 +18,7 @@ from software.network.proxy.session import (
     load_session_for_startup,
     sync_quota_snapshot_from_server_async,
 )
+from software.network.proxy.session.models import RandomIPSession
 
 
 def _to_port_error(error: RandomIPAuthError) -> ProxyAuthenticationError:
@@ -50,10 +50,10 @@ class PythonProxyGateway(ProxyGatewayPort):
     def has_authenticated_session(self) -> bool:
         return has_authenticated_session()
 
-    def get_fresh_quota_snapshot(self) -> dict[str, Any]:
+    def get_fresh_quota_snapshot(self) -> dict[str, float | bool]:
         return _call(get_fresh_quota_snapshot)
 
-    def get_quota_snapshot(self) -> dict[str, Any]:
+    def get_quota_snapshot(self) -> dict[str, float | bool]:
         return _call(get_quota_snapshot)
 
     def get_counter_snapshot_local(self) -> tuple[float, float, bool]:
@@ -62,16 +62,16 @@ class PythonProxyGateway(ProxyGatewayPort):
     def load_session_for_startup(self) -> None:
         _call(load_session_for_startup)
 
-    async def sync_quota_snapshot(self, *, emit_logs: bool = True) -> dict[str, Any]:
+    async def sync_quota_snapshot(self, *, emit_logs: bool = True) -> dict[str, float | bool]:
         return await _acall(sync_quota_snapshot_from_server_async(emit_logs=emit_logs))
 
-    async def ensure_authenticated_session(self) -> Any:
+    async def ensure_authenticated_session(self) -> RandomIPSession:
         return await _acall(ensure_authenticated_session_async())
 
-    def is_quota_exhausted(self, snapshot: dict[str, Any]) -> bool:
+    def is_quota_exhausted(self, snapshot: Mapping[str, object]) -> bool:
         return is_quota_exhausted(snapshot)
 
-    def get_session_snapshot(self) -> dict[str, Any]:
+    def get_session_snapshot(self) -> dict[str, str | float | bool]:
         return get_session_snapshot()
 
     def format_error(self, error: Exception) -> str:

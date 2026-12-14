@@ -5,7 +5,6 @@ import os
 import re
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
-from typing import TypeVar
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QIcon
@@ -50,7 +49,7 @@ _REDEEM_ERROR_MESSAGES = {
     "redeem_card_not_found": "该卡密不存在，请检查是否输错",
     "redeem_card_already_redeemed": "这张卡密已经被兑换过了",
 }
-_T = TypeVar("_T")
+type _RedeemResult = dict[str, str | float | bool]
 
 
 def _show_dialog_bar(parent, level: str, message: str, duration: int) -> None:
@@ -78,7 +77,9 @@ class QuotaRedeemDialog(MessageBoxBase):
         self,
         parent=None,
         *,
-        submit_async_task: Callable[[str, Callable[[], Coroutine[object, object, _T]]], Future[_T]],
+        submit_async_task: Callable[
+            [str, Callable[[], Coroutine[object, object, _RedeemResult]]], Future[_RedeemResult]
+        ],
         redeem_only: bool = False,
     ) -> None:
         super().__init__(parent)
@@ -192,7 +193,7 @@ class QuotaRedeemDialog(MessageBoxBase):
             self._redeemFinished.emit(False, exc)
             return False
 
-        def _on_redeem_done(done: Future[dict[str, object]]) -> None:
+        def _on_redeem_done(done: Future[_RedeemResult]) -> None:
             try:
                 self._redeemFinished.emit(True, done.result())
             except Exception as exc:

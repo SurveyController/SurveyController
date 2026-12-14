@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any, cast
 
 from packaging.version import Version
@@ -33,9 +34,12 @@ class MainWindowUpdateMixin:
     _outdated_badge: InfoBadge | None = None
     _preview_badge: InfoBadge | None = None
     _unknown_badge: InfoBadge | None = None
-    update_info: dict | None = None
+    update_info: dict[str, str | bool] | None = None
 
     if TYPE_CHECKING:
+
+        def request_confirm_dialog(self, title: str, message: str, /) -> Future[bool]: ...
+
         titleBar: Any
         isVisible: Any
         isMinimized: Any

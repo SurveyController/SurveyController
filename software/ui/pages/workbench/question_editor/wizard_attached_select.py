@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
@@ -15,9 +15,13 @@ from .constants import ANSWER_WEIGHT_MIN, MULTIPLE_OPTION_WEIGHT_MAX
 from .utils import _apply_label_color, _shorten_text
 from .wizard_sections_common import WizardSectionsCommonMixin
 
+if TYPE_CHECKING:
+    from .editor_types import AttachedSelectConfig
+    from .wizard_cards import WizardCardsMixin
+
 
 def build_attached_select_section(
-    wizard: Any,
+    wizard: WizardCardsMixin,
     idx: int,
     entry: QuestionEntry,
     card: CardWidget,
@@ -27,7 +31,7 @@ def build_attached_select_section(
     if not isinstance(raw_configs, list) or not raw_configs:
         return
 
-    stored_configs: list[dict[str, Any]] = []
+    stored_configs: list[AttachedSelectConfig] = []
     separator = HorizontalSeparator(card)
     separator.setContentsMargins(0, 4, 0, 4)
     card_layout.addWidget(separator)

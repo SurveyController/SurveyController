@@ -1,4 +1,6 @@
-from typing import TYPE_CHECKING, Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
@@ -27,6 +29,13 @@ from .wizard_sections_common import (
     make_transparent_widget,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from ..shared.layout_helpers import LayoutItem
+    from .editor_types import TextEditsValue
+    from .fill_mode_selector import _AiFlagProxy, _ModeGroupProxy
+
 _MODE_PLACEHOLDERS = {
     FILL_MODE_NONE: DEFAULT_FILL_TEXT,
     FILL_MODE_AI: "AI 生成",
@@ -37,7 +46,7 @@ _MODE_PLACEHOLDERS = {
 }
 
 
-def _pad_list(raw: Any, length: int, default_factory: Any) -> list[Any]:
+def _pad_list[T](raw: list[T] | None, length: int, default_factory: Callable[[], T]) -> list[T]:
     result = list(raw) if isinstance(raw, list) else []
     while len(result) < length:
         result.append(default_factory())
@@ -51,11 +60,11 @@ class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else ob
         text_random_mode_map: dict[int, str]
         text_random_int_min_edit_map: dict[int, LineEdit]
         text_random_int_max_edit_map: dict[int, LineEdit]
-        ai_check_map: dict[int, Any]
-        text_edit_map: dict[int, Any]
+        ai_check_map: dict[int, _AiFlagProxy]
+        text_edit_map: dict[int, TextEditsValue]
         multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
-        multi_text_blank_radio_groups: dict[int, list[Any]]
-        multi_text_blank_ai_checkboxes: dict[int, list[Any]]
+        multi_text_blank_radio_groups: dict[int, list[_ModeGroupProxy]]
+        multi_text_blank_ai_checkboxes: dict[int, list[_AiFlagProxy]]
 
     def _build_text_section(
         self, idx: int, entry: QuestionEntry, card: CardWidget, card_layout: QVBoxLayout
@@ -155,7 +164,7 @@ class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else ob
         num_spacer, del_spacer = QWidget(header_widget), QWidget(header_widget)
         num_spacer.setFixedWidth(24)
         del_spacer.setFixedWidth(32)
-        header_items: list[Any] = [num_spacer]
+        header_items: list[LayoutItem] = [num_spacer]
         for i in range(blank_count):
             col_label = BodyLabel(f"填空{i + 1}", header_widget)
             apply_font(col_label, px=11, bold=True)
@@ -188,7 +197,7 @@ class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else ob
             values = initial_values if initial_values is not None else [""] * blank_count
             row_widget = make_transparent_widget(rows_container)
             edits_in_row: list[LineEdit] = []
-            row_items: list[Any] = [make_index_label(len(row_edits) + 1, row_widget)]
+            row_items: list[LayoutItem] = [make_index_label(len(row_edits) + 1, row_widget)]
             for i in range(blank_count):
                 edit = LineEdit(row_widget)
                 val = str(values[i] if i < len(values) else "").strip()

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from collections.abc import Mapping
+from typing import TypedDict
 
 from software.core.task import ExecutionState
 from software.integrations.ai.errors import AIConfigurationError
@@ -48,12 +49,18 @@ __all__ = [
 ]
 
 
+class CompletionOptions(TypedDict, total=False):
+    raw_user_message: bool
+    max_tokens: int
+    temperature: float
+
+
 async def _dispatch_ai_call(
     prompt: str,
     *,
     system_prompt: str,
-    config: dict[str, Any],
-    call_kwargs: dict[str, Any] | None = None,
+    config: Mapping[str, object],
+    call_kwargs: CompletionOptions | None = None,
 ) -> str:
     if readiness_error := get_ai_readiness_error(config):
         raise AIConfigurationError(f"AI 配置不完整：{readiness_error}")
@@ -70,7 +77,7 @@ async def _dispatch_ai_call(
     resolved_protocol, request_url, has_explicit_endpoint = _resolve_custom_endpoint(
         base_url, api_protocol
     )
-    kwargs = call_kwargs or {}
+    kwargs: CompletionOptions = call_kwargs or {}
     if resolved_protocol == "responses":
         return await acall_responses_api(
             request_url, api_key, model, prompt, system_prompt, **kwargs
@@ -92,7 +99,7 @@ async def acall_ai_completion(
     user_prompt: str,
     *,
     system_prompt: str,
-    config: dict[str, Any] | None = None,
+    config: Mapping[str, object] | None = None,
     max_tokens: int = 600,
     temperature: float = 0.1,
 ) -> str:

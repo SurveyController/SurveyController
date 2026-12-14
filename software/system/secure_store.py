@@ -6,15 +6,17 @@ import logging
 import sys
 from ctypes import wintypes
 from dataclasses import dataclass
-from typing import Any, cast
 
-winreg = __import__("winreg") if sys.platform == "win32" else None
+if sys.platform == "win32":
+    import winreg
+else:
+    winreg = None
 _REGISTRY_PATH = r"Software\SurveyController\SecureStore"
-_win_error = cast(Any, getattr(ctypes, "WinError", OSError))
+_win_error = ctypes.WinError if sys.platform == "win32" else OSError
 
 
-def _windows_dlls() -> Any:
-    return cast(Any, ctypes).windll
+def _windows_dlls() -> ctypes.LibraryLoader[ctypes.WinDLL]:
+    return ctypes.windll
 
 
 @dataclass(frozen=True)
@@ -57,7 +59,7 @@ def _crypt_unprotect_data(data: bytes) -> bytes:
 def _read_secret_windows(name: str) -> SecretReadResult:
     if winreg is None:
         return SecretReadResult(status="unsupported")
-    reg = cast(Any, winreg)
+    reg = winreg
     try:
         with reg.OpenKey(reg.HKEY_CURRENT_USER, _REGISTRY_PATH) as reg_key:
             encoded, _ = reg.QueryValueEx(reg_key, name)
@@ -77,7 +79,7 @@ def _read_secret_windows(name: str) -> SecretReadResult:
 def _set_secret_windows(name: str, value: str) -> None:
     if winreg is None:
         raise RuntimeError("unsupported")
-    reg = cast(Any, winreg)
+    reg = winreg
     encoded = base64.b64encode(_crypt_protect_data(str(value).encode("utf-8"))).decode("ascii")
     reg_key = reg.CreateKeyEx(reg.HKEY_CURRENT_USER, _REGISTRY_PATH, 0, reg.KEY_WRITE)
     try:
@@ -89,7 +91,7 @@ def _set_secret_windows(name: str, value: str) -> None:
 def _delete_secret_windows(name: str) -> None:
     if winreg is None:
         raise RuntimeError("unsupported")
-    reg = cast(Any, winreg)
+    reg = winreg
     with reg.OpenKey(reg.HKEY_CURRENT_USER, _REGISTRY_PATH, 0, reg.KEY_SET_VALUE) as reg_key:
         reg.DeleteValue(reg_key, name)
 

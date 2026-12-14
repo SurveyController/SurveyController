@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import concurrent.futures
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import replace
 from functools import partial
-from typing import Any
 
 from surveycore.core.questions.config import QuestionEntry, build_default_question_entries
-from surveycore.providers.contracts import SurveyDefinition
+from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
 from surveycore.providers.errors import SurveyNotOpenError, SurveyProviderStatusError
 
 from software.application.events import ApplicationEvent, dispatch_once
+from software.application.models import SurveySnapshot
 from software.application.ports import RuntimeEnginePort
 from software.application.run_state_store import RunStateStore
 from software.core.config.schema import RuntimeConfig
@@ -29,8 +29,8 @@ class SurveyParseService:
         *,
         async_engine_client: RuntimeEnginePort,
         state_store: RunStateStore,
-        emit_event: Callable[[ApplicationEvent], Any],
-        dispatch_async: Callable[[Callable[[], Any]], None],
+        emit_event: Callable[[ApplicationEvent], None],
+        dispatch_async: Callable[[Callable[[], None]], None],
     ) -> None:
         self._async_engine_client = async_engine_client
         self._state_store = state_store
@@ -109,7 +109,7 @@ class SurveyParseService:
             logging.exception("解析问卷流程失败")
             self._failure(url, str(exc))
 
-    def _apply_patch_and_provider(self, patch: dict[str, Any], provider: str = "") -> None:
+    def _apply_patch_and_provider(self, patch: SurveySnapshot, provider: str = "") -> None:
         self._state_store.apply_survey_patch(patch)
         if provider:
             self._state_store.update_runtime_settings(emit=True, survey_provider=provider)
@@ -117,7 +117,7 @@ class SurveyParseService:
     def _failure(
         self, url: str, message: str, error_code: str = "parse_failed", provider: str = ""
     ) -> None:
-        patch: dict[str, Any] = {
+        patch: SurveySnapshot = {
             "phase": "error",
             "url": url,
             "parse_error": message,
@@ -189,7 +189,12 @@ class SurveyParseService:
         self._invalidate_parse()
         self._state_store.hydrate_from_config(cfg)
 
-    def replace_question_entries(self, entries: Any, *, questions_info: Any = None) -> None:
+    def replace_question_entries(
+        self,
+        entries: Iterable[QuestionEntry],
+        *,
+        questions_info: Iterable[SurveyQuestionMeta] | None = None,
+    ) -> None:
         self._state_store.replace_question_entries(entries, questions_info=questions_info)
 
 

@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Iterator
-from typing import Any, Literal, cast, overload
+from contextlib import AbstractContextManager
+from typing import Literal, Unpack, overload
 
 import httpx
 from packaging.version import InvalidVersion, Version
@@ -17,9 +18,15 @@ from software.network.http.client_policy import (
     BaseStreamResponse,
     ClientEntry,
     ClientKey,
+    ClientOptions,
+    Proxies,
+    RequestOptions,
+    StreamOptions,
+    TimedOptions,
     build_httpx_client_kwargs,
     normalize_timeout,
     resolve_proxy,
+    split_timeout,
 )
 
 _MIN_HTTPX_VERSION = Version("0.27.0")
@@ -60,7 +67,7 @@ RemoteProtocolError = httpx.RemoteProtocolError
 HTTPError = httpx.HTTPStatusError
 
 
-class _StreamResponse(BaseStreamResponse):
+class _StreamResponse(BaseStreamResponse[AbstractContextManager[httpx.Response], None]):
     def iter_content(self, chunk_size: int = 8192) -> Iterator[bytes]:
         try:
             for chunk in self._response.iter_bytes(chunk_size=max(int(chunk_size), 1)):
@@ -92,7 +99,7 @@ class _StreamResponse(BaseStreamResponse):
 
 
 class _SyncClientManager(BaseClientPool[ClientKey, httpx.Client]):
-    def _create_client(self, **kwargs: Any) -> httpx.Client:
+    def _create_client(self, **kwargs: Unpack[ClientOptions]) -> httpx.Client:
         return httpx.Client(**build_httpx_client_kwargs(**kwargs))
 
     def _close_clients(self, clients: list[httpx.Client]) -> None:
@@ -124,23 +131,29 @@ class _SyncClientManager(BaseClientPool[ClientKey, httpx.Client]):
     def release(self, key: ClientKey) -> None:
         self._release_entry(key)
 
-    def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
-        stream = bool(kwargs.pop("stream", False))
-        allow_redirects = bool(kwargs.pop("allow_redirects", True))
-        verify = kwargs.pop("verify", True)
-        proxies = kwargs.pop("proxies", None)
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        stream: bool = False,
+        allow_redirects: bool = True,
+        verify: bool | str = True,
+        proxies: Proxies = None,
+        **kwargs: Unpack[TimedOptions],
+    ) -> httpx.Response | _StreamResponse:
         proxy, trust_env = resolve_proxy(proxies, url)
-        timeout = normalize_timeout(kwargs.pop("timeout", None))
+        timeout, transport = split_timeout(kwargs)
         key, entry = self.acquire(
             proxy=proxy, verify=verify, follow_redirects=allow_redirects, trust_env=trust_env
         )
         try:
             if stream:
-                stream_ctx = entry.client.stream(method, url, timeout=timeout, **kwargs)
+                stream_ctx = entry.client.stream(method, url, timeout=timeout, **transport)
                 return _StreamResponse(
                     stream_ctx.__enter__(), stream_ctx, lambda: self.release(key)
                 )
-            response = entry.client.request(method, url, timeout=timeout, **kwargs)
+            response = entry.client.request(method, url, timeout=timeout, **transport)
             self.release(key)
             return response
         except Exception:
@@ -183,26 +196,42 @@ def close() -> None:
 
 
 @overload
-def request(method: str, url: str, *, stream: Literal[True], **kwargs: Any) -> _StreamResponse: ...
+def request(
+    method: str, url: str, *, stream: Literal[True], **kwargs: Unpack[RequestOptions]
+) -> _StreamResponse: ...
 @overload
 def request(
-    method: str, url: str, *, stream: Literal[False] = False, **kwargs: Any
+    method: str, url: str, *, stream: Literal[False] = False, **kwargs: Unpack[RequestOptions]
 ) -> httpx.Response: ...
-def request(method: str, url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
+@overload
+def request(
+    method: str, url: str, *, stream: bool, **kwargs: Unpack[RequestOptions]
+) -> httpx.Response | _StreamResponse: ...
+def request(
+    method: str, url: str, **kwargs: Unpack[StreamOptions]
+) -> httpx.Response | _StreamResponse:
     return _client_manager.request(method, url, **kwargs)
 
 
 @overload
-def get(url: str, *, stream: Literal[True], **kwargs: Any) -> _StreamResponse: ...
+def get(
+    url: str, *, stream: Literal[True], **kwargs: Unpack[RequestOptions]
+) -> _StreamResponse: ...
 @overload
-def get(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-def get(url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
-    return cast(httpx.Response | _StreamResponse, request("GET", url, **kwargs))
+def get(
+    url: str, *, stream: Literal[False] = False, **kwargs: Unpack[RequestOptions]
+) -> httpx.Response: ...
+def get(url: str, **kwargs: Unpack[StreamOptions]) -> httpx.Response | _StreamResponse:
+    return request("GET", url, **kwargs)
 
 
 @overload
-def post(url: str, *, stream: Literal[True], **kwargs: Any) -> _StreamResponse: ...
+def post(
+    url: str, *, stream: Literal[True], **kwargs: Unpack[RequestOptions]
+) -> _StreamResponse: ...
 @overload
-def post(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-def post(url: str, **kwargs: Any) -> httpx.Response | _StreamResponse:
-    return cast(httpx.Response | _StreamResponse, request("POST", url, **kwargs))
+def post(
+    url: str, *, stream: Literal[False] = False, **kwargs: Unpack[RequestOptions]
+) -> httpx.Response: ...
+def post(url: str, **kwargs: Unpack[StreamOptions]) -> httpx.Response | _StreamResponse:
+    return request("POST", url, **kwargs)

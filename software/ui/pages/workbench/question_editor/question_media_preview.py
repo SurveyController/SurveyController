@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from itertools import count
-from typing import Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
@@ -19,6 +19,9 @@ from software.ui.pages.workbench.shared.layout_helpers import hbox, vbox
 
 from .utils import _apply_label_color
 
+if TYPE_CHECKING:
+    from ..shared.layout_helpers import LayoutItem
+
 _MEDIA_REQUEST_COUNTER = count(1)
 MediaFetcher = Callable[[str], Future[bytes]]
 
@@ -30,7 +33,7 @@ class _MediaResultRelay(QObject):
 class QuestionMediaThumbnail(QWidget):
     def __init__(
         self,
-        media_item: dict[str, Any],
+        media_item: Mapping[str, object],
         *,
         fixed_size: int = 72,
         show_label: bool = True,
@@ -50,7 +53,7 @@ class QuestionMediaThumbnail(QWidget):
         self.image_label.setFixedSize(self._fixed_size, self._fixed_size)
         apply_media_frame_style(self.image_label, padding=0, radius=6, alpha=0.24)
 
-        items: list[Any] = [(self.image_label, 0, Qt.AlignmentFlag.AlignLeft)]
+        items: list[LayoutItem] = [(self.image_label, 0, Qt.AlignmentFlag.AlignLeft)]
         self.text_label: BodyLabel | None = None
         if show_label and (label_text := str(self._media_item.get("label") or "").strip()):
             self.text_label = BodyLabel(label_text, self)
@@ -125,7 +128,7 @@ class QuestionMediaStrip(CardWidget):
     def __init__(
         self,
         title: str,
-        media_items: list[dict[str, Any]],
+        media_items: list[dict[str, object]],
         *,
         fixed_size: int = 72,
         show_item_labels: bool = True,
@@ -136,7 +139,7 @@ class QuestionMediaStrip(CardWidget):
         title_label = BodyLabel(title, self)
         apply_font(title_label, px=12)
         _apply_label_color(title_label, "#666666", "#bfbfbf")
-        thumbs: list[Any] = [
+        thumbs: list[LayoutItem] = [
             QuestionMediaThumbnail(
                 item,
                 fixed_size=fixed_size,

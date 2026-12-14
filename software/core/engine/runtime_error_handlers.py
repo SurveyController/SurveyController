@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.providers.errors import (
@@ -11,6 +10,7 @@ from surveycore.providers.errors import (
 
 from software.core.ai.runtime import AIRuntimeError, is_ai_timeout_runtime_error
 from software.core.engine.failure_reason import FailureReason
+from software.core.engine.run_stop_policy import RunStopPolicy
 from software.core.task import ExecutionState
 
 AI_FILL_FAIL_THRESHOLD = 5
@@ -23,7 +23,7 @@ def handle_ai_runtime_error(
     stop_signal: StopSignalLike,
     *,
     thread_name: str,
-    stop_policy: Any,
+    stop_policy: RunStopPolicy,
     state: ExecutionState,
 ) -> bool:
     del state

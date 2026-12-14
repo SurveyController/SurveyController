@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from software.core.config.schema import RuntimeConfig
 from software.core.engine.constants import HTTP_MAX_THREADS
@@ -10,8 +10,13 @@ from software.providers.common import detect_survey_provider
 from software.ui.pages.workbench.shared.layout_helpers import block_signals
 from software.ui.widgets.setting_cards import set_widget_enabled_with_opacity
 
+if TYPE_CHECKING:
+    from software.ui.pages.workbench.dashboard.page import DashboardPage
+    from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
+    from software.ui.pages.workbench.runtime_panel.duration_cards import DurationTimePicker
 
-def detect_current_provider(dashboard: Any) -> str:
+
+def detect_current_provider(dashboard: DashboardPage) -> str:
     url_edit = getattr(dashboard, "url_edit", None)
     if (
         url_edit is not None
@@ -25,7 +30,7 @@ def detect_current_provider(dashboard: Any) -> str:
     return ""
 
 
-def dashboard_has_ai_fill_entries(dashboard: Any) -> bool:
+def dashboard_has_ai_fill_entries(dashboard: DashboardPage) -> bool:
     state = getattr(dashboard, "workbench_state", None)
     return (
         has_ai_fill_entries(state.get_entries() or ())
@@ -34,7 +39,7 @@ def dashboard_has_ai_fill_entries(dashboard: Any) -> bool:
     )
 
 
-def refresh_conditional_sections(panel: Any) -> None:
+def refresh_conditional_sections(panel: DashboardRunSetupPanel) -> None:
     if bool(getattr(panel, "_scheduled_mode", False)):
         panel.answer_datetime_card.setVisible(False)
         panel.ai_section_container.setVisible(False)
@@ -44,7 +49,9 @@ def refresh_conditional_sections(panel: Any) -> None:
     panel.ai_section_container.setVisible(dashboard_has_ai_fill_entries(panel.dashboard))
 
 
-def set_duration_range(start_picker: Any, end_picker: Any, value: Any) -> None:
+def set_duration_range(
+    start_picker: DurationTimePicker, end_picker: DurationTimePicker, value: tuple[int, int]
+) -> None:
     low = max(0, int(value[0] if len(value) else 0))
     high = max(low, int(value[1] if len(value) > 1 else low))
     with block_signals(start_picker, end_picker):
@@ -52,12 +59,12 @@ def set_duration_range(start_picker: Any, end_picker: Any, value: Any) -> None:
         end_picker.setDurationSeconds(high)
 
 
-def refresh_quota_subtitle(panel: Any) -> None:
+def refresh_quota_subtitle(panel: DashboardRunSetupPanel) -> None:
     reader = getattr(panel.dashboard.controller, "get_random_ip_quota_snapshot", None)
     panel.random_ip_card.paid.refresh(reader() if callable(reader) else {})
 
 
-def apply_user_agent_config(panel: Any, cfg: RuntimeConfig) -> None:
+def apply_user_agent_config(panel: DashboardRunSetupPanel, cfg: RuntimeConfig) -> None:
     enabled = cfg.weixin_random_ua_enabled if cfg.weixin_only else cfg.random_ua_enabled
     ratios = cfg.weixin_random_ua_ratios if cfg.weixin_only else cfg.random_ua_ratios
     with block_signals(panel.ua_switch, panel.ua_ratio_slider):
@@ -66,7 +73,7 @@ def apply_user_agent_config(panel: Any, cfg: RuntimeConfig) -> None:
     set_widget_enabled_with_opacity(panel.ua_container, enabled)
 
 
-def apply_config_to_panel(panel: Any, cfg: Any) -> None:
+def apply_config_to_panel(panel: DashboardRunSetupPanel, cfg: RuntimeConfig) -> None:
     with block_signals(
         panel.target_spin,
         panel.thread_card.slider,

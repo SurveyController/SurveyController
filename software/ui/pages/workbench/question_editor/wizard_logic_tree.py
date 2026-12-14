@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any
 
 from surveycore.providers.contracts import (
     LOGIC_PARSE_STATUS_INCOMPLETE,
@@ -36,7 +35,7 @@ class LogicTreeState:
     relations: dict[int, list[LogicRelation]] = field(default_factory=dict)
 
 
-def _safe_int(value: Any, default: int = 0) -> int:
+def _safe_int(value: str | int | float | None, default: int = 0) -> int:
     try:
         return int(value or 0)
     except Exception:
@@ -55,11 +54,15 @@ def _format_question_refs(question_nums: list[int]) -> str:
     return "、".join(labels) if len(labels) <= 4 else f"{'、'.join(labels[:4])} 等{len(labels)}题"
 
 
-def _format_option_text(info: SurveyQuestionMeta, option_indices: Sequence[Any]) -> str:
+def _format_option_text(
+    info: SurveyQuestionMeta, option_indices: Sequence[int | str | None]
+) -> str:
     option_texts = list(info.option_texts or [])
     labels: list[str] = []
     seen: set[int] = set()
     for raw in option_indices:
+        if raw is None:
+            continue
         try:
             idx = int(raw)
         except Exception:
@@ -74,7 +77,7 @@ def _format_option_text(info: SurveyQuestionMeta, option_indices: Sequence[Any])
     return "、".join(labels) if len(labels) <= 3 else f"{'、'.join(labels[:3])} 等{len(labels)}项"
 
 
-def _format_jump_condition(info: SurveyQuestionMeta, rule: dict[str, Any]) -> str:
+def _format_jump_condition(info: SurveyQuestionMeta, rule: dict[str, str | int | None]) -> str:
     mode = rule.get("condition_mode")
     if mode in ("text_equals", "text_not_equals"):
         cmp = "等于" if mode == "text_equals" else "不等于"
@@ -93,7 +96,7 @@ def _jump_destination(target_num: int, *, ends_flow: bool, rejects_flow: bool) -
 
 
 def build_logic_tree_state(
-    info_inputs: Sequence[SurveyQuestionMeta | dict[str, Any]],
+    info_inputs: Sequence[SurveyQuestionMeta | dict[str, object]],
 ) -> LogicTreeState:
     info_list = [
         item

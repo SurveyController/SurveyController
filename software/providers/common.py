@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-
 from surveycore.providers.common import (
     SUPPORTED_SURVEY_PROVIDERS,
     SURVEY_PROVIDER_CREDAMO,

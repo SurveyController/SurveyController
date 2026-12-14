@@ -7,13 +7,19 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import TypedDict
 
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
 from surveycore.providers.errors import SurveyNotOpenError, SurveyProviderStatusError
 
 from software.application.events import ApplicationEvent, dispatch_once, event_payload
+from software.application.models import (
+    RuntimeScheduledState,
+    RuntimeSnapshot,
+    RuntimeTerminalStop,
+    SurveySnapshot,
+)
 from software.application.ports import RuntimeEnginePort
 from software.application.run_state_store import RunStateStore
 from software.core.config.schema import RuntimeConfig
@@ -64,7 +70,7 @@ def _scheduled_block(
     status_text: str = "",
     opens_at: str = "",
     remaining_seconds: float = 0.0,
-) -> dict[str, Any]:
+) -> RuntimeScheduledState:
     return {
         "active": active,
         "opens_at": opens_at,
@@ -81,7 +87,7 @@ def _ready_survey_patch(
     survey_title: str,
     questions_info: list[SurveyQuestionMeta],
     entries: list[QuestionEntry],
-) -> dict[str, Any]:
+) -> SurveySnapshot:
     return {
         "phase": "ready",
         "url": url,
@@ -108,10 +114,10 @@ def _scheduled_runtime_patch(
     remaining_seconds: float = 0.0,
     paused: bool | None = None,
     stopping: bool | None = None,
-    terminal_stop: dict[str, str] | None = None,
-    extra: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    patch: dict[str, Any] = {
+    terminal_stop: RuntimeTerminalStop | None = None,
+    extra: RuntimeSnapshot | None = None,
+) -> RuntimeSnapshot:
+    patch: RuntimeSnapshot = {
         "phase": phase,
         "running": running,
         "scheduled": _scheduled_block(
@@ -147,6 +153,16 @@ class _PendingCompletion:
     opened_at_mono: float
 
 
+class PendingCompletionSnapshot(TypedDict):
+    generation: int
+    url: str
+    survey_title: str
+    questions_info: list[SurveyQuestionMeta]
+    entries: list[QuestionEntry]
+    report: ScheduledPrefillMatchReport
+    opened_at_mono: float
+
+
 class ScheduledSubmitService:
     """定时等待问卷星开放，并在开放瞬间自动解析、匹配预填内容并单次提交。"""
 
@@ -156,8 +172,8 @@ class ScheduledSubmitService:
         async_engine_client: RuntimeEnginePort,
         state_store: RunStateStore,
         start_run_callback: Callable[[RuntimeConfig], None],
-        emit_event: Callable[[ApplicationEvent], Any],
-        dispatch_async: Callable[[Callable[[], Any]], None],
+        emit_event: Callable[[ApplicationEvent], None],
+        dispatch_async: Callable[[Callable[[], None]], None],
         lead_probe_seconds: float = _DEFAULT_LEAD_PROBE_SECONDS,
         probe_interval_seconds: float = _DEFAULT_PROBE_INTERVAL_SECONDS,
         probe_timeout_after_open_seconds: float = _DEFAULT_PROBE_TIMEOUT_AFTER_OPEN_SECONDS,
@@ -188,7 +204,7 @@ class ScheduledSubmitService:
         with self._lock:
             return self._active
 
-    def get_pending_manual_completion(self) -> dict[str, Any] | None:
+    def get_pending_manual_completion(self) -> PendingCompletionSnapshot | None:
         with self._lock:
             if not self._active or self._pending_completion is None:
                 return None
@@ -266,7 +282,7 @@ class ScheduledSubmitService:
         url: str,
         opens_at: datetime | str | None,
         server_offset_seconds: float,
-        rules: Sequence[Mapping[str, Any]],
+        rules: Sequence[Mapping[str, str]],
         base_config: RuntimeConfig,
     ) -> bool:
         if not (normalized_url := normalize_survey_parse_url(url)):
@@ -401,7 +417,7 @@ class ScheduledSubmitService:
         )
 
     def _dispatch_runtime_patch(
-        self, patch: dict[str, Any], *, generation: int | None = None
+        self, patch: RuntimeSnapshot, *, generation: int | None = None
     ) -> None:
         def _apply() -> None:
             with self._lock:

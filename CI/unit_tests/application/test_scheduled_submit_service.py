@@ -52,7 +52,7 @@ class _SequenceParseEngine:
         state: ExecutionState,
         *,
         runtime_bridge: RuntimeControlPort | None = None,
-    ) -> Future[object]:
+    ) -> Future[None]:
         raise AssertionError("Unexpected run start")
 
     def stop_run(self) -> None:
@@ -215,9 +215,7 @@ def test_scheduled_submit_cancel_stops_waiting_cleanly():
     service, store, _, started_configs, _, _, _ = _setup_scheduled([])
     assert _start_default(service, opens_at, [{"keyword": "姓名", "answer": "张三"}]) is True
     assert service.active is True
-    waiting_text = str(
-        store.get_runtime_snapshot()["scheduled"]["status_text"]
-    )
+    waiting_text = str(store.get_runtime_snapshot()["scheduled"]["status_text"])
     assert waiting_text.startswith("距离开放 ")
     assert "微信" not in waiting_text
     assert "预计" not in waiting_text

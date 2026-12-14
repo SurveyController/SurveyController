@@ -1,6 +1,8 @@
+from __future__ import annotations
+
 from collections.abc import Callable
 from html import escape
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt, QTimer
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
@@ -21,6 +23,11 @@ from .fill_mode_selector import FILL_MODE_INTEGER, FILL_MODE_NONE, FillModeSelec
 from .psycho_config import BIAS_PRESET_CHOICES, build_bias_weights
 from .question_media_preview import MediaFetcher, QuestionMediaThumbnail
 from .utils import _apply_label_color, _bind_slider_input, _shorten_text
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from ..shared.layout_helpers import LayoutItem
 
 _TEXT_RANDOM_NONE = "none"
 _TEXT_RANDOM_NAME = "name"
@@ -67,10 +74,10 @@ class WizardSectionsCommonMixin:
         def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
         def _media_items_for(
             self, idx: int, scope: str, index: int | None = None
-        ) -> list[dict[str, Any]]: ...
+        ) -> list[dict[str, object]]: ...
 
     @staticmethod
-    def _compute_ratio_percentages(values: list[Any]) -> list[float]:
+    def _compute_ratio_percentages(values: Sequence[float]) -> list[float]:
         cleaned: list[float] = []
         for value in values:
             try:
@@ -158,7 +165,7 @@ class WizardSectionsCommonMixin:
         slider_value: int,
         show_percent: bool = False,
     ) -> NoWheelSlider:
-        header_items: list[Any] = [(w, s) if s else w for w, s in header_widgets]
+        header_items: list[LayoutItem] = [(w, s) if s else w for w, s in header_widgets]
         header_items.append(None)
         target_layout.addLayout(hbox(margins=0, spacing=8, items=header_items))
 
@@ -174,7 +181,7 @@ class WizardSectionsCommonMixin:
         value_input.setText(str(slider.value()))
         _bind_slider_input(slider, value_input)
 
-        ctrl_items: list[Any] = [(slider, 1), value_input]
+        ctrl_items: list[LayoutItem] = [(slider, 1), value_input]
         if show_percent:
             percent_label = BodyLabel("%", parent)
             percent_label.setFixedWidth(12)
@@ -377,7 +384,7 @@ class WizardSectionsCommonMixin:
         if not media_items:
             return label
 
-        thumbs: list[Any] = [
+        thumbs: list[LayoutItem] = [
             QuestionMediaThumbnail(
                 item, fixed_size=48, media_fetcher=self.media_fetcher, parent=host
             )
@@ -400,7 +407,9 @@ class WizardSectionsCommonMixin:
         return None, None
 
     @staticmethod
-    def _normalize_fillable_option_indices(raw_indices: Any, option_count: int) -> list[int]:
+    def _normalize_fillable_option_indices(
+        raw_indices: list[int] | None, option_count: int
+    ) -> list[int]:
         if not isinstance(raw_indices, list):
             return []
         total = max(0, int(option_count or 0))
@@ -417,7 +426,7 @@ class WizardSectionsCommonMixin:
         return normalized
 
     @staticmethod
-    def _resolve_option_fill_mode(raw_value: Any) -> tuple[str, bool]:
+    def _resolve_option_fill_mode(raw_value: str | int | float | None) -> tuple[str, bool]:
         text = str(raw_value or "").strip()
         if not text:
             return _TEXT_RANDOM_NONE, False
@@ -430,7 +439,9 @@ class WizardSectionsCommonMixin:
         return _TEXT_RANDOM_NONE, False
 
     @staticmethod
-    def _resolve_option_fill_int_range(raw_value: Any) -> tuple[int | None, int | None]:
+    def _resolve_option_fill_int_range(
+        raw_value: str | int | float | None,
+    ) -> tuple[int | None, int | None]:
         return parse_random_int_token(raw_value) or (None, None)
 
     @staticmethod

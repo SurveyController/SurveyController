@@ -22,7 +22,9 @@ from software.core.reverse_fill.validation import (
     build_reverse_fill_spec,
 )
 
-_SINGLE_Q = [{"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}]
+_SINGLE_Q: list[dict[str, object]] = [
+    {"num": 1, "title": "单选题", "type_code": "3", "option_texts": ["选项1", "选项2"]}
+]
 
 
 def _write_xlsx(tmp_path: Path, rows: list[list[object]]) -> str:

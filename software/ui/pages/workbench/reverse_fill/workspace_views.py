@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
@@ -40,6 +40,9 @@ from software.ui.pages.workbench.shared.layout_helpers import (
 )
 from software.ui.widgets.no_wheel import NoWheelSpinBox
 
+if TYPE_CHECKING:
+    from .workspace_panel import ReverseFillWorkspacePanel
+
 
 def make_status_badge(level: str, parent: QWidget) -> IconInfoBadge:
     norm = str(level or "").strip().lower()
@@ -60,7 +63,7 @@ def _centered_view(parent: QWidget, content: QWidget) -> QWidget:
     return view
 
 
-def build_empty_view(panel: Any) -> None:
+def build_empty_view(panel: ReverseFillWorkspacePanel) -> None:
     panel.drop_card = CardWidget(panel.body_stack)
     panel.drop_card.setAcceptDrops(True)
     panel.drop_card.setMaximumWidth(560)
@@ -91,7 +94,7 @@ def build_empty_view(panel: Any) -> None:
     panel.empty_view = _centered_view(panel.body_stack, panel.drop_card)
 
 
-def build_loading_view(panel: Any) -> None:
+def build_loading_view(panel: ReverseFillWorkspacePanel) -> None:
     box = QWidget(panel.body_stack)
     apply_transparent_surface(box)
     box.setMaximumWidth(480)
@@ -126,7 +129,7 @@ def build_loading_view(panel: Any) -> None:
     panel.loading_view = _centered_view(panel.body_stack, box)
 
 
-def build_result_view(panel: Any) -> None:
+def build_result_view(panel: ReverseFillWorkspacePanel) -> None:
     panel.result_scroll = ScrollArea(panel.body_stack)
     panel.result_scroll.setWidgetResizable(True)
     panel.result_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -149,7 +152,9 @@ def build_result_view(panel: Any) -> None:
     hbox(content_host, margins=(0, 4, 0, 16), items=(None, (container, 1000), None))
 
 
-def _build_result_hero(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
+def _build_result_hero(
+    panel: ReverseFillWorkspacePanel, container: QWidget, container_layout: QVBoxLayout
+) -> None:
     hero = QWidget(container)
     apply_transparent_surface(hero)
     panel.hero_metric_label = LargeTitleLabel("0 份", hero)
@@ -214,7 +219,9 @@ def _build_result_hero(panel: Any, container: QWidget, container_layout: QVBoxLa
     container_layout.addWidget(HorizontalSeparator(container))
 
 
-def _build_result_settings(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
+def _build_result_settings(
+    panel: ReverseFillWorkspacePanel, container: QWidget, container_layout: QVBoxLayout
+) -> None:
     panel.settings_group = SettingCardGroup("运行设置", container)
     panel.options_card = ExpandGroupSettingCard(
         FluentIcon.SETTING, "Excel 读取选项", "自动识别，从第 1 行开始", panel.settings_group
@@ -250,7 +257,9 @@ def _build_result_settings(panel: Any, container: QWidget, container_layout: QVB
     container_layout.addWidget(panel.settings_group)
 
 
-def _build_result_mapping(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
+def _build_result_mapping(
+    panel: ReverseFillWorkspacePanel, container: QWidget, container_layout: QVBoxLayout
+) -> None:
     panel.mapping_section = QWidget(container)
     apply_transparent_surface(panel.mapping_section)
     panel.filter_segmented = SegmentedWidget(panel.mapping_section)

@@ -5,11 +5,14 @@ import logging
 import re
 import secrets
 import threading
+from collections.abc import Mapping
 from concurrent.futures import Future
 from dataclasses import replace
-from typing import Any
 from urllib.parse import urlsplit
 
+from httpx import Response
+
+from software.application.ports import PreferencesStorePort
 from software.io.runtime_environment import preference_store as app_settings
 from software.logging.log_utils import log_suppressed_exception
 from software.network.config import (
@@ -22,6 +25,9 @@ from software.system.device_fingerprint import build_stable_device_id
 
 from . import store
 from .client import (
+    ExtractRequest,
+    ExtractResult,
+    JsonResponse,
     _aget_json,
     _apost_json,
     _build_headers,
@@ -91,7 +97,7 @@ _authentication_future: Future[RandomIPSession] | None = None
 _settings_key = store.settings_key
 
 
-def _get_settings() -> Any:
+def _get_settings() -> PreferencesStorePort:
     return app_settings()
 
 
@@ -192,7 +198,7 @@ def has_authenticated_session() -> bool:
     return _has_complete_session(_read_session())
 
 
-def get_session_snapshot() -> dict[str, Any]:
+def get_session_snapshot() -> dict[str, str | float | bool]:
     session = _read_session()
     quota = _build_quota_snapshot(session)
     return {
@@ -206,7 +212,7 @@ def get_session_snapshot() -> dict[str, Any]:
     }
 
 
-def has_unknown_local_quota(snapshot: dict[str, Any] | None = None) -> bool:
+def has_unknown_local_quota(snapshot: Mapping[str, object] | None = None) -> bool:
     payload = snapshot if isinstance(snapshot, dict) else get_session_snapshot()
     if not bool(payload.get("authenticated")):
         return False
@@ -219,7 +225,7 @@ def has_unknown_local_quota(snapshot: dict[str, Any] | None = None) -> bool:
     )
 
 
-def is_quota_exhausted(snapshot: dict[str, Any] | None = None) -> bool:
+def is_quota_exhausted(snapshot: Mapping[str, object] | None = None) -> bool:
     payload = snapshot if isinstance(snapshot, dict) else get_session_snapshot()
     if not bool(payload.get("authenticated")) or (
         "quota_known" in payload and not bool(payload.get("quota_known"))
@@ -245,18 +251,18 @@ def format_random_ip_error(exc: BaseException) -> str:
     return detail or "请求失败，请稍后重试"
 
 
-def _parse_json_dict(response: Any) -> dict[str, Any]:
+def _parse_json_dict(response: Response) -> Mapping[str, object]:
     try:
-        data = response.json()
+        data: object = response.json()
     except Exception:
         raise RandomIPAuthError("invalid_response") from None
     if not isinstance(data, dict):
         raise RandomIPAuthError("invalid_response")
-    return data
+    return {key: value for key, value in data.items()}
 
 
 def _parse_session_payload(
-    data: dict[str, Any], *, device_id: str, fallback_session: RandomIPSession | None = None
+    data: Mapping[str, object], *, device_id: str, fallback_session: RandomIPSession | None = None
 ) -> RandomIPSession:
     fallback = fallback_session or RandomIPSession(device_id=device_id)
     if "user_id" not in data:
@@ -289,7 +295,7 @@ def _parse_session_payload(
 
 
 def _parse_session_response(
-    response: Any, *, fallback_session: RandomIPSession | None = None
+    response: Response, *, fallback_session: RandomIPSession | None = None
 ) -> RandomIPSession:
     device_id = fallback_session.device_id if fallback_session is not None else get_device_id()
     return _parse_session_payload(
@@ -298,7 +304,7 @@ def _parse_session_response(
 
 
 def _commit_token_session(
-    data: dict[str, Any],
+    data: Mapping[str, object],
     *,
     device_id: str,
     token: str,
@@ -374,7 +380,7 @@ def invalidate_access_token(session: RandomIPSession) -> None:
 
 
 def _response_error(
-    response: Any, session: RandomIPSession, *, sensitive_values: tuple[str, ...] = ()
+    response: JsonResponse, session: RandomIPSession, *, sensitive_values: tuple[str, ...] = ()
 ) -> RandomIPAuthError:
     error = _extract_error_payload(
         response, sensitive_values=(session.access_token, *sensitive_values)
@@ -396,11 +402,11 @@ get_authenticated_session = _require_authenticated_session
 
 async def extract_proxy_async(
     *, minute: int, pool: str, area: str | None, num: int = 1, upstream: str = "default"
-) -> dict[str, Any]:
+) -> ExtractResult:
     with _session_lock:
         session, session_revision = _require_authenticated_session(), _session_revision
     request_num = max(1, int(num or 1))
-    body: dict[str, Any] = {
+    body: ExtractRequest = {
         "user_id": int(session.user_id),
         "minute": int(minute),
         "pool": str(pool or "").strip(),
@@ -446,15 +452,17 @@ async def extract_proxy_async(
     )
 
 
-def get_quota_snapshot() -> dict[str, Any]:
+def get_quota_snapshot() -> dict[str, float | bool]:
     return _build_quota_snapshot(_read_session())
 
 
-def get_fresh_quota_snapshot() -> dict[str, Any]:
+def get_fresh_quota_snapshot() -> dict[str, float | bool]:
     return _build_quota_snapshot(_require_authenticated_session())
 
 
-async def sync_quota_snapshot_from_server_async(*, emit_logs: bool = True) -> dict[str, Any]:
+async def sync_quota_snapshot_from_server_async(
+    *, emit_logs: bool = True
+) -> dict[str, float | bool]:
     with _session_lock:
         session, session_revision = _require_authenticated_session(), _session_revision
     if emit_logs:
@@ -478,7 +486,7 @@ async def sync_quota_snapshot_from_server_async(*, emit_logs: bool = True) -> di
 
 
 def _apply_quota_payload(
-    data: dict[str, Any],
+    data: Mapping[str, object],
     *,
     log_context: str = "随机IP额度响应",
     expected_revision: int | None = None,
@@ -496,7 +504,7 @@ def _apply_quota_payload(
     )
 
 
-async def redeem_card_async(card_code: str) -> dict[str, Any]:
+async def redeem_card_async(card_code: str) -> dict[str, str | float | bool]:
     code = str(card_code or "").strip()
     if re.fullmatch(r"[a-z0-9]{16}", code) is None:
         raise RandomIPAuthError("invalid_redeem_card_code")

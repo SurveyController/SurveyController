@@ -4,7 +4,8 @@ import logging
 import re
 import sys
 import webbrowser
-from typing import Any
+from concurrent.futures import Future
+from typing import Protocol, TypedDict
 
 from packaging.version import InvalidVersion, Version
 
@@ -46,7 +47,7 @@ def _parse_version_text(value: str) -> Version | None:
         return None
 
 
-def _fetch_github_json(url: str, error_label: str) -> Any:
+def _fetch_github_json(url: str, error_label: str) -> object:
     try:
         response = http_client.get(
             url, headers={"Accept": "application/vnd.github.v3+json"}, timeout=(10, 30)
@@ -58,18 +59,29 @@ def _fetch_github_json(url: str, error_label: str) -> Any:
         return None
 
 
+class UpdateResult(TypedDict, total=False):
+    has_update: bool
+    current_version: str
+    latest_version: str
+    release_notes: str
+    status: str
+    version: str
+    manual_only: bool
+    manual_release_url: str
+
+
 def _build_remote_version_result(
     current_version: str,
     latest_version: str,
     *,
     release_notes: str = "",
     release_url: str = "",
-) -> dict[str, Any]:
+) -> UpdateResult:
     latest_parsed, current_parsed = (
         _parse_version_text(latest_version),
         _parse_version_text(current_version),
     )
-    base = {
+    base: UpdateResult = {
         "has_update": False,
         "current_version": current_version,
         "latest_version": latest_version,
@@ -89,7 +101,7 @@ def _build_remote_version_result(
     return {**base, "status": "preview" if current_parsed > latest_parsed else "latest"}
 
 
-def _build_github_update_result(current_version: str) -> dict[str, Any]:
+def _build_github_update_result(current_version: str) -> UpdateResult:
     github_release = _fetch_github_json(GITHUB_LATEST_RELEASE_URL, "获取最新发行版失败")
     if not isinstance(github_release, dict):
         return {"has_update": False, "status": "unknown", "current_version": current_version}
@@ -101,15 +113,24 @@ def _build_github_update_result(current_version: str) -> dict[str, Any]:
     )
 
 
+class Release(TypedDict):
+    version: str
+    name: str
+    body: str
+    published_at: str
+    prerelease: bool
+    html_url: str
+
+
 class UpdateManager:
     @staticmethod
-    def check_updates() -> dict[str, Any]:
+    def check_updates() -> UpdateResult:
         if sys.platform != "win32":
             return {"has_update": False, "status": "unsupported", "current_version": APP_VERSION}
         return _build_github_update_result(APP_VERSION)
 
     @staticmethod
-    def get_all_releases() -> list[dict[str, Any]]:
+    def get_all_releases() -> list[Release]:
         releases = _fetch_github_json(GITHUB_RELEASES_URL, "获取发行版列表失败")
         if not isinstance(releases, list):
             return []
@@ -127,8 +148,14 @@ class UpdateManager:
         ]
 
 
-def show_update_notification(gui: Any) -> None:
-    if not (info := getattr(gui, "update_info", None)):
+class UpdateHost(Protocol):
+    @property
+    def update_info(self) -> dict[str, str | bool] | None: ...
+    def request_confirm_dialog(self, title: str, message: str, /) -> Future[bool]: ...
+
+
+def show_update_notification(gui: UpdateHost) -> None:
+    if not (info := gui.update_info):
         return
     version_payload = {"version": info.get("version", "unknown")}
 
@@ -147,11 +174,11 @@ def show_update_notification(gui: Any) -> None:
     message = (
         f"检测到新版本 v{info.get('version', '未知')}\n"
         f"当前版本 v{info.get('current_version', '未知')}\n\n"
-        f"发布说明:\n{_preview_release_notes(info.get('release_notes', ''), 300)}\n\n"
+        f"发布说明:\n{_preview_release_notes(str(info.get('release_notes', '')), 300)}\n\n"
         f"请前往发布页下载安装：\n{release_url}\n\n是否现在打开发布页？"
     )
 
-    def _on_result(done: Any) -> None:
+    def _on_result(done: Future[bool]) -> None:
         accepted = bool(done.result())
         _log("accepted" if accepted else "declined")
         if accepted:

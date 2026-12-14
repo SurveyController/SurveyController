@@ -169,7 +169,12 @@ def test_slider_sync_wizard_roundtrip_and_only_selected_filter(qtbot):
     qtbot.addWidget(dlg2)
     dlg2.accept()
     assert dlg2.result() == QDialog.DialogCode.Accepted
-    e2.custom_weights = e2.probabilities = dlg2.get_results()[0]
+    weights = dlg2.get_results()[0]
+    assert weights == w2
+    assert all(isinstance(weight, (float, int)) for weight in weights)
+    e2.custom_weights = e2.probabilities = [
+        float(w) for w in weights if isinstance(w, (float, int))
+    ]
     assert deserialize_question_entry(serialize_question_entry(e2)).custom_weights == w2
 
 

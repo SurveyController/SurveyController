@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import cast
+
+from surveycore.core.questions.config import QuestionEntry
+from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.application.models import RuntimeSnapshot, SurveySnapshot
 from software.application.runtime_settings_state import RuntimeSettingsState
@@ -15,17 +18,17 @@ from software.providers.common import (
 )
 
 
-def _clone_survey_snapshot(snapshot: Mapping[str, Any]) -> SurveySnapshot:
-    cloned: dict[str, Any] = dict(snapshot)
+def _clone_survey_snapshot(snapshot: SurveySnapshot) -> SurveySnapshot:
+    cloned = snapshot.copy()
     provider = normalize_survey_provider(cloned.get("survey_provider"), default="wjx")
     cloned["questions_info"] = clone_questions_info(
         cloned.get("questions_info"), default_provider=provider
     )
     cloned["question_entries"] = clone_question_entries(cloned.get("question_entries"))
-    return cast(SurveySnapshot, cloned)
+    return cloned
 
 
-def _deep_merge(base: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]:
+def _deep_merge(base: Mapping[str, object], patch: Mapping[str, object]) -> dict[str, object]:
     merged = dict(base)
     for key, value in patch.items():
         current = merged.get(key)
@@ -62,8 +65,8 @@ class RunStateStore:
     def __init__(
         self,
         *,
-        on_runtime_snapshot_changed: Callable[[RuntimeSnapshot], Any] | None = None,
-        on_survey_snapshot_changed: Callable[[SurveySnapshot], Any] | None = None,
+        on_runtime_snapshot_changed: Callable[[RuntimeSnapshot], None] | None = None,
+        on_survey_snapshot_changed: Callable[[SurveySnapshot], None] | None = None,
     ) -> None:
         self._runtime_settings_state = RuntimeSettingsState()
         self.lifecycle = RunLifecycleState()
@@ -131,37 +134,39 @@ class RunStateStore:
         return _clone_survey_snapshot(self._survey_snapshot)
 
     def update_runtime_settings(
-        self, *, emit: bool = True, lock_threads: bool = False, **updates: Any
-    ) -> dict[str, Any]:
+        self, *, emit: bool = True, lock_threads: bool = False, **updates: object
+    ) -> dict[str, object]:
         state, changed = self._runtime_settings_state.update(lock_threads=lock_threads, **updates)
         return self._publish_settings(state, emit=emit and changed)
 
     def sync_runtime_settings_from_config(
         self, config: RuntimeConfig, *, emit: bool = True, lock_threads: bool = False
-    ) -> dict[str, Any]:
+    ) -> dict[str, object]:
         state, changed = self._runtime_settings_state.sync_from_config(
             config, lock_threads=lock_threads
         )
         return self._publish_settings(state, emit=emit and changed)
 
-    def _publish_settings(self, state: dict[str, Any], *, emit: bool) -> dict[str, Any]:
+    def _publish_settings(self, state: dict[str, object], *, emit: bool) -> dict[str, object]:
         patch = {
             "settings": dict(state),
             "random_ip": {"enabled": bool(state.get("random_ip_enabled", False))},
         }
         self._set_runtime_snapshot(
-            cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, _clone_plain(patch))),
+            cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, _clone_plain(dict(patch)))),
             emit=emit,
         )
         return dict(state)
 
-    def apply_runtime_patch(self, patch: dict[str, Any], *, emit: bool = True) -> RuntimeSnapshot:
-        snapshot = cast(RuntimeSnapshot, _deep_merge(self._runtime_snapshot, _clone_plain(patch)))
+    def apply_runtime_patch(self, patch: RuntimeSnapshot, *, emit: bool = True) -> RuntimeSnapshot:
+        snapshot = cast(
+            RuntimeSnapshot, _deep_merge(self._runtime_snapshot, _clone_plain(dict(patch)))
+        )
         self._set_runtime_snapshot(snapshot, emit=emit)
         return self.get_runtime_snapshot()
 
-    def apply_survey_patch(self, patch: dict[str, Any], *, emit: bool = True) -> SurveySnapshot:
-        normalized_patch = dict(patch or {})
+    def apply_survey_patch(self, patch: SurveySnapshot, *, emit: bool = True) -> SurveySnapshot:
+        normalized_patch = patch.copy()
         if "questions_info" in normalized_patch:
             normalized_patch["questions_info"] = clone_questions_info(
                 normalized_patch.get("questions_info"),
@@ -214,9 +219,13 @@ class RunStateStore:
             self._emit_survey_snapshot()
 
     def replace_question_entries(
-        self, entries: Any, *, questions_info: Any = None, emit: bool = True
+        self,
+        entries: Iterable[QuestionEntry],
+        *,
+        questions_info: Iterable[SurveyQuestionMeta] | None = None,
+        emit: bool = True,
     ) -> SurveySnapshot:
-        patch: dict[str, Any] = {"question_entries": list(entries or [])}
+        patch: SurveySnapshot = {"question_entries": list(entries or [])}
         if questions_info is not None:
             patch["questions_info"] = list(questions_info or [])
         return self.apply_survey_patch(patch, emit=emit)

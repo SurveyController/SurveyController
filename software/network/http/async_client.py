@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
-from contextlib import asynccontextmanager
-from typing import Any, Literal, cast, overload
+from collections.abc import Awaitable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import Literal, Unpack, overload
 
 import httpx
 
@@ -16,16 +17,23 @@ from software.network.http.client_policy import (
     BaseStreamResponse,
     ClientEntry,
     ClientKey,
+    ClientOptions,
+    Proxies,
+    RequestOptions,
+    StreamOptions,
+    TimedOptions,
     build_httpx_client_kwargs,
-    normalize_timeout,
     resolve_proxy,
+    split_timeout,
 )
 
 _MAX_CLIENTS = MAX_CLIENTS
 _CLIENT_TTL = CLIENT_TTL_SECONDS
 
 
-class _AsyncStreamResponse(BaseStreamResponse):
+class _AsyncStreamResponse(
+    BaseStreamResponse[AbstractAsyncContextManager[httpx.Response], Awaitable[None]]
+):
     async def aiter_content(self, chunk_size: int = 8192):
         try:
             async for chunk in self._response.aiter_bytes(chunk_size=max(int(chunk_size), 1)):
@@ -50,7 +58,7 @@ class _AsyncStreamResponse(BaseStreamResponse):
 
 
 class _AsyncClientManager(BaseClientPool[tuple[int, ClientKey], httpx.AsyncClient]):
-    def _create_client(self, **kwargs: Any) -> httpx.AsyncClient:
+    def _create_client(self, **kwargs: Unpack[ClientOptions]) -> httpx.AsyncClient:
         return httpx.AsyncClient(**build_httpx_client_kwargs(**kwargs))
 
     async def _close_clients(self, clients: list[httpx.AsyncClient]) -> None:
@@ -92,14 +100,18 @@ class _AsyncClientManager(BaseClientPool[tuple[int, ClientKey], httpx.AsyncClien
             await self._close_clients(clients_to_close)
 
     async def request(
-        self, method: str, url: str, **kwargs: Any
+        self,
+        method: str,
+        url: str,
+        *,
+        stream: bool = False,
+        allow_redirects: bool = True,
+        verify: bool | str = True,
+        proxies: Proxies = None,
+        **kwargs: Unpack[TimedOptions],
     ) -> httpx.Response | _AsyncStreamResponse:
-        stream = bool(kwargs.pop("stream", False))
-        allow_redirects = bool(kwargs.pop("allow_redirects", True))
-        verify = kwargs.pop("verify", True)
-        proxies = kwargs.pop("proxies", None)
         proxy, trust_env = resolve_proxy(proxies, url)
-        timeout = normalize_timeout(kwargs.pop("timeout", None))
+        timeout, transport = split_timeout(kwargs)
         storage_key, entry, clients_to_close = self.acquire(
             loop=asyncio.get_running_loop(),
             proxy=proxy,
@@ -110,7 +122,7 @@ class _AsyncClientManager(BaseClientPool[tuple[int, ClientKey], httpx.AsyncClien
         if clients_to_close:
             await self._close_clients(clients_to_close)
         if stream:
-            stream_ctx = entry.client.stream(method, url, timeout=timeout, **kwargs)
+            stream_ctx = entry.client.stream(method, url, timeout=timeout, **transport)
             try:
                 response = await stream_ctx.__aenter__()
             except BaseException:
@@ -118,7 +130,7 @@ class _AsyncClientManager(BaseClientPool[tuple[int, ClientKey], httpx.AsyncClien
                 raise
             return _AsyncStreamResponse(response, stream_ctx, lambda: self.release(storage_key))
         try:
-            return await entry.client.request(method, url, timeout=timeout, **kwargs)
+            return await entry.client.request(method, url, timeout=timeout, **transport)
         finally:
             await self.release(storage_key)
 
@@ -157,30 +169,44 @@ async def aclose_for_loop(loop: asyncio.AbstractEventLoop | None = None) -> None
 
 @overload
 async def request(
-    method: str, url: str, *, stream: Literal[True], **kwargs: Any
+    method: str, url: str, *, stream: Literal[True], **kwargs: Unpack[RequestOptions]
 ) -> _AsyncStreamResponse: ...
 @overload
 async def request(
-    method: str, url: str, *, stream: Literal[False] = False, **kwargs: Any
+    method: str, url: str, *, stream: Literal[False] = False, **kwargs: Unpack[RequestOptions]
 ) -> httpx.Response: ...
-async def request(method: str, url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse:
+@overload
+async def request(
+    method: str, url: str, *, stream: bool, **kwargs: Unpack[RequestOptions]
+) -> httpx.Response | _AsyncStreamResponse: ...
+async def request(
+    method: str, url: str, **kwargs: Unpack[StreamOptions]
+) -> httpx.Response | _AsyncStreamResponse:
     return await _current_client_manager().request(method, url, **kwargs)
 
 
 @overload
-async def get(url: str, *, stream: Literal[True], **kwargs: Any) -> _AsyncStreamResponse: ...
+async def get(
+    url: str, *, stream: Literal[True], **kwargs: Unpack[RequestOptions]
+) -> _AsyncStreamResponse: ...
 @overload
-async def get(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-async def get(url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse:
-    return cast(httpx.Response | _AsyncStreamResponse, await request("GET", url, **kwargs))
+async def get(
+    url: str, *, stream: Literal[False] = False, **kwargs: Unpack[RequestOptions]
+) -> httpx.Response: ...
+async def get(url: str, **kwargs: Unpack[StreamOptions]) -> httpx.Response | _AsyncStreamResponse:
+    return await request("GET", url, **kwargs)
 
 
 @overload
-async def post(url: str, *, stream: Literal[True], **kwargs: Any) -> _AsyncStreamResponse: ...
+async def post(
+    url: str, *, stream: Literal[True], **kwargs: Unpack[RequestOptions]
+) -> _AsyncStreamResponse: ...
 @overload
-async def post(url: str, *, stream: Literal[False] = False, **kwargs: Any) -> httpx.Response: ...
-async def post(url: str, **kwargs: Any) -> httpx.Response | _AsyncStreamResponse:
-    return cast(httpx.Response | _AsyncStreamResponse, await request("POST", url, **kwargs))
+async def post(
+    url: str, *, stream: Literal[False] = False, **kwargs: Unpack[RequestOptions]
+) -> httpx.Response: ...
+async def post(url: str, **kwargs: Unpack[StreamOptions]) -> httpx.Response | _AsyncStreamResponse:
+    return await request("POST", url, **kwargs)
 
 
 __all__ = ["async_client_scope", "get", "post", "request"]

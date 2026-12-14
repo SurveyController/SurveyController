@@ -5,10 +5,12 @@ import concurrent.futures
 import copy
 import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict
 
 from PySide6.QtCore import QObject, Signal
+from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.reverse_fill.schema import ReverseFillSpec
+from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.core.reverse_fill.validation import (
     ReverseFillValidationCancelled,
@@ -16,6 +18,19 @@ from software.core.reverse_fill.validation import (
 )
 from software.providers.common import SURVEY_PROVIDER_WJX
 from software.ui.pages.workbench.reverse_fill.logic import actionable_issue_question_nums
+
+if TYPE_CHECKING:
+    from .page import ReverseFillPage
+
+
+class PreviewPayload(TypedDict):
+    source_path: str
+    survey_provider: str
+    questions_info: list[SurveyQuestionMeta]
+    question_entries: list[QuestionEntry]
+    selected_format: str
+    start_row: int
+    target_num: int
 
 
 class PreviewDispatcher(QObject):
@@ -45,7 +60,7 @@ class PreviewCancellation:
 
 def _build_preview(
     ticket: int,
-    payload: dict[str, Any],
+    payload: PreviewPayload,
     cancellation_event: threading.Event,
     dispatcher: PreviewDispatcher,
 ) -> ReverseFillSpec | None:
@@ -77,7 +92,7 @@ def _build_preview(
 def _publish_preview_result(
     dispatcher: PreviewDispatcher,
     ticket: int,
-    future: concurrent.futures.Future[Any],
+    future: concurrent.futures.Future[ReverseFillSpec | None],
 ) -> None:
     spec = None
     error = ""
@@ -95,7 +110,7 @@ def _publish_preview_result(
         return
 
 
-def _start_preview(page: Any, ticket: int, payload: dict[str, Any]) -> None:
+def _start_preview(page: ReverseFillPage, ticket: int, payload: PreviewPayload) -> None:
     page._preview_in_flight = True
     page._preview_cancel_requested = False
     page._preview_stage = "reading"
@@ -121,7 +136,7 @@ def _start_preview(page: Any, ticket: int, payload: dict[str, Any]) -> None:
     future.add_done_callback(lambda done: _publish_preview_result(dispatcher, ticket, done))
 
 
-def cancel_preview(page: Any) -> None:
+def cancel_preview(page: ReverseFillPage) -> None:
     if not page._preview_in_flight or not page._preview_cancellation.cancel_current():
         return
     page._preview_cancel_requested = True
@@ -129,7 +144,9 @@ def cancel_preview(page: Any) -> None:
     page.workspace_panel.set_cancelling_state(str(getattr(page, "_preview_stage", "") or ""))
 
 
-def preview_progress(page: Any, ticket: int, stage: str, current: int, total: int) -> None:
+def preview_progress(
+    page: ReverseFillPage, ticket: int, stage: str, current: int, total: int
+) -> None:
     if (
         ticket != page._preview_generation
         or page._preview_cancel_requested
@@ -141,7 +158,7 @@ def preview_progress(page: Any, ticket: int, stage: str, current: int, total: in
 
 
 def preview_ready(
-    page: Any,
+    page: ReverseFillPage,
     ticket: int,
     spec: ReverseFillSpec | None,
     error: str,
@@ -196,7 +213,7 @@ def preview_ready(
         _start_preview(page, pending[0], pending[1])
 
 
-def refresh_preview(page: Any) -> None:
+def refresh_preview(page: ReverseFillPage) -> None:
     page._preview_generation += 1
     ticket = page._preview_generation
     page._preview_pending = None
@@ -225,7 +242,7 @@ def refresh_preview(page: Any) -> None:
         page.workspace_panel.show_empty_state()
         return
 
-    payload = {
+    payload: PreviewPayload = {
         "source_path": source_path,
         "survey_provider": page._survey_provider or SURVEY_PROVIDER_WJX,
         "questions_info": copy.deepcopy(page._questions_info),

@@ -178,7 +178,9 @@ class AsyncRuntimeEngine:
                 self._thread = None
                 self._set_engine_state_locked(EngineState.CLOSED)
 
-    def _submit(self, coro: Coroutine[object, object, _ResultT]) -> concurrent.futures.Future[_ResultT]:
+    def _submit(
+        self, coro: Coroutine[object, object, _ResultT]
+    ) -> concurrent.futures.Future[_ResultT]:
         try:
             self.start()
             with self._lifecycle_lock:

@@ -6,10 +6,14 @@ import logging
 import time
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from types import TracebackType
+from typing import NotRequired, TypedDict, Unpack
 
 import httpx
+from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.core.persona.context import record_answer
+from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
+from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
 from surveycore.core.questions.distribution import record_pending_distribution_choice
 from surveycore.credamo.provider.answering_builders import build_answer_action
 from surveycore.credamo.provider.http_runtime import (
@@ -53,10 +57,11 @@ from software.core.config.codec import UserAgentProfile
 from software.core.config.user_agents import DEFAULT_USER_AGENT
 from software.core.task import ExecutionConfig, ExecutionState
 from software.network.http import async_client as async_http_client
+from software.network.http.client_policy import ClientKey
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.http.submission import post_submission
 from software.network.session_policy import mark_submit_proxy_success
-from software.providers.contracts import ProviderSubmissionRejectedError
+from software.providers.contracts import ProviderSubmissionRejectedError, SubmitProxyLeaseFactory
 from software.providers.http_runtime_base import (
     is_stopped,
     resolve_submit_proxy,
@@ -66,12 +71,25 @@ from software.providers.http_runtime_base import (
 _CREDAMO_REQUEST_TIMEOUT_SECONDS = 30
 
 
+class _GetOptions(TypedDict):
+    headers: dict[str, str]
+    timeout: float
+    params: NotRequired[dict[str, str]]
+
+
+class _PostOptions(TypedDict):
+    headers: dict[str, str]
+    timeout: httpx.Timeout
+    content: bytes
+    extensions: dict[str, object]
+
+
 class _CredamoHttpSession:
     def __init__(self, proxy_address: str | None = None) -> None:
         self.proxy_address = str(proxy_address or "").strip()
         self._client: httpx.AsyncClient | None = None
-        self._manager: Any = None
-        self._storage_key: Any = None
+        self._manager: async_http_client._AsyncClientManager | None = None
+        self._storage_key: tuple[int, ClientKey] | None = None
 
     async def __aenter__(self) -> _CredamoHttpSession:
         manager = async_http_client._current_client_manager()
@@ -87,7 +105,9 @@ class _CredamoHttpSession:
         self._manager, self._storage_key, self._client = manager, storage_key, entry.client
         return self
 
-    async def __aexit__(self, *_exc: Any) -> None:
+    async def __aexit__(
+        self, *_exc: type[BaseException] | BaseException | TracebackType | None
+    ) -> None:
         manager, storage_key = self._manager, self._storage_key
         self._client = self._manager = self._storage_key = None
         if manager is not None and storage_key is not None:
@@ -98,10 +118,10 @@ class _CredamoHttpSession:
             raise RuntimeError("见数 HTTP 会话尚未启动")
         return self._client
 
-    async def get(self, url: str, **kwargs: Any) -> httpx.Response:
+    async def get(self, url: str, **kwargs: Unpack[_GetOptions]) -> httpx.Response:
         return await self._ensure_client().get(url, **kwargs)
 
-    async def post(self, url: str, **kwargs: Any) -> httpx.Response:
+    async def post(self, url: str, **kwargs: Unpack[_PostOptions]) -> httpx.Response:
         return await self._ensure_client().post(url, **kwargs)
 
 
@@ -125,7 +145,7 @@ def _request_headers(
     return headers
 
 
-def _json_payload(response: Any, label: str) -> Mapping[str, Any]:
+def _json_payload(response: httpx.Response, label: str) -> Mapping[str, object]:
     try:
         payload = response.json()
     except ValueError as exc:
@@ -152,7 +172,7 @@ def _json_payload(response: Any, label: str) -> Mapping[str, Any]:
 
 async def _fetch_detail(
     session: _CredamoHttpSession, *, origin: str, short_url: str, headers: dict[str, str]
-) -> Mapping[str, Any]:
+) -> Mapping[str, object]:
     response = await session.get(
         f"{origin.rstrip('/')}/v1/survey/noauth/detail/get/{short_url}",
         headers=headers,
@@ -196,9 +216,9 @@ async def _build_actions(
     config: ExecutionConfig,
     ctx: ExecutionState,
     *,
-    raw_by_num: Mapping[int, Mapping[str, Any]],
-    psycho_plan: Any,
-    stop_signal: Any,
+    raw_by_num: Mapping[int, Mapping[str, object]],
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None,
+    stop_signal: StopSignalLike | None,
     thread_name: str = "",
 ) -> list[AnswerAction]:
     questions = _question_items(config, raw_by_num)
@@ -252,11 +272,11 @@ async def _save_answers(
     origin: str,
     short_url: str,
     init_data: _CredamoAnswerInit,
-    body: dict[str, Any],
+    body: dict[str, object],
     user_agent: str | None,
-    stop_signal: Any = None,
+    stop_signal: StopSignalLike | None = None,
     proxy_expire_ts: float | None = None,
-) -> Mapping[str, Any]:
+) -> Mapping[str, object]:
     answer_token = init_data.answer_token
     response = await post_submission(
         session.post,
@@ -285,13 +305,13 @@ async def brush_credamo_http(
     config: ExecutionConfig,
     ctx: ExecutionState,
     *,
-    stop_signal: Any = None,
+    stop_signal: StopSignalLike | None = None,
     thread_name: str = "",
-    psycho_plan: Any = None,
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None = None,
     proxy_address: str | None = None,
     user_agent: str | None = None,
     user_agent_profile: UserAgentProfile | None = None,
-    submit_proxy_lease_factory: Any = None,
+    submit_proxy_lease_factory: SubmitProxyLeaseFactory | None = None,
 ) -> bool:
     _ = user_agent_profile
     if is_stopped(stop_signal):

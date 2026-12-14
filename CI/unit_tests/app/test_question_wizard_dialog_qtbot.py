@@ -89,9 +89,12 @@ def test_question_wizard_dialog_logic_view_numbering_and_search(qtbot) -> None:
     assert dlg._current_question_idx == 1
 
     qtbot.waitUntil(lambda: dlg._search_edit is not None and dlg._search_edit.isVisible())
+    assert dlg._search_edit is not None
     dlg._search_edit.setText("苹果")
     qtbot.waitUntil(lambda: dlg._search_popup is not None and dlg._search_popup.isVisible())
-    assert dlg._search_popup.count() == 1 and "第一题" in dlg._search_popup.item(0).text()
+    assert dlg._search_popup is not None and dlg._search_popup.count() == 1
+    result = dlg._search_popup.item(0)
+    assert result is not None and "第一题" in result.text()
 
 
 @pytest.mark.parametrize(

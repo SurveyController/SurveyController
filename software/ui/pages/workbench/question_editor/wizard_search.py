@@ -1,5 +1,7 @@
+from __future__ import annotations
+
 import html
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, TypeGuard, cast
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
@@ -18,6 +20,12 @@ from .wizard_search_popup import (
     apply_search_popup_style,
 )
 
+if TYPE_CHECKING:
+    from qfluentwidgets import BodyLabel
+    from surveycore.core.questions.config import QuestionEntry
+
+    from .wizard_logic_tree import LogicTreeState
+
 
 def _default_highlight_style() -> str:
     if isDarkTheme():
@@ -33,23 +41,23 @@ def _default_highlight_style() -> str:
 
 class WizardSearchMixin:
     if TYPE_CHECKING:
-        entries: list[Any]
+        entries: list[QuestionEntry]
         _question_search_cache: dict[int, str]
         _searchable_sections_cache: dict[int, list[tuple[str, str, str]]]
         _search_match_indices: list[int]
         _last_search_keyword: str
         _last_search_match_cursor: int
-        _search_status_label: Any
-        _search_popup: Any
-        _search_edit: Any
-        _logic_tree_state: Any
+        _search_status_label: BodyLabel | None
+        _search_popup: ListWidget | None
+        _search_edit: SearchLineEdit | None
+        _logic_tree_state: LogicTreeState
 
         def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
         def _navigate_to_question(self, question_idx: int, animate: bool) -> None: ...
         def isVisible(self) -> bool: ...
 
     @staticmethod
-    def _normalize_search_text(text: Any) -> str:
+    def _normalize_search_text(text: str | None) -> str:
         try:
             return "".join(str(text or "").lower().split())
         except Exception:
@@ -161,7 +169,7 @@ class WizardSearchMixin:
         _apply_label_color(self._search_status_label, light, dark)
 
     @staticmethod
-    def _is_alive_widget(widget: Any) -> bool:
+    def _is_alive_widget[T: QWidget](widget: T | None) -> TypeGuard[T]:
         if widget is None:
             return False
         try:
@@ -223,7 +231,7 @@ class WizardSearchMixin:
                 if search_edit is not None:
                     search_edit.setFocus()
                 return True
-        return cast(Any, super()).eventFilter(watched, event)
+        return QObject.eventFilter(cast(QObject, self), watched, event)
 
     def _build_search_result_item(
         self,

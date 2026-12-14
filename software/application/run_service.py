@@ -7,11 +7,11 @@ import threading
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
-from typing import Any
 
 from software.application.configuration import ConfigurationService
 from software.application.events import ApplicationEvent, event_payload
 from software.application.interactions import InteractionKind, InteractionRequest
+from software.application.models import RuntimeSnapshot
 from software.application.ports import (
     ExecutionPreparerPort,
     ProxyGatewayPort,
@@ -38,10 +38,10 @@ class _LifecycleFlag:
     def __init__(self, attr: str) -> None:
         self._attr = attr
 
-    def __get__(self, obj: Any, objtype: type | None = None) -> bool:
+    def __get__(self, obj: RunApplicationService, objtype: type | None = None) -> bool:
         return bool(getattr(obj._state_store.lifecycle, self._attr))
 
-    def __set__(self, obj: Any, value: bool) -> None:
+    def __set__(self, obj: RunApplicationService, value: bool) -> None:
         setattr(obj._state_store.lifecycle, self._attr, bool(value))
 
 
@@ -84,7 +84,7 @@ class RunApplicationService(RandomIpRuntimeService):
         proxy_gateway: ProxyGatewayPort,
         configuration_service: ConfigurationService,
         interactions: UserInteractionPort,
-        dispatch_async: Callable[[Callable[[], Any]], None],
+        dispatch_async: Callable[[Callable[[], None]], None],
         emit_event: Callable[[ApplicationEvent], None],
     ) -> None:
         self._state_store = state_store
@@ -125,7 +125,7 @@ class RunApplicationService(RandomIpRuntimeService):
         self._runtime_projection = RuntimeProjection(self)
         self.adapter = _ProxyStateAdapter(self)
 
-    def _dispatch(self, callback: Callable[[], Any]) -> None:
+    def _dispatch(self, callback: Callable[[], None]) -> None:
         self._dispatch_async(callback)
 
     @property
@@ -148,25 +148,26 @@ class RunApplicationService(RandomIpRuntimeService):
     def threads_update_locked(self) -> bool:
         return bool(self.running or self._starting or self._initializing)
 
-    def apply_runtime_patch(self, patch: dict[str, Any]) -> None:
+    def apply_runtime_patch(self, patch: RuntimeSnapshot) -> None:
         payload = copy.deepcopy(patch)
-        self._dispatch(
-            lambda: self._state_store.apply_runtime_patch(payload) if not self._closing else None
-        )
+
+        def apply() -> None:
+            if not self._closing:
+                self._state_store.apply_runtime_patch(payload)
+
+        self._dispatch(apply)
 
     def emit_event(self, payload: ApplicationEvent) -> None:
         self._dispatch(lambda event=payload: self._emit_event(event) if not self._closing else None)
 
     def sync_random_ip_enabled(self, enabled: bool) -> None:
-        self._dispatch(
-            lambda value=bool(enabled): (
+        def apply() -> None:
+            if not self._closing:
                 self._state_store.update_runtime_settings(
-                    random_ip_enabled=value, lock_threads=self.threads_update_locked()
+                    random_ip_enabled=bool(enabled), lock_threads=self.threads_update_locked()
                 )
-                if not self._closing
-                else None
-            )
-        )
+
+        self._dispatch(apply)
 
     def notify_random_ip_loading(self, loading: bool, message: str = "") -> None:
         self.apply_runtime_patch(
@@ -327,7 +328,7 @@ class RunApplicationService(RandomIpRuntimeService):
 
     def _wait_for_async_run(
         self,
-        run_future: Future[Any],
+        run_future: Future[None],
         execution_state: ExecutionState,
         stop_signal: threading.Event,
     ) -> None:

@@ -2,7 +2,6 @@ import logging
 import threading
 import webbrowser
 from datetime import datetime
-from typing import Any, cast
 
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtGui import QIcon
@@ -202,11 +201,12 @@ class AboutPage(ScrollArea):
             payload={"version": (update_info or {}).get("version", "unknown")},
         )
         if status == "outdated":
-            if hasattr(win, "update_info"):
-                cast(Any, win).update_info = update_info
+            from software.ui.shell.main_window import MainWindow
             from software.update.updater import show_update_notification
 
-            show_update_notification(win)
+            if isinstance(win, MainWindow):
+                win.update_info = update_info
+                show_update_notification(win)
             return
         latest = update_info.get("latest_version", "?") if update_info else "?"
         msg, level, duration = {
