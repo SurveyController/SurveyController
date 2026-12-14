@@ -65,13 +65,19 @@ class WorkbenchPresenter:
             lambda _r, _t: self.sync_wizard_navigation()
         )
         self.dashboard.stepChanged.connect(lambda _s: self.sync_wizard_navigation())
-        self.dashboard.fillModeChanged.connect(lambda _m: self.sync_wizard_navigation())
+        self.dashboard.fillModeChanged.connect(self._on_fill_mode_changed)
         self.controller.surveySnapshotChanged.connect(
             self.on_survey_snapshot_changed, Qt.ConnectionType.QueuedConnection
         )
         self.controller.runtimeSnapshotChanged.connect(
             self.on_runtime_snapshot_changed, Qt.ConnectionType.QueuedConnection
         )
+
+    def _on_fill_mode_changed(self, mode: str) -> None:
+        if mode == "standard":
+            self.state.update_settings(reverse_fill_enabled=False, reverse_fill_source_path="")
+            self.reverse_fill_page.apply_config(self.state.snapshot())
+        self.sync_wizard_navigation()
 
     def apply_config(self, cfg: RuntimeConfig) -> None:
         self.state.apply_config(cfg)

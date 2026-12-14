@@ -333,6 +333,38 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     assert presenter.state.snapshot().random_ip_enabled is enable_succeeded
 
 
+def test_standard_mode_detaches_excel_on_save_and_restart(monkeypatch, qtbot, tmp_path) -> None:
+    presenter, controller, _ = make_workbench_presenter(monkeypatch, qtbot)
+    started: list[RuntimeConfig] = []
+    monkeypatch.setattr(controller, "start_run", started.append, raising=False)
+    presenter.apply_config(
+        RuntimeConfig(
+            url="https://www.wjx.cn/vm/demo.aspx",
+            survey_provider="wjx",
+            reverse_fill_enabled=True,
+            reverse_fill_source_path=str(tmp_path / "old.xlsx"),
+            question_entries=[QuestionEntry("single", [1, 1], question_num=1)],
+            questions_info=[
+                SurveyQuestionMeta(num=1, title="单选题", type_code="3", option_texts=["甲", "乙"])
+            ],
+        )
+    )
+    dashboard = presenter.dashboard
+    dashboard.navigate_to_step("questions")
+    assert dashboard.current_fill_mode() == "reverse_fill"
+    dashboard.mode_segmented.widget("standard").click()
+    saved = presenter.build_current_config_snapshot()
+    assert not saved.reverse_fill_enabled
+    assert saved.reverse_fill_source_path == ""
+    assert not presenter.reverse_fill_page._has_excel_source_path()
+    presenter.apply_config(saved)
+    assert dashboard.current_fill_mode() == "standard"
+    dashboard._on_start_clicked()
+    assert len(started) == 1
+    assert not started[0].reverse_fill_enabled
+    assert started[0].reverse_fill_source_path == ""
+
+
 def test_excel_reverse_fill_proceeds_through_run_setup(monkeypatch, qtbot, tmp_path) -> None:
     source = tmp_path / "sample.xlsx"
     wb = Workbook()
