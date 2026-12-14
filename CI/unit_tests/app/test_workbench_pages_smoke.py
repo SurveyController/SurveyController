@@ -26,25 +26,13 @@ from software.core.config.schema import RuntimeConfig
 from software.providers.registry import parse_survey
 from software.ui.controller.run_controller import RunController
 from software.ui.helpers.message_bar import InfoBar
-from software.ui.pages.workbench.dashboard.page import DashboardPage
 from software.ui.pages.workbench.presenter import WorkbenchPresenter
-from software.ui.pages.workbench.session import WorkbenchState
-from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
 from software.ui.shell.wizard_step_bar import WizardStepBar
 from wjx.provider import parser as wjx_parser
 
 
-def _make_dashboard(monkeypatch, qtbot, controller=None, state=None):
-    patch_workbench_dependencies(monkeypatch)
-    ctrl, wb_state, strategy = (
-        controller or FakeWorkbenchController(),
-        state or WorkbenchState(),
-        QuestionStrategyPage(),
-    )
-    page = DashboardPage(ctrl, wb_state, strategy)
-    qtbot.addWidget(strategy)
-    qtbot.addWidget(page)
-    return page, ctrl, wb_state
+class _WorkbenchHost(QWidget):
+    step_bar: WizardStepBar
 
 
 @contextmanager
@@ -63,12 +51,6 @@ def _run_controller(engine=None, proxy=None):
         assert ctrl.wait_for_shutdown()
 
 
-def _select_combo(combo, data) -> None:
-    idx = combo.findData(data)
-    assert idx >= 0
-    combo.setCurrentIndex(idx)
-
-
 def _commit_edit(edit, text: str) -> None:
     edit.setText(text)
     edit.editingFinished.emit()
@@ -82,7 +64,8 @@ def test_dashboard_run_setup_and_ai_preferences(monkeypatch, qtbot) -> None:
         model="test-model",
         system_prompt="用户提示词",
     )
-    page, _, _ = _make_dashboard(monkeypatch, qtbot, controller=controller)
+    presenter, _, _ = make_workbench_presenter(monkeypatch, qtbot, controller)
+    page = presenter.dashboard
     cfg = RuntimeConfig(target=7, threads=99, random_ip_enabled=True)
     page.apply_config(cfg)
     assert page.run_setup_panel.target_spin.value() == 7
@@ -118,11 +101,11 @@ def test_workbench_shows_weixin_only_and_applies_ua_after_parsing(monkeypatch, q
 
     monkeypatch.setattr(wjx_parser.http_client, "aget", get_page)
     result = asyncio.run(parse_survey(url))
-    assert result.definition.allow_weixin is True
+    assert result.definition is not None and result.definition.allow_weixin is True
 
     engine = FakeEngine()
     with _run_controller(engine=engine) as controller:
-        host = QWidget()
+        host = _WorkbenchHost()
         qtbot.addWidget(host)
         host.step_bar = WizardStepBar(parent=host)
         presenter = WorkbenchPresenter(controller=controller, host=host)
@@ -137,7 +120,8 @@ def test_workbench_shows_weixin_only_and_applies_ua_after_parsing(monkeypatch, q
 
         sb, badge = host.step_bar, host.step_bar.weixin_only_badge
         assert badge.text() == "仅微信可作答" and not badge.isHidden()
-        assert sb.layout().indexOf(badge) + 1 == sb.layout().indexOf(sb.context_label)
+        layout = sb.layout()
+        assert layout is not None and layout.indexOf(badge) + 1 == layout.indexOf(sb.context_label)
         assert not any("微信" in b.content for b in host.findChildren(InfoBar))
         assert (
             panel.ua_switch.isChecked()
@@ -188,14 +172,14 @@ def test_workbench_shows_weixin_only_and_applies_ua_after_parsing(monkeypatch, q
 def test_question_step_selects_excel_reverse_fill_by_provider(
     monkeypatch, qtbot, provider, warning
 ) -> None:
-    state = WorkbenchState()
-    state.update_settings(survey_provider=provider)
-    page, _, _ = _make_dashboard(monkeypatch, qtbot, state=state)
+    presenter, _, host = make_workbench_presenter(monkeypatch, qtbot)
+    presenter.state.update_settings(survey_provider=provider)
+    page = presenter.dashboard
     page.open_inline_question_wizard(
         [QuestionEntry("single", [1, 1], question_num=1)],
         [SurveyQuestionMeta(num=1, title="题目", type_code="3", option_texts=["甲", "乙"])],
     )
-    page.show()
+    host.show()
     opt = page.mode_segmented.widget("reverse_fill")
     qtbot.waitUntil(opt.isVisible)
     qtbot.mouseClick(opt, Qt.MouseButton.LeftButton)
@@ -204,7 +188,7 @@ def test_question_step_selects_excel_reverse_fill_by_provider(
     host_w = page.reverse_fill_host if warning is None else page.wizard_host
     assert page.current_fill_mode() == mode and page.mode_segmented.currentRouteKey() == mode
     assert page.question_mode_stack.currentWidget() is host_w
-    assert [b.content for b in page.findChildren(InfoBar)] == ([] if warning is None else [warning])
+    assert [b.content for b in host.findChildren(InfoBar)] == ([] if warning is None else [warning])
 
 
 def test_strategy_page_and_workbench_dimensions_wizard_snapshot(monkeypatch, qtbot) -> None:
@@ -291,7 +275,7 @@ def test_workbench_syncs_random_ip_state_and_user_edits(monkeypatch, qtbot, tmp_
     presenter.reverse_fill_page._apply_excel_source_path(str(source))
     _commit_edit(panel.ai_section.ai_model_edit, "draft-model")
 
-    expected = dict(
+    expected: dict[str, object] = dict(
         url="https://www.wjx.cn/vm/draft.aspx",
         target=8,
         threads=3,
@@ -327,6 +311,9 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     monkeypatch.setattr(controller, "request_toggle_random_ip", request_toggle)
 
     card.switchButton.setChecked(True)
+    assert not controller.random_ip_toggle_requests
+    assert not card.modeSelector.currentRouteKey()
+    card.modeSelector.setCurrentItem("paid")
     assert not card.switchButton.isEnabled() and not card.loadingRing.isHidden()
     assert card.loadingRing.property("surveycontroller_active")
 
@@ -340,10 +327,10 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     controller.runtimeSnapshotChanged.emit(snapshot())
     qtbot.waitUntil(card.switchButton.isEnabled)
     assert card.loadingRing.isHidden() and not card.loadingRing.property("surveycontroller_active")
-    assert (
-        card.switchButton.isChecked() is enable_succeeded
-        and controller.random_ip_toggle_requests == [True]
-    )
+    assert card.switchButton.isChecked() and not card.paid.isHidden()
+    assert controller.random_ip_toggle_requests == [True]
+    assert presenter.dashboard.run_setup_panel.start_btn.isEnabled() is enable_succeeded
+    assert presenter.state.snapshot().random_ip_enabled is enable_succeeded
 
 
 def test_excel_reverse_fill_proceeds_through_run_setup(monkeypatch, qtbot, tmp_path) -> None:
@@ -431,7 +418,8 @@ def test_switching_to_custom_proxy_source_syncs_backend_policy_and_revalidates_o
         panel = presenter.dashboard.run_setup_panel
         card = panel.random_ip_card
 
-        _select_combo(card.proxyCombo, "custom")
+        card.switchButton.setChecked(True)
+        card.modeSelector.setCurrentItem("custom")
         assert (
             proxy_policy.get_proxy_source() == "custom"
             and proxy_policy.is_custom_proxy_api_active()
@@ -447,23 +435,23 @@ def test_switching_to_custom_proxy_source_syncs_backend_policy_and_revalidates_o
         _commit_edit(card.customApiEdit, api_url)
         assert proxy_policy.get_custom_proxy_api_override() == api_url
 
-        card.switchButton.setChecked(True)
         op, fut = pending.pop(0)
         fut.set_result(asyncio.run(op()))
         qtbot.waitUntil(lambda: card.switchButton.isChecked() and card.switchButton.isEnabled())
         assert official_checks == []
 
-        _select_combo(card.proxyCombo, "default")
+        card.modeSelector.setCurrentItem("paid")
         assert proxy_policy.get_proxy_source() == "default"
         assert not card.proxyCombo.isEnabled() and not panel.start_btn.isEnabled()
         op, fut = pending.pop(0)
         fut.set_result(asyncio.run(op()))
-        qtbot.waitUntil(lambda: card.proxyCombo.isEnabled() and panel.start_btn.isEnabled())
-        assert official_checks == [True] and not card.switchButton.isChecked()
+        qtbot.waitUntil(card.proxyCombo.isEnabled)
+        assert official_checks == [True] and card.switchButton.isChecked()
+        assert not panel.start_btn.isEnabled() and not presenter.state.snapshot().random_ip_enabled
 
         presenter.apply_config(RuntimeConfig(proxy_source="custom", custom_proxy_api=api_url))
         assert (
-            card.proxyCombo.currentData() == "custom"
+            card.modeSelector.currentRouteKey() == "custom"
             and proxy_policy.get_proxy_source() == "custom"
         )
         assert proxy_policy.get_custom_proxy_api_override() == api_url and not pending

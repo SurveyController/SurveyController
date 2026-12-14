@@ -1,23 +1,28 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, cast
+from collections.abc import Callable
 
-from PySide6.QtCore import QThread, QTimer, Signal
-from PySide6.QtWidgets import QGraphicsEffect, QWidget
+from PySide6.QtCore import QSignalBlocker, QThread, QTimer, Signal
+from PySide6.QtWidgets import QLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
-    ComboBox,
-    ExpandGroupSettingCard,
+    CaptionLabel,
+    ExpandSettingCard,
     FluentIcon,
+    HorizontalSeparator,
     IconInfoBadge,
     IndeterminateProgressRing,
     IndicatorPosition,
     InfoBarPosition,
     InfoLevel,
+    SegmentedWidget,
     SwitchButton,
+    setCustomStyleSheet,
 )
 
+from software.core.config.proxy_address import looks_like_ai_key, safe_proxy_address
+from software.ui.dialogs.proxy_key_warning import ProxyKeyWarning
 from software.ui.helpers.message_bar import show_message_bar
 from software.ui.helpers.proxy_access import (
     apply_proxy_area_code,
@@ -29,10 +34,11 @@ from software.ui.helpers.proxy_access import (
     test_custom_proxy_api,
 )
 from software.ui.helpers.qfluent_compat import QFluentCompat
-from software.ui.helpers.theme_style import (
-    apply_error_text_color,
-    apply_font,
-    apply_warning_text_color,
+from software.ui.helpers.theme_style import apply_muted_text_color
+from software.ui.pages.workbench.runtime_panel.paid_proxy_options import (
+    CONTROL_HEIGHT,
+    CONTROL_WIDTH,
+    PaidProxyOptions,
 )
 from software.ui.pages.workbench.runtime_panel.random_ip_workers import (
     _BenefitAreaPrefetchWorker,
@@ -41,9 +47,8 @@ from software.ui.pages.workbench.runtime_panel.random_ip_workers import (
 from software.ui.pages.workbench.shared.layout_helpers import (
     hbox,
     make_button,
-    make_label,
     make_line_edit,
-    populate_combo,
+    set_combo_by_data,
     vbox,
 )
 from software.ui.widgets.searchable_combo_box import SearchableComboBox
@@ -56,16 +61,20 @@ _PROXY_SOURCE_CUSTOM = "custom"
 _VALID_PROXY_SOURCES = {_PROXY_SOURCE_DEFAULT, _PROXY_SOURCE_BENEFIT, _PROXY_SOURCE_CUSTOM}
 
 
-class RandomIPSettingCard(ExpandGroupSettingCard):
+class RandomIPSettingCard(ExpandSettingCard):
     areaOptionsUpdated = Signal()
+    sourceChanged = Signal()
+    addressChanged = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(
             FluentIcon.GLOBE,
             "随机 IP",
-            "使用代理 IP 来模拟不同地区的访问，并绕过智能验证",
+            "使用代理 IP 进行访问，可指定地区",
             parent,
         )
+        self._source = _PROXY_SOURCE_DEFAULT
+        self._key_warning: ProxyKeyWarning | None = None
         self._area_updating = False
         self._area_data = []
         self._supported_area_codes = set()
@@ -78,6 +87,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self._benefit_prefetch_thread: QThread | None = None
         self._benefit_prefetch_worker: _BenefitAreaPrefetchWorker | None = None
         self._pending_benefit_area_code: str | None = None
+        self._last_paid_area: str | None = None
         self._test_thread: QThread | None = None
         self._test_worker: _ProxyApiTestWorker | None = None
 
@@ -104,42 +114,45 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self._groupContainer = QWidget(self)
         c = self._groupContainer
 
-        self.proxyCombo = populate_combo(
-            ComboBox(c),
-            (
-                ("默认", _PROXY_SOURCE_DEFAULT),
-                ("限时福利", _PROXY_SOURCE_BENEFIT),
-                ("自定义", _PROXY_SOURCE_CUSTOM),
-            ),
-            min_width=160,
-        )
+        self.modeSelector = SegmentedWidget(c)
+        self.modeSelector.setIndicatorColor("transparent", "transparent")
+        self.modeSelector.hBoxLayout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self.modeSelector.setFixedSize(CONTROL_WIDTH, CONTROL_HEIGHT)
+        self._add_modes()
+        self.paid = PaidProxyOptions(c)
+        self.proxyCombo = self.paid.lineCombo
         self.areaRow = QWidget(c)
         self.provinceCombo = SearchableComboBox(self.areaRow)
         self.cityCombo = SearchableComboBox(self.areaRow)
-        self.provinceCombo.setMinimumWidth(130)
-        self.cityCombo.setMinimumWidth(150)
+        for combo in (self.provinceCombo, self.cityCombo):
+            combo.setFixedSize(CONTROL_WIDTH, CONTROL_HEIGHT)
+            setCustomStyleSheet(
+                combo,
+                "SearchableComboBox:enabled:!focus { border: 1px solid rgba(0,0,0,0.073);"
+                " border-bottom: 1px solid rgba(0,0,0,0.183); }",
+                "SearchableComboBox:enabled:!focus { border: 1px solid rgba(255,255,255,0.053);"
+                " border-top: 1px solid rgba(255,255,255,0.08); }",
+            )
+        self.provinceCombo.setAccessibleName("省份或直辖市")
+        self.cityCombo.setAccessibleName("城市")
         hbox(
             self.areaRow,
             margins=0,
+            spacing=8,
             items=(BodyLabel("指定地区", self.areaRow), None, self.provinceCombo, self.cityCombo),
         )
 
-        self.benefitHintLabel = make_label(
-            "限时福利源只支持少部分特定城市，如有更高需求请切换至默认或自备代理源",
-            c,
-            word_wrap=True,
-        )
-        apply_font(self.benefitHintLabel, px=12)
-        apply_warning_text_color(self.benefitHintLabel)
-        self.benefitHintLabel.hide()
-
         self.customApiRow = QWidget(c)
-        api_hint = make_label("*不计费。仅支持json返回格式", self.customApiRow, word_wrap=True)
-        apply_font(api_hint, px=11)
-        apply_error_text_color(api_hint)
-        self.customApiEdit = make_line_edit(
-            self.customApiRow, placeholder="请输入代理api地址", min_width=180
+        api_hint = CaptionLabel(
+            "不消耗本软件额度，仅支持返回 JSON 的代理提取 API", self.customApiRow
         )
+        apply_muted_text_color(api_hint)
+        self.customApiEdit = make_line_edit(
+            self.customApiRow,
+            placeholder="请输入代理服务商提供的 https:// 或 http:// 地址",
+            min_width=180,
+        )
+        self.customApiEdit.setAccessibleName("代理提取 API 地址")
         self.testBtnContainer = QWidget(self.customApiRow)
         self.testApiBtn = make_button("检测", self.testBtnContainer, fixed_width=60)
         self.testApiSpinner = IndeterminateProgressRing(self.testBtnContainer)
@@ -159,8 +172,9 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         vbox(
             self.customApiRow,
             margins=0,
-            spacing=6,
+            spacing=8,
             items=(
+                HorizontalSeparator(self.customApiRow),
                 hbox(
                     margins=0,
                     spacing=8,
@@ -180,21 +194,55 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             margins=(48, 12, 48, 12),
             spacing=12,
             items=(
-                hbox(items=(BodyLabel("代理源", c), None, self.proxyCombo)),
+                hbox(items=(BodyLabel("代理来源", c), None, self.modeSelector)),
+                self.paid,
                 self.areaRow,
-                self.benefitHintLabel,
                 self.customApiRow,
             ),
         )
-        self.addGroupWidget(c)
-        self.setExpand(True)
+        self.viewLayout.setContentsMargins(0, 0, 0, 0)
+        self.viewLayout.addWidget(c)
+
+    def _add_modes(self) -> None:
+        for key, label in (("paid", "付费"), ("custom", "自备")):
+            item = self.modeSelector.addItem(key, label)
+            item.setFixedHeight(CONTROL_HEIGHT)
+
+    def begin_selection(self) -> None:
+        if self.modeSelector.currentRouteKey():
+            self.modeSelector.clear()
+            self._add_modes()
+        self._sync_ip_enabled(True)
+
+    def set_source(self, source: str, address: str | None) -> None:
+        if address is not None:
+            self._last_edit_length = 0
+            with QSignalBlocker(self.customApiEdit):
+                self.customApiEdit.setText(safe_proxy_address(address))
+        with QSignalBlocker(self.modeSelector), QSignalBlocker(self.proxyCombo):
+            if source != _PROXY_SOURCE_CUSTOM:
+                set_combo_by_data(self.proxyCombo, source)
+            self.modeSelector.setCurrentItem("custom" if source == _PROXY_SOURCE_CUSTOM else "paid")
+        self._apply_source(source)
+
+    def _on_source_changed(self) -> None:
+        source = (
+            _PROXY_SOURCE_CUSTOM
+            if self.modeSelector.currentRouteKey() == "custom"
+            else self.proxyCombo.currentData()
+        )
+        self._apply_source(source, user_selected=True)
+        self.sourceChanged.emit()
 
     def _bind_events(self) -> None:
         self.provinceCombo.currentIndexChanged.connect(self._on_province_changed)
         self.cityCombo.currentIndexChanged.connect(self._on_city_changed)
+        self.modeSelector.currentItemChanged.connect(self._on_source_changed)
         self.proxyCombo.currentIndexChanged.connect(self._on_source_changed)
+        self._last_edit_length = 0
+        self.customApiEdit.selectionChanged.connect(self._on_api_selection_changed)
+        self.customApiEdit.textEdited.connect(self._on_api_edited)
         self.customApiEdit.editingFinished.connect(self._on_api_edit_finished)
-        self.switchButton.checkedChanged.connect(self._sync_ip_enabled)
         self.testApiBtn.clicked.connect(self._on_test_api_clicked)
 
     def _toast(self, level: str, message: str, duration: int = 3000) -> None:
@@ -208,8 +256,39 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         )
 
     def _get_selected_source(self) -> str:
-        source = str(self.proxyCombo.currentData() or _PROXY_SOURCE_DEFAULT)
-        return source if source in _VALID_PROXY_SOURCES else _PROXY_SOURCE_DEFAULT
+        return self._source
+
+    def proxy_address(self) -> str:
+        return safe_proxy_address(self.customApiEdit.text())
+
+    def _on_api_selection_changed(self) -> None:
+        if self.customApiEdit.hasSelectedText():
+            self._last_edit_length = len(self.customApiEdit.text()) - len(
+                self.customApiEdit.selectedText()
+            )
+
+    def _on_api_edited(self, text: str) -> None:
+        pasted = len(text) > self._last_edit_length + 1
+        self._last_edit_length = len(text)
+        if pasted or not text.strip().lower().startswith(("http://", "https://")):
+            self._guard_key()
+
+    def _guard_key(self) -> bool:
+        if not looks_like_ai_key(self.customApiEdit.text()):
+            return False
+        self._last_edit_length = 0
+        self.customApiEdit.setText("")
+        self._apply_source_settings(self._source)
+        self.addressChanged.emit("")
+        if self._key_warning is None:
+            self._key_warning = ProxyKeyWarning(self.window())
+            self._key_warning.finished.connect(self._dismiss_warning)
+            self._key_warning.open()
+        return True
+
+    def _dismiss_warning(self) -> None:
+        self._key_warning = None
+        self.customApiEdit.setFocus()
 
     @staticmethod
     def _collect_area_codes(area_data: list) -> set[str]:
@@ -225,13 +304,18 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         return codes
 
     def _apply_source_settings(self, source: str) -> None:
-        api_url = self.customApiEdit.text().strip() if source == _PROXY_SOURCE_CUSTOM else None
+        api_url = self.proxy_address() if source == _PROXY_SOURCE_CUSTOM else None
         try:
             apply_proxy_source_settings(source, custom_api_url=api_url or None)
         except ValueError:
             apply_proxy_source_settings(source, custom_api_url=None)
 
-    def _start_worker_thread(self, worker: Any, on_finished: Any, on_thread_done: Any) -> QThread:
+    def _start_worker_thread(
+        self,
+        worker: _BenefitAreaPrefetchWorker | _ProxyApiTestWorker,
+        on_finished: Callable[[bool, str], None] | Callable[[bool, str, list[str]], None],
+        on_thread_done: Callable[[], None],
+    ) -> QThread:
         thread = QThread(self)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
@@ -243,13 +327,17 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         thread.start()
         return thread
 
-    def _on_source_changed(self):
-        source = self._get_selected_source()
+    def _apply_source(self, source: str, *, user_selected: bool = False) -> None:
         current_area = self.get_area_code()
+        if not user_selected:
+            self._last_paid_area = None
+        elif source == _PROXY_SOURCE_CUSTOM:
+            self._last_paid_area = current_area
+        elif self._source == _PROXY_SOURCE_CUSTOM:
+            current_area = self._last_paid_area
+        self._source = source
         self._apply_source_settings(source)
-        self.customApiRow.setVisible(source == _PROXY_SOURCE_CUSTOM)
-        self.benefitHintLabel.setVisible(source == _PROXY_SOURCE_BENEFIT)
-        self.areaRow.setVisible(source in {_PROXY_SOURCE_DEFAULT, _PROXY_SOURCE_BENEFIT})
+        self._sync_ip_enabled(self.isChecked())
         if source == _PROXY_SOURCE_CUSTOM:
             self._apply_area_override(None)
         elif source == _PROXY_SOURCE_BENEFIT and not self._benefit_prefetch_done:
@@ -264,7 +352,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
             self._apply_area_override("")
         else:
             self._load_area_options(source)
-            self.set_area_code(current_area)
+            self._restore_area(current_area, warn=user_selected)
         QTimer.singleShot(0, self._refreshLayout)
         self.areaOptionsUpdated.emit()
 
@@ -272,7 +360,9 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         if self._benefit_prefetch_running or (self._benefit_prefetch_done and not force_refresh):
             return
         self._benefit_prefetch_running = True
-        self._benefit_prefetch_worker = _BenefitAreaPrefetchWorker(force_refresh=force_refresh)
+        self._benefit_prefetch_worker = _BenefitAreaPrefetchWorker(
+            force_refresh=force_refresh, loader=load_benefit_supported_areas
+        )
         self._benefit_prefetch_thread = self._start_worker_thread(
             self._benefit_prefetch_worker,
             self._on_benefit_prefetch_finished,
@@ -289,9 +379,14 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         target_area_code = self._pending_benefit_area_code
         self._pending_benefit_area_code = None
         self._load_area_options(_PROXY_SOURCE_BENEFIT)
-        self.set_area_code(target_area_code)
+        self._restore_area(target_area_code, warn=True)
         QTimer.singleShot(0, self._refreshLayout)
         self.areaOptionsUpdated.emit()
+
+    def _restore_area(self, code: str | None, *, warn: bool) -> None:
+        self.set_area_code(code)
+        if warn and code and self.get_area_code() != code:
+            self._toast("warning", "当前线路无法使用原地区，请重新选择地区。")
 
     def _on_benefit_prefetch_thread_finished(self) -> None:
         self._benefit_prefetch_thread = None
@@ -350,7 +445,7 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         ):
             self.cityCombo.addItem("全省/全市", userData=province_code)
         cities = self._cities_by_province.get(province_code, [])
-        if is_benefit and cities:
+        if is_benefit and cities and not (is_municipality and len(cities) == 1):
             self.cityCombo.addItem("请选择城市", userData="")
         for city in cities:
             code = str(city.get("code") or "")
@@ -436,16 +531,19 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
     def _refreshLayout(self):
         if self.isExpand:
             self._adjustViewSize()
+            self.verticalScrollBar().setValue(0)
 
     def _on_test_api_clicked(self):
-        api_url = self.customApiEdit.text().strip()
+        if self._guard_key() or self._key_warning is not None:
+            return
+        api_url = self.proxy_address()
         if not api_url:
             self._toast("warning", "请先输入API地址")
             return
         self.testApiBtn.hide()
         self.testApiStatus.hide()
         self.testApiSpinner.show()
-        self._test_worker = _ProxyApiTestWorker(api_url)
+        self._test_worker = _ProxyApiTestWorker(api_url, tester=test_custom_proxy_api)
         self._test_thread = self._start_worker_thread(
             self._test_worker, self._on_test_finished, self._on_test_thread_finished
         )
@@ -478,7 +576,10 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self.testApiBtn.show()
 
     def _on_api_edit_finished(self):
-        self._apply_source_settings(self._get_selected_source())
+        if self._guard_key():
+            return
+        self._apply_source_settings(self._source)
+        self.addressChanged.emit(self.proxy_address())
 
     def isChecked(self):
         return self.switchButton.isChecked()
@@ -487,16 +588,26 @@ class RandomIPSettingCard(ExpandGroupSettingCard):
         self.switchButton.setChecked(checked)
 
     def _sync_ip_enabled(self, enabled: bool):
-        self.areaRow.setEnabled(bool(enabled))
-        self._groupContainer.setGraphicsEffect(cast(QGraphicsEffect, None))
-        set_widget_enabled_with_opacity(self.areaRow, bool(enabled))
+        mode = self.modeSelector.currentRouteKey() if enabled else None
+        self.paid.setVisible(mode == "paid")
+        self.areaRow.setVisible(mode == "paid")
+        self.customApiRow.setVisible(mode == "custom")
+        self.card.expandButton.setEnabled(enabled)
+        self._groupContainer.setVisible(enabled)
+        self.setExpand(enabled)
+        QTimer.singleShot(0, self._refreshLayout)
+
+    def setExpand(self, isExpand: bool) -> None:
+        super().setExpand(isExpand and self.isChecked())
 
     def setLoading(self, loading: bool, message: str = "") -> None:
         active = bool(loading)
         QFluentCompat.set_indeterminate_progress_active(self.loadingRing, active)
         self.loadingLabel.setVisible(active)
         self.loadingLabel.setText(str(message or "正在处理...") if active else "")
+        self.modeSelector.setEnabled(not active)
         self.proxyCombo.setEnabled(not active)
+        self.paid.redeemButton.setEnabled(not active)
         set_widget_enabled_with_opacity(self.switchButton, not active)
 
 

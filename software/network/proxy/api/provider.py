@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from urllib.parse import parse_qsl, urlsplit
 
 import software.network.http as http_client
+from software.core.config.proxy_address import looks_like_ai_key
 from software.core.task import ProxyLease
 from software.logging.log_utils import log_popup_error, log_suppressed_exception
 from software.network.config import (
@@ -233,6 +234,8 @@ def _check_minute_conflict(url: str) -> str | None:
 
 def test_custom_proxy_api(url: str) -> tuple[bool, str, list[str]]:
     url = (url or "").strip()
+    if looks_like_ai_key(url):
+        return False, "代理提取地址不能填写 AI 密钥", []
     if not url:
         return False, "API地址不能为空", []
     if not url.lower().startswith(("http://", "https://")):

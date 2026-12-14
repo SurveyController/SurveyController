@@ -8,7 +8,7 @@ from concurrent.futures import Future
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QIcon
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QPushButton, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CaptionLabel,
@@ -40,6 +40,9 @@ from software.ui.helpers.proxy_access import (
 from software.ui.helpers.qfluent_compat import QFluentCompat
 from software.ui.helpers.theme_style import apply_font, apply_muted_text_color
 
+SHOP_TITLE = "购买额度卡密"
+SHOP_HINT = "大学生可申请学生优惠"
+
 _REDEEM_ERROR_MESSAGES = {
     "redeem_card_code_required": "卡密不能为空",
     "invalid_redeem_card_code": "卡密格式错误，复制错了？",
@@ -55,9 +58,19 @@ def _show_dialog_bar(parent, level: str, message: str, duration: int) -> None:
     )
 
 
+def open_quota_shop() -> bool:
+    return QDesktopServices.openUrl(QUrl("https://wzyp.cn/shop/surveycontroller"))
+
+
+def configure_shop_button(button: QPushButton) -> None:
+    if (icon := load_shop_icon()) is not None:
+        button.setIcon(icon)
+    button.setToolTip("在浏览器中打开购买页面")
+    button.clicked.connect(open_quota_shop)
+
+
 class QuotaRedeemDialog(MessageBoxBase):
     _redeemFinished = Signal(bool, object)
-    _SHOP_URL = "https://wzyp.cn/shop/surveycontroller"
     _SHOP_ICON_PATH = "assets/pay_ldxp_favicon.ico"
 
     def __init__(
@@ -67,21 +80,24 @@ class QuotaRedeemDialog(MessageBoxBase):
         submit_async_task: Callable[
             [str, Callable[[], Coroutine[object, object, _RedeemResult]]], Future[_RedeemResult]
         ],
+        redeem_only: bool = False,
     ) -> None:
         super().__init__(parent)
         self._submit_async_task = submit_async_task
         self._redeeming = False
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
-        self.setWindowTitle("获取随机 IP 额度")
-        self.widget.setFixedWidth(520)
-        self.widget.setMinimumHeight(340)
+        title = "输入卡密" if redeem_only else "获取随机 IP 额度"
+        self.setWindowTitle(title)
+        self.widget.setFixedWidth(440 if redeem_only else 520)
+        if not redeem_only:
+            self.widget.setMinimumHeight(340)
         self._redeemFinished.connect(self._on_redeem_finished, Qt.ConnectionType.QueuedConnection)
 
         self.titleRow = QWidget(self.widget)
-        self.heroLabel = SubtitleLabel("获取随机 IP 额度", self.titleRow)
+        self.heroLabel = SubtitleLabel(title, self.titleRow)
         self.heroIcon, _ = make_icon_row(
             self.titleRow,
-            FluentIcon.GLOBE,
+            FluentIcon.TAG if redeem_only else FluentIcon.GLOBE,
             self.heroLabel,
             icon_size=22,
             spacing=10,
@@ -92,47 +108,23 @@ class QuotaRedeemDialog(MessageBoxBase):
         self.accountHintLabel.setWordWrap(True)
         self._apply_account_hint_style()
 
-        self.shopCard = PushSettingCard(
-            "前往购买",
-            FluentIcon.SHOPPING_CART,
-            "购买额度卡密",
-            "如果你是大学生，可以申请学生优惠",
-            self.widget,
-        )
-        self.storeButton = self.shopCard.button
-        if (icon := load_shop_icon()) is not None:
-            self.storeButton.setIcon(icon)
-        self.storeButton.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self._SHOP_URL)))
-
-        self.formCard, form_layout = make_card_layout(
-            self.widget, margins=(18, 14, 18, 16), spacing=8
-        )
-        self.cardCodeTitleLabel = StrongBodyLabel("卡密兑换", self.formCard)
-        _, redeem_header = make_icon_row(self.formCard, FluentIcon.TAG, self.cardCodeTitleLabel)
-        form_layout.addLayout(redeem_header)
-
-        self.cardCodeHintLabel = CaptionLabel("请输入额度卡密", self.formCard)
-        self.cardCodeHintLabel.setWordWrap(True)
-        self.cardCodeEdit = LineEdit(self.formCard)
-        self.cardCodeEdit.setPlaceholderText("请在此处粘贴额度卡密")
+        self.viewLayout.setSpacing(12)
+        self.viewLayout.addWidget(self.titleRow)
+        self.viewLayout.addWidget(self.accountHintLabel)
+        self.storeButton: QPushButton | None = None
+        self.cardCodeEdit = LineEdit(self.widget)
+        self.cardCodeEdit.setPlaceholderText("请输入或粘贴 16 位额度卡密")
         self.cardCodeEdit.setClearButtonEnabled(True)
         self.cardCodeEdit.setMaxLength(16)
         self.cardCodeEdit.setFixedHeight(36)
-        form_layout.addWidget(self.cardCodeHintLabel)
-        form_layout.addWidget(self.cardCodeEdit)
+        if redeem_only:
+            self.viewLayout.addWidget(self.cardCodeEdit)
+        else:
+            self._add_purchase_form()
 
         self.loadingLabel = BodyLabel("", self.widget)
         self.loadingLabel.hide()
-
-        self.viewLayout.setSpacing(12)
-        for widget in (
-            self.titleRow,
-            self.accountHintLabel,
-            self.shopCard,
-            self.formCard,
-            self.loadingLabel,
-        ):
-            self.viewLayout.addWidget(widget)
+        self.viewLayout.addWidget(self.loadingLabel)
 
         self.yesButton.setText("立即兑换")
         self.yesButton.installEventFilter(self)
@@ -141,8 +133,25 @@ class QuotaRedeemDialog(MessageBoxBase):
         self._layout_yes_button_spinner()
         self._refresh_account_hint()
 
+    def _add_purchase_form(self) -> None:
+        self.shopCard = PushSettingCard(
+            "前往购买", FluentIcon.SHOPPING_CART, SHOP_TITLE, SHOP_HINT, self.widget
+        )
+        self.storeButton = self.shopCard.button
+        configure_shop_button(self.storeButton)
+        self.viewLayout.addWidget(self.shopCard)
+        self.formCard, form_layout = make_card_layout(
+            self.widget, margins=(18, 14, 18, 16), spacing=8
+        )
+        self.cardCodeTitleLabel = StrongBodyLabel("卡密兑换", self.formCard)
+        _, redeem_header = make_icon_row(self.formCard, FluentIcon.TAG, self.cardCodeTitleLabel)
+        form_layout.addLayout(redeem_header)
+        form_layout.addWidget(self.cardCodeEdit)
+        self.viewLayout.addWidget(self.formCard)
+
     def showEvent(self, e) -> None:
         super().showEvent(e)
+        self.cardCodeEdit.setFocus()
         self._apply_account_hint_style()
         self._refresh_account_hint()
         self._layout_yes_button_spinner()
@@ -208,7 +217,7 @@ class QuotaRedeemDialog(MessageBoxBase):
         self.accountHintLabel.setText(
             "将优先恢复本机账户；账户记录失效时凭卡密重新开通"
             if snapshot.get("has_valid_user_id")
-            else "首次兑换将自动开通随机IP账户并保存登录凭据"
+            else "首次兑换将自动开通随机 IP 账户并保存登录凭据"
         )
 
     def _apply_account_hint_style(self) -> None:
@@ -218,7 +227,8 @@ class QuotaRedeemDialog(MessageBoxBase):
     def _set_redeeming(self, redeeming: bool) -> None:
         self._redeeming = bool(redeeming)
         for widget in (self.cardCodeEdit, self.storeButton, self.cancelButton, self.yesButton):
-            widget.setEnabled(not redeeming)
+            if widget is not None:
+                widget.setEnabled(not redeeming)
         self.yesButton.setText("兑换中..." if redeeming else "立即兑换")
         self._layout_yes_button_spinner()
         QFluentCompat.set_indeterminate_progress_active(self.yesButtonSpinner, redeeming)

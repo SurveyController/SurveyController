@@ -83,9 +83,7 @@ def find_policy_issues(path: Path, root: Path = ROOT_DIR) -> list[dict]:
                     _add(row, col, f"{reason}：{hit}")
 
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        if token.type == tokenize.NAME and token.string == "Any":
-            _add(token.start[0], token.start[1] + 1, "禁止使用动态类型标注")
-        elif token.type == tokenize.COMMENT and re.search(
+        if token.type == tokenize.COMMENT and re.search(
             r"#\s*(?:type|pyright|mypy|ty)\s*:\s*ignore\b", token.string, re.IGNORECASE
         ):
             _add(token.start[0], token.start[1] + 1, "禁止忽略类型检查错误")

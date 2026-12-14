@@ -292,13 +292,15 @@ class MainWindow(
         dialog.raise_()
         dialog.activateWindow()
 
-    def _open_quota_redeem_dialog_async(self) -> Future[bool]:
+    def _open_quota_redeem_dialog_async(self, *, redeem_only: bool = False) -> Future[bool]:
         result: Future[bool] = Future()
         self._quota_redeem_waiters.append(result)
         if self._focus_if_valid(self._quota_redeem_dialog):
             return result
 
-        dialog = QuotaRedeemDialog(self, submit_async_task=self.controller.submit_ui_task)
+        dialog = QuotaRedeemDialog(
+            self, submit_async_task=self.controller.submit_ui_task, redeem_only=redeem_only
+        )
         self._quota_redeem_dialog = dialog
         dialog.finished.connect(
             lambda code: self._finish_quota_redeem_waiters(code == QDialog.DialogCode.Accepted)

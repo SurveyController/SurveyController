@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from concurrent.futures import Future
 from typing import TYPE_CHECKING, cast
 
-from PySide6.QtCore import QSignalBlocker, QTime, Signal
+from PySide6.QtCore import QSignalBlocker, QTime, QUrl, Signal
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from software.core.config.schema import RuntimeConfig
@@ -24,7 +25,6 @@ if TYPE_CHECKING:
         CaptionLabel,
         ExpandGroupSettingCard,
         PrimaryPushButton,
-        ProgressBar,
         PushButton,
         SettingCard,
         SubtitleLabel,
@@ -81,9 +81,6 @@ class DashboardRunSetupPanel(QWidget):
     answer_datetime_card: AnswerDateTimeWindowSettingCard
     random_ip_card: RandomIPSettingCard
     random_ip_switch: SwitchButton
-    quota_ratio_label: CaptionLabel
-    get_quota_btn: PushButton
-    quota_progress_bar: ProgressBar
     quality_group: QWidget
     ua_card: ExpandGroupSettingCard
     ua_switch: SwitchButton
@@ -103,6 +100,9 @@ class DashboardRunSetupPanel(QWidget):
         self.dashboard = dashboard
         self._reverse_fill_mode = False
         self._scheduled_mode = False
+        self._proxy_pending = False
+        self._proxy_loading = False
+        self._proxy_disabling = False
         apply_transparent_surface(self)
         build_run_setup_ui(self)
         self._bind_events()
@@ -127,15 +127,14 @@ class DashboardRunSetupPanel(QWidget):
         self.save_cfg_btn.clicked.connect(self.saveConfigRequested.emit)
         self.start_btn.clicked.connect(self.startRequested.emit)
 
-        self.get_quota_btn.clicked.connect(self._on_get_quota_clicked)
+        self.random_ip_card.paid.redeemButton.clicked.connect(self._on_get_quota_clicked)
         self.random_ip_switch.checkedChanged.connect(self._on_random_ip_toggled)
-        self.random_ip_card.proxyCombo.currentIndexChanged.connect(self._on_proxy_source_changed)
+        self.random_ip_card.sourceChanged.connect(self._on_proxy_source_changed)
         self.random_ip_card.provinceCombo.currentIndexChanged.connect(self._on_area_changed)
         self.random_ip_card.cityCombo.currentIndexChanged.connect(self._on_area_changed)
-        self.random_ip_card.customApiEdit.editingFinished.connect(
-            lambda: state.update_settings(
-                custom_proxy_api=self.random_ip_card.customApiEdit.text().strip()
-            )
+        self.random_ip_card.customApiEdit.textChanged.connect(self._refresh_proxy_status)
+        self.random_ip_card.addressChanged.connect(
+            lambda address: state.update_settings(custom_proxy_api=address)
         )
 
         self.target_spin.valueChanged.connect(lambda v: state.update_settings(target=int(v)))
@@ -178,18 +177,58 @@ class DashboardRunSetupPanel(QWidget):
         data = snapshot or {}
         settings = dict(data.get("settings") or {})
         random_ip = data.get("random_ip") or {}
+        self._proxy_loading = bool(random_ip.get("loading"))
         if "random_ip_enabled" in settings:
             enabled = bool(settings["random_ip_enabled"])
-            with QSignalBlocker(self.random_ip_switch):
-                self.random_ip_switch.setChecked(enabled)
-            self.random_ip_card._sync_ip_enabled(enabled)
+            if not enabled:
+                self._proxy_disabling = False
+            elif (
+                not (self._proxy_loading or self._proxy_disabling)
+                and self.random_ip_card.modeSelector.currentRouteKey()
+            ):
+                self._proxy_pending = False
+            visible = (enabled and not self._proxy_disabling) or self._proxy_pending
+            if visible != self.random_ip_switch.isChecked():
+                with QSignalBlocker(self.random_ip_switch):
+                    self.random_ip_switch.setChecked(visible)
+                self.random_ip_card._sync_ip_enabled(visible)
         running = bool(data.get("running") or data.get("initialization", {}).get("active"))
         self.thread_card.setEnabled(not running)
         self._refresh_quota_subtitle()
-        loading = bool(random_ip.get("loading"))
-        self.start_btn.setEnabled(not loading)
-        self.random_ip_card.setLoading(loading, str(random_ip.get("loading_message") or ""))
+        self._refresh_proxy_status()
+        self.random_ip_card.setLoading(
+            self._proxy_loading or self._proxy_disabling,
+            str(random_ip.get("loading_message") or ""),
+        )
         self._refresh_conditional_sections()
+
+    def reset_proxy_setup(self) -> None:
+        self._proxy_pending = False
+        self._proxy_disabling = False
+        self._refresh_proxy_status()
+
+    def _refresh_proxy_status(self) -> None:
+        card = self.random_ip_card
+        mode = card.modeSelector.currentRouteKey()
+        label = "开"
+        ready = not (self._proxy_loading or self._proxy_disabling or self._proxy_pending)
+        if self.random_ip_switch.isChecked():
+            if not mode:
+                label, ready = "待选择", False
+            elif self._proxy_pending or (
+                mode == "paid" and (card.paid.needs_account or card.paid.exhausted)
+            ):
+                label, ready = "待启用", False
+            elif mode == "custom":
+                address = QUrl(card.proxy_address())
+                if (
+                    not address.isValid()
+                    or address.scheme() not in ("https", "http")
+                    or not address.host()
+                ):
+                    label, ready = "待填写", False
+        self.random_ip_switch.setOnText(label)
+        self.start_btn.setEnabled(ready)
 
     def render_runtime_snapshot(self, snapshot: RuntimeViewDict) -> None:
         self.apply_runtime_snapshot(snapshot)
@@ -198,13 +237,41 @@ class DashboardRunSetupPanel(QWidget):
         refresh_quota_subtitle(self)
 
     def _on_get_quota_clicked(self) -> None:
-        cast("MainWindow", self.window())._open_quota_redeem_dialog_async().add_done_callback(
-            lambda _f: self._refresh_quota_subtitle()
-        )
+        window = cast("MainWindow", self.window())
+        result = window._open_quota_redeem_dialog_async(redeem_only=True)
+        result.add_done_callback(self._on_redeem_done)
+
+    def _on_redeem_done(self, result: Future[bool]) -> None:
+        self._refresh_quota_subtitle()
+        self._refresh_proxy_status()
+        if (
+            self._proxy_pending
+            and self.random_ip_card.modeSelector.currentRouteKey() == "paid"
+            and not result.cancelled()
+            and not result.exception()
+            and result.result()
+        ):
+            self._request_random_ip(True)
 
     def _on_random_ip_toggled(self, checked: bool) -> None:
+        self._proxy_pending = checked
+        if checked:
+            self.random_ip_card.begin_selection()
+            self._refresh_proxy_status()
+            return
+        self.random_ip_card._sync_ip_enabled(False)
+        self._request_random_ip(False)
+
+    def _request_random_ip(self, enabled: bool) -> None:
         controller = self.dashboard.controller
-        controller.request_toggle_random_ip(bool(checked))
+        if not enabled and not controller.get_runtime_snapshot().get("settings", {}).get(
+            "random_ip_enabled"
+        ):
+            self._refresh_proxy_status()
+            return
+        self._proxy_disabling = not enabled
+        if not controller.request_toggle_random_ip(enabled):
+            self._proxy_disabling = False
         self.apply_runtime_snapshot(controller.get_runtime_snapshot())
 
     def _on_proxy_source_changed(self) -> None:
@@ -214,14 +281,21 @@ class DashboardRunSetupPanel(QWidget):
         state.update_settings(
             proxy_source=source,
             proxy_area_code=self.random_ip_card.get_area_code(),
-            custom_proxy_api=self.random_ip_card.customApiEdit.text().strip(),
+            custom_proxy_api=self.random_ip_card.proxy_address(),
         )
-        if (
-            previous_source == PROXY_SOURCE_CUSTOM
-            and source != PROXY_SOURCE_CUSTOM
-            and self.random_ip_switch.isChecked()
+        if not self.random_ip_switch.isChecked():
+            return
+        if not self._proxy_pending and (
+            source == PROXY_SOURCE_CUSTOM or previous_source != PROXY_SOURCE_CUSTOM
         ):
-            self._on_random_ip_toggled(True)
+            self._refresh_proxy_status()
+            return
+        self._proxy_pending = True
+        self._refresh_proxy_status()
+        if source != PROXY_SOURCE_CUSTOM and self.random_ip_card.paid.needs_account:
+            self._request_random_ip(False)
+            return
+        self._request_random_ip(True)
 
     def _on_area_changed(self) -> None:
         self.dashboard.workbench_state.update_settings(
@@ -318,20 +392,11 @@ class DashboardRunSetupPanel(QWidget):
     ) -> str:
         _ = show_tip
         normalized = normalize_proxy_source(source)
-        index = self.random_ip_card.proxyCombo.findData(normalized)
-        if index < 0:
-            index = self.random_ip_card.proxyCombo.findData("default")
-            normalized = "default"
-        with QSignalBlocker(self.random_ip_card.proxyCombo):
-            self.random_ip_card.proxyCombo.setCurrentIndex(index)
-        if custom_api_url is not None:
-            with QSignalBlocker(self.random_ip_card.customApiEdit):
-                self.random_ip_card.customApiEdit.setText(str(custom_api_url or ""))
-        self.random_ip_card._on_source_changed()
+        self.random_ip_card.set_source(normalized, custom_api_url)
         if emit_state:
             self.dashboard.workbench_state.update_settings(
                 proxy_source=normalized,
-                custom_proxy_api=self.random_ip_card.customApiEdit.text().strip(),
+                custom_proxy_api=self.random_ip_card.proxy_address(),
                 proxy_area_code=self.random_ip_card.get_area_code(),
             )
         return normalized

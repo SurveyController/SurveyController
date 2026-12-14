@@ -85,19 +85,21 @@ def test_policy_check_accepts_clean_files(tmp_path: Path) -> None:
     )
 
 
+def test_policy_check_allows_any(tmp_path: Path) -> None:
+    path = _write(tmp_path, "software/typed.py", "from typing import Any\nvalue: Any\n")
+    assert find_policy_issues(path, root=tmp_path) == []
+
+
 @pytest.mark.parametrize(
     ("code", "expected"),
     [
-        ("from typing import Any\nvalue: Any\n", "禁止使用动态类型标注"),
         ("value = 1  # type: ignore[arg-type]\n", "禁止忽略类型检查错误"),
         ("value = 1  # pyright: ignore[reportArgumentType]\n", "禁止忽略类型检查错误"),
         ("value = 1  # mypy: ignore-errors\n", "禁止忽略类型检查错误"),
         ("value = 1  # ty: ignore[invalid-argument-type]\n", "禁止忽略类型检查错误"),
     ],
 )
-def test_policy_check_rejects_dynamic_types_and_type_ignores(
-    tmp_path: Path, code: str, expected: str
-) -> None:
+def test_policy_check_rejects_type_ignores(tmp_path: Path, code: str, expected: str) -> None:
     issues = find_policy_issues(_write(tmp_path, "software/typed.py", code), root=tmp_path)
     assert any(item["message"] == expected for item in issues)
 
@@ -123,3 +125,29 @@ def test_dead_code_check_flags_unused_defs_and_missing_exports(tmp_path: Path) -
     assert any("：unused_public" in msg for msg in messages)
     assert any("：ghost_symbol" in msg for msg in messages)
     assert not any("：used_public" in msg for msg in messages)
+
+
+def test_dead_code_check_recognizes_pytest_entries_only_in_test_modules(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        "CI/unit_tests/conftest.py",
+        "import pytest\ndef pytest_configure(): pass\n@pytest.fixture\ndef token(): pass\n",
+    )
+    _write(
+        tmp_path,
+        "CI/unit_tests/app/test_panel.py",
+        "import pytest\n@pytest.fixture(autouse=True)\ndef clean(): pass\n"
+        "def test_panel(token): pass\nasync def test_async(): pass\n"
+        "class PanelTests:\n    def test_layout(self): pass\n"
+        "class TestEmpty: pass\ndef unused_helper(): pass\n",
+    )
+    _write(tmp_path, "CI/unit_tests/helpers.py", "def test_helper(): pass\n")
+    _write(tmp_path, "software/test_panel.py", "def test_connection(): pass\n")
+    issues, error = find_dead_code_issues(src_roots=[tmp_path], extra_ref_roots=[], root=tmp_path)
+    assert error is None
+    assert {item["message"].rsplit("：", 1)[-1] for item in issues} == {
+        "TestEmpty",
+        "unused_helper",
+        "test_helper",
+        "test_connection",
+    }
