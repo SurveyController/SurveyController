@@ -65,6 +65,42 @@ def _collect_references(
     return name_refs, str_refs
 
 
+def _is_pytest_entry(path: Path, node: ast.AST, root: Path) -> bool:
+    """pytest 按文件名、测试名和注册的夹具收集入口，不需要 Python 调用点。"""
+    if not path.is_relative_to(root / "CI" / "unit_tests"):
+        return False
+    is_test = path.match("test_*.py")
+    if isinstance(node, ast.ClassDef):
+        return (
+            is_test
+            and (node.name.startswith("Test") or node.name.endswith("Tests"))
+            and any(
+                isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and method.name.startswith("test_")
+                for method in node.body
+            )
+        )
+    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    if is_test and node.name.startswith("test_"):
+        return True
+    if path.name == "conftest.py":
+        if node.name == "pytest_configure":
+            return True
+    elif not is_test:
+        return False
+    for decorator in node.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if (
+            isinstance(target, ast.Attribute)
+            and target.attr == "fixture"
+            and isinstance(target.value, ast.Name)
+            and target.value.id == "pytest"
+        ):
+            return True
+    return False
+
+
 def find_dead_code_issues(
     *,
     src_roots: list[Path] | None = None,
@@ -106,6 +142,7 @@ def find_dead_code_issues(
             (path, n.lineno, n.col_offset + 1, n.name)
             for n in tree.body
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and not _is_pytest_entry(path, n, root)
         )
         names, strs = _collect_references(tree, exclude_all_strings=True)
         src_name_refs |= names
