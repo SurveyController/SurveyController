@@ -29,6 +29,7 @@ from surveycore.providers.contracts import (
 )
 
 from software.core.config.answer_datetime_window import normalize_answer_datetime_window
+from software.core.config.proxy_address import safe_proxy_address
 from software.core.config.schema import CONFIG_SCHEMA_VERSION, RuntimeConfig
 from software.core.config.user_agents import UserAgentRandomSource, select_user_agent_from_ratios
 from software.logging.log_utils import log_suppressed_exception
@@ -551,6 +552,7 @@ def build_runtime_config_snapshot(
     questions_info: Iterable[SurveyQuestionMeta | Mapping[str, object]] | None = None,
 ) -> RuntimeConfig:
     snapshot = copy.copy(config)
+    snapshot.custom_proxy_api = safe_proxy_address(snapshot.custom_proxy_api)
     default_provider = normalize_survey_provider(
         getattr(snapshot, "survey_provider", None),
         default=detect_survey_provider(getattr(snapshot, "url", "")),
@@ -630,7 +632,7 @@ def normalize_runtime_config_payload(raw: dict[str, object]) -> RuntimeConfig:
     config.proxy_source = (
         proxy_source if proxy_source in ("default", "benefit", "custom") else "default"
     )
-    config.custom_proxy_api = str(raw.get("custom_proxy_api") or "").strip()
+    config.custom_proxy_api = safe_proxy_address(str(raw.get("custom_proxy_api") or ""))
     raw_area_code = raw.get("proxy_area_code")
     config.proxy_area_code = None if raw_area_code is None else str(raw_area_code)
     config.random_ua_ratios = _normalize_user_agent_ratios(raw.get("random_ua_ratios"))
@@ -740,6 +742,7 @@ def serialize_runtime_config(
         name: getattr(config, name) for name in _RUNTIME_CONFIG_SCALAR_FIELDS
     }
     payload.update(_clone_runtime_containers(config))
+    payload["custom_proxy_api"] = safe_proxy_address(config.custom_proxy_api)
     payload["ai_mode"] = "provider"
     payload["schema_version"] = CONFIG_SCHEMA_VERSION
     payload["question_entries"] = [

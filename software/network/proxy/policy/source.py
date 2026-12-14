@@ -3,6 +3,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
+from software.core.config.proxy_address import looks_like_ai_key
 from software.network.config import (
     IP_EXTRACT_ENDPOINT,
     PROXY_MINUTE_OPTIONS,
@@ -196,6 +197,8 @@ def _validate_proxy_api_url(api_url: str | None) -> str:
         cleaned = str(api_url or "").strip()
     except Exception:
         cleaned = ""
+    if looks_like_ai_key(cleaned):
+        raise ValueError("代理提取地址不能填写 AI 密钥")
     if cleaned and not cleaned.lower().startswith(("http://", "https://")):
         raise ValueError("随机IP提取接口必须以 http:// 或 https:// 开头")
     return cleaned

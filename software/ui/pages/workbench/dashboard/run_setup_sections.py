@@ -11,7 +11,6 @@ from qfluentwidgets import (
     ExpandGroupSettingCard,
     FluentIcon,
     PrimaryPushButton,
-    ProgressBar,
     ScrollArea,
     SettingCard,
     SettingCardGroup,
@@ -195,31 +194,6 @@ def _build_proxy_group(panel: Any, container: QWidget, container_layout: QVBoxLa
     panel.random_ip_card = RandomIPSettingCard(parent=proxy_group)
     panel.random_ip_switch = panel.random_ip_card.switchButton
 
-    quota_detail = QWidget(panel.random_ip_card)
-    panel.quota_ratio_label = CaptionLabel("--/--", quota_detail)
-    panel.get_quota_btn = make_button("获取额度", quota_detail, icon=FluentIcon.SHOPPING_CART)
-    panel.quota_progress_bar = ProgressBar(quota_detail)
-    panel.quota_progress_bar.setRange(0, 100)
-    panel.quota_progress_bar.setValue(0)
-    vbox(
-        quota_detail,
-        margins=(48, 12, 48, 12),
-        spacing=8,
-        items=(
-            hbox(
-                margins=0,
-                spacing=10,
-                items=(
-                    BodyLabel("剩余额度", quota_detail),
-                    None,
-                    panel.quota_ratio_label,
-                    panel.get_quota_btn,
-                ),
-            ),
-            panel.quota_progress_bar,
-        ),
-    )
-    panel.random_ip_card.addGroupWidget(quota_detail)
     proxy_group.addSettingCard(panel.random_ip_card)
     container_layout.addWidget(proxy_group)
 

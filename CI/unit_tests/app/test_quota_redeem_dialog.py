@@ -83,3 +83,30 @@ def test_quota_redeem_first_success_and_auth_error(monkeypatch: pytest.MonkeyPat
     err_dialog._on_redeem_finished(False, RandomIPAuthError("redeem_card_not_found"))
     assert err_dialog.set_redeeming_calls == [False] and err_bar.calls[0][0] == "error"
     assert err_bar.calls[0][1][1] == "该卡密不存在，请检查是否输错"
+
+
+@pytest.mark.parametrize("redeem_only", [True, False])
+def test_purchase_only_appears_in_standalone_quota_form(qtbot, monkeypatch, redeem_only):
+    from PySide6.QtWidgets import QWidget
+    from qfluentwidgets import PushSettingCard
+
+    _patch_env(monkeypatch, authed=False, session={})
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.resize(800, 600)
+    host.show()
+    dialog = quota_redeem.QuotaRedeemDialog(
+        host, submit_async_task=lambda *_: Future(), redeem_only=redeem_only
+    )
+    dialog.open()
+    qtbot.waitUntil(dialog.cardCodeEdit.isVisible)
+    assert dialog.cardCodeEdit.maxLength() == 16
+    assert dialog.yesButton.text() == "立即兑换"
+    assert len(dialog.findChildren(PushSettingCard)) == (0 if redeem_only else 1)
+    assert (dialog.storeButton is None) is redeem_only
+    dialog._set_redeeming(True)
+    assert not dialog.cardCodeEdit.isEnabled()
+    dialog._set_redeeming(False)
+    assert dialog.cardCodeEdit.isEnabled()
+    dialog.reject()
+    qtbot.waitUntil(lambda: not dialog.isVisible())

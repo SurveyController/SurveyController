@@ -63,12 +63,6 @@ def _run_controller(engine=None, proxy=None):
         assert ctrl.wait_for_shutdown()
 
 
-def _select_combo(combo, data) -> None:
-    idx = combo.findData(data)
-    assert idx >= 0
-    combo.setCurrentIndex(idx)
-
-
 def _commit_edit(edit, text: str) -> None:
     edit.setText(text)
     edit.editingFinished.emit()
@@ -327,6 +321,9 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     monkeypatch.setattr(controller, "request_toggle_random_ip", request_toggle)
 
     card.switchButton.setChecked(True)
+    assert not controller.random_ip_toggle_requests
+    assert not card.modeSelector.currentRouteKey()
+    card.modeSelector.setCurrentItem("paid")
     assert not card.switchButton.isEnabled() and not card.loadingRing.isHidden()
     assert card.loadingRing.property("surveycontroller_active")
 
@@ -340,10 +337,10 @@ def test_random_ip_switch_waits_for_balance(monkeypatch, qtbot, enable_succeeded
     controller.runtimeSnapshotChanged.emit(snapshot())
     qtbot.waitUntil(card.switchButton.isEnabled)
     assert card.loadingRing.isHidden() and not card.loadingRing.property("surveycontroller_active")
-    assert (
-        card.switchButton.isChecked() is enable_succeeded
-        and controller.random_ip_toggle_requests == [True]
-    )
+    assert card.switchButton.isChecked() and not card.paid.isHidden()
+    assert controller.random_ip_toggle_requests == [True]
+    assert presenter.dashboard.run_setup_panel.start_btn.isEnabled() is enable_succeeded
+    assert presenter.state.snapshot().random_ip_enabled is enable_succeeded
 
 
 def test_excel_reverse_fill_proceeds_through_run_setup(monkeypatch, qtbot, tmp_path) -> None:
@@ -431,7 +428,8 @@ def test_switching_to_custom_proxy_source_syncs_backend_policy_and_revalidates_o
         panel = presenter.dashboard.run_setup_panel
         card = panel.random_ip_card
 
-        _select_combo(card.proxyCombo, "custom")
+        card.switchButton.setChecked(True)
+        card.modeSelector.setCurrentItem("custom")
         assert (
             proxy_policy.get_proxy_source() == "custom"
             and proxy_policy.is_custom_proxy_api_active()
@@ -447,23 +445,23 @@ def test_switching_to_custom_proxy_source_syncs_backend_policy_and_revalidates_o
         _commit_edit(card.customApiEdit, api_url)
         assert proxy_policy.get_custom_proxy_api_override() == api_url
 
-        card.switchButton.setChecked(True)
         op, fut = pending.pop(0)
         fut.set_result(asyncio.run(op()))
         qtbot.waitUntil(lambda: card.switchButton.isChecked() and card.switchButton.isEnabled())
         assert official_checks == []
 
-        _select_combo(card.proxyCombo, "default")
+        card.modeSelector.setCurrentItem("paid")
         assert proxy_policy.get_proxy_source() == "default"
         assert not card.proxyCombo.isEnabled() and not panel.start_btn.isEnabled()
         op, fut = pending.pop(0)
         fut.set_result(asyncio.run(op()))
-        qtbot.waitUntil(lambda: card.proxyCombo.isEnabled() and panel.start_btn.isEnabled())
-        assert official_checks == [True] and not card.switchButton.isChecked()
+        qtbot.waitUntil(card.proxyCombo.isEnabled)
+        assert official_checks == [True] and card.switchButton.isChecked()
+        assert not panel.start_btn.isEnabled() and not presenter.state.snapshot().random_ip_enabled
 
         presenter.apply_config(RuntimeConfig(proxy_source="custom", custom_proxy_api=api_url))
         assert (
-            card.proxyCombo.currentData() == "custom"
+            card.modeSelector.currentRouteKey() == "custom"
             and proxy_policy.get_proxy_source() == "custom"
         )
         assert proxy_policy.get_custom_proxy_api_override() == api_url and not pending
