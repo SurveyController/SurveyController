@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
 
+from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.errors import SubmissionVerificationRequiredError
 
 from software.core.config.user_agents import DEFAULT_USER_AGENT, USER_AGENT_PRESETS
 from software.core.task import ExecutionConfig
 from software.network.session_policy import SubmitProxyUnavailableError
-from software.providers.contracts import ProviderSubmissionRejectedError
+from software.providers.contracts import ProviderSubmissionRejectedError, SubmitProxyLeaseFactory
 
 
-def is_stopped(stop_signal: Any) -> bool:
+def is_stopped(stop_signal: StopSignalLike | None) -> bool:
     return stop_signal is not None and bool(stop_signal.is_set())
 
 
@@ -26,7 +26,7 @@ def resolve_user_agent(user_agent: str | None) -> str:
 def validate_supported_questions(
     questions: Sequence[SurveyQuestionMeta],
     provider_label: str,
-    stop_signal: Any = None,
+    stop_signal: StopSignalLike | None = None,
 ) -> bool:
     for question in questions:
         if is_stopped(stop_signal):
@@ -41,8 +41,8 @@ def validate_supported_questions(
 async def resolve_submit_proxy(
     config: ExecutionConfig,
     proxy_address: str | None,
-    submit_proxy_lease_factory: Any = None,
-    stop_signal: Any = None,
+    submit_proxy_lease_factory: SubmitProxyLeaseFactory | None = None,
+    stop_signal: StopSignalLike | None = None,
 ) -> tuple[bool, str | None, float | None]:
     address = str(proxy_address or "").strip() or None
     lease = None
@@ -57,7 +57,9 @@ async def resolve_submit_proxy(
     return True, address, expire_ts
 
 
-def raise_submission_rejected(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
+def raise_submission_rejected[**P](
+    fn: Callable[P, None], *args: P.args, **kwargs: P.kwargs
+) -> None:
     try:
         fn(*args, **kwargs)
     except SubmissionVerificationRequiredError:

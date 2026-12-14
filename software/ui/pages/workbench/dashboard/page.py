@@ -1,8 +1,9 @@
 import contextlib
-from typing import Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QBoxLayout, QStackedWidget, QWidget
+from qfluentwidgets import Action, CommandBar, PrimaryPushButton, PushButton, SegmentedWidget
 
 from software.core.config.schema import RuntimeConfig
 from software.core.scheduled_ai_review import resolve_scheduled_ai_config
@@ -14,6 +15,7 @@ from software.providers.common import (
     normalize_survey_provider,
 )
 from software.ui.controller.run_controller import RunController
+from software.ui.helpers.message_bar import InfoBar
 from software.ui.pages.workbench.dashboard.event_binding import bind_dashboard_events
 from software.ui.pages.workbench.dashboard.feedback import dashboard_toast
 from software.ui.pages.workbench.dashboard.parts.config_io import DashboardConfigIOMixin
@@ -23,9 +25,21 @@ from software.ui.pages.workbench.dashboard.parts.survey_parse import DashboardSu
 from software.ui.pages.workbench.dashboard.ui_builder import build_dashboard_page_ui
 from software.ui.pages.workbench.session import WorkbenchState
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
-from software.ui.pages.workbench.shared.run_feedback import RunFeedbackOwner
+from software.ui.pages.workbench.shared.run_feedback import (
+    RunFeedbackState,
+    init_run_feedback_state,
+)
 from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
 from software.ui.widgets.config_drawer import ConfigDrawer
+
+if TYPE_CHECKING:
+    from software.ui.controller.presentation import RuntimeViewDict
+
+    from ..reverse_fill.page import ReverseFillPage
+    from .execution_panel import DashboardExecutionPanel
+    from .execution_session_grid import ThreadProgress
+    from .run_setup_panel import DashboardRunSetupPanel
+    from .scheduled_prefill_panel import ScheduledContext, ScheduledPrefillPanel
 
 
 class DashboardPage(
@@ -35,26 +49,33 @@ class DashboardPage(
     DashboardRunActionsMixin,
     DashboardEntriesMixin,
     QWidget,
-    RunFeedbackOwner,
 ):
+    _run_feedback: RunFeedbackState | None
+    _progress_infobar: InfoBar | None
+    _completion_notified: bool
+    _last_progress: int
     stepChanged = Signal(str)
     fillModeChanged = Signal(str)
 
-    run_setup_panel: Any
-    execution_panel: Any
-    scheduled_prefill_host: Any
-    scheduled_prefill_panel: Any
-    reverse_fill_page: Any = None
-    question_step_host: Any
-    strategy_step_host: Any
-    mode_segmented: Any
-    question_search_slot: Any
-    question_mode_stack: Any
-    reverse_fill_host: Any
-    config_command_bar: Any
-    config_list_action: Any
-    load_cfg_action: Any
-    save_cfg_action: Any
+    parse_btn: PrimaryPushButton
+    qr_btn: PushButton
+    strategy_back_btn: PushButton
+    strategy_next_btn: PushButton
+    run_setup_panel: DashboardRunSetupPanel
+    execution_panel: DashboardExecutionPanel
+    scheduled_prefill_host: QWidget
+    scheduled_prefill_panel: ScheduledPrefillPanel
+    reverse_fill_page: ReverseFillPage | None = None
+    question_step_host: QWidget
+    strategy_step_host: QWidget
+    mode_segmented: SegmentedWidget
+    question_search_slot: QWidget
+    question_mode_stack: QStackedWidget
+    reverse_fill_host: QWidget
+    config_command_bar: CommandBar
+    config_list_action: Action
+    load_cfg_action: Action
+    save_cfg_action: Action
 
     def __init__(
         self,
@@ -72,7 +93,7 @@ class DashboardPage(
         self.run_coordinator = None
         self._open_wizard_after_parse = False
         self._apply_scheduled_prefill_on_parse = False
-        self._progress_infobar = None
+        init_run_feedback_state(self)
         self._survey_title = ""
         self._pending_restart = False
         self._is_closing = False
@@ -86,11 +107,11 @@ class DashboardPage(
         self.config_drawer = ConfigDrawer(self, self._load_config_from_path)
         bind_dashboard_events(self)
 
-    def attach_reverse_fill_page(self, page: Any) -> None:
+    def attach_reverse_fill_page(self, page: ReverseFillPage | None) -> None:
         self.reverse_fill_page = page
         if page is None:
             return
-        if (host_layout := self.reverse_fill_host.layout()) is not None:
+        if isinstance(host_layout := self.reverse_fill_host.layout(), QBoxLayout):
             page.setParent(self.reverse_fill_host)
             if host_layout.indexOf(page) < 0:
                 host_layout.addWidget(page, 1)
@@ -202,7 +223,7 @@ class DashboardPage(
 
     def _validate_scheduled_context(
         self, *, return_on_empty_rules: bool = False
-    ) -> tuple[dict[str, Any], str, list[dict[str, str]]] | None:
+    ) -> tuple[ScheduledContext, str, list[dict[str, str]]] | None:
         context = self.scheduled_prefill_panel.get_scheduled_context()
         url = str(context.get("url") or self.url_edit.text() or "").strip()
         if not url:
@@ -271,7 +292,7 @@ class DashboardPage(
         self.open_execution_step()
         self._toast("已开启定时等待", "success", 2000)
 
-    def apply_runtime_snapshot(self, snapshot: dict) -> None:
+    def apply_runtime_snapshot(self, snapshot: RuntimeViewDict) -> None:
         self.run_setup_panel.render_runtime_snapshot(snapshot)
         self.execution_panel.apply_runtime_snapshot(snapshot)
 
@@ -299,7 +320,7 @@ class DashboardPage(
     def update_status(self, text: str, current: int, target: int) -> None:
         self.execution_panel.update_status(text, current, target)
 
-    def update_thread_progress(self, payload: dict) -> None:
+    def update_thread_progress(self, payload: ThreadProgress) -> None:
         self.execution_panel.update_thread_progress(payload)
 
     def on_pause_state_changed(self, paused: bool, reason: str = "") -> None:

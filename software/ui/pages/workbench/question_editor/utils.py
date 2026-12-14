@@ -1,5 +1,6 @@
+from __future__ import annotations
+
 from collections.abc import Mapping, Sequence
-from typing import Any
 from uuid import uuid4
 
 from PySide6.QtCore import QSignalBlocker
@@ -57,14 +58,18 @@ def _bind_slider_input(slider: NoWheelSlider, edit: LineEdit) -> None:
     edit.editingFinished.connect(lambda: (sync_slider_live(edit.text()), sync_edit(slider.value())))
 
 
-def _normalize_question_num(raw: Any) -> int | None:
+def _normalize_question_num(raw: object) -> int | None:
+    if not isinstance(raw, (str, int, float)):
+        return None
     try:
         return None if raw is None else int(raw)
     except Exception:
         return None
 
 
-def resolve_config_question_num(info: Any, fallback: Any = None) -> int | None:
+def resolve_config_question_num(
+    info: SurveyQuestionMeta | Mapping[str, object] | None, fallback: int | str | None = None
+) -> int | None:
     try:
         raw_num = info.get("num") if hasattr(info, "get") else getattr(info, "num", None)
     except Exception:
@@ -73,14 +78,16 @@ def resolve_config_question_num(info: Any, fallback: Any = None) -> int | None:
     return normalized if normalized is not None else _normalize_question_num(fallback)
 
 
-def _normalize_question_title(raw: Any) -> str:
+def _normalize_question_title(raw: int | str | None) -> str:
     try:
         return "".join(str(raw or "").split())
     except Exception:
         return ""
 
 
-def _normalize_provider_key(raw_provider: Any, raw_question_id: Any) -> tuple[str, str] | None:
+def _normalize_provider_key(
+    raw_provider: str | None, raw_question_id: str | None
+) -> tuple[str, str] | None:
     qid = str(raw_question_id or "").strip()
     return (
         (normalize_survey_provider(raw_provider, default=SURVEY_PROVIDER_WJX), qid) if qid else None
@@ -91,7 +98,7 @@ def _build_entry_info_fallback(entry: QuestionEntry) -> SurveyQuestionMeta:
     qtype = str(entry.question_type or "").strip()
     is_loc = bool(entry.is_location)
     opt_count = int(max(0, entry.option_count or 0))
-    info: dict[str, Any] = {
+    info: dict[str, object] = {
         "provider": normalize_survey_provider(entry.survey_provider, default=SURVEY_PROVIDER_WJX),
         "title": str(entry.question_title or "").strip(),
         "question_type": qtype,
@@ -155,7 +162,7 @@ def _build_entry_info_fallback(entry: QuestionEntry) -> SurveyQuestionMeta:
 
 def _align_legacy_entry_info(
     entries: Sequence[QuestionEntry],
-    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, Any]] | None,
+    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, object]] | None,
 ) -> list[SurveyQuestionMeta]:
     selectable: list[SurveyQuestionMeta] = []
     provider_map: dict[tuple[str, str], list[int]] = {}
@@ -228,11 +235,14 @@ def _align_legacy_entry_info(
 
 def migrate_question_ids(
     entries: Sequence[QuestionEntry],
-    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, Any]] | None,
+    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, object]] | None,
 ) -> None:
     normalized_info = list(questions_info or [])
     aligned_info = _align_legacy_entry_info(entries, normalized_info)
-    source_by_num_title: dict[tuple[int | None, str], list[tuple[Any, tuple[str, str] | None]]] = {}
+    source_by_num_title: dict[
+        tuple[int | None, str],
+        list[tuple[SurveyQuestionMeta | Mapping[str, object], tuple[str, str] | None]],
+    ] = {}
     for item in normalized_info:
         if not getattr(item, "question_id", None):
             set_question_id(item, uuid4().hex)
@@ -264,9 +274,9 @@ def migrate_question_ids(
 
 def build_entry_info_list(
     entries: Sequence[QuestionEntry],
-    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, Any]] | None,
+    questions_info: Sequence[SurveyQuestionMeta | Mapping[str, object]] | None,
 ) -> list[SurveyQuestionMeta]:
-    by_id: dict[str, SurveyQuestionMeta | Mapping[str, Any]] = {}
+    by_id: dict[str, SurveyQuestionMeta | Mapping[str, object]] = {}
     for item in questions_info or []:
         if not isinstance(item, (Mapping, SurveyQuestionMeta)):
             continue

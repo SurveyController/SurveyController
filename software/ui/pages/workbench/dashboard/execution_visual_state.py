@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from software.ui.controller.presentation import RuntimeViewDict
+
 
 _PAUSED_KEYWORDS = ("重试", "切换", "暂停", "智能验证", "设备限制", "冷却", "未知")
 _ERROR_KEYWORDS = ("代理连接失败", "网络请求失败", "执行失败")
@@ -83,7 +87,7 @@ def _resolve_session_visual_mode(
     )
 
 
-def _resolve_hero_status_text(data: dict[str, Any], current: int, target: int) -> str:
+def _resolve_hero_status_text(data: RuntimeViewDict, current: int, target: int) -> str:
     phase_code = str(data.get("phase_code") or data.get("phase") or "")
     running = bool(data.get("running"))
     paused = bool(data.get("paused"))

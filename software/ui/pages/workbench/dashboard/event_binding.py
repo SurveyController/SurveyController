@@ -1,13 +1,16 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QApplication
 
 from software.logging.action_logger import bind_logged_action
 
+if TYPE_CHECKING:
+    from .page import DashboardPage
 
-def bind_dashboard_events(page: Any) -> None:
+
+def bind_dashboard_events(page: DashboardPage) -> None:
     bind_logged_action(
         page.parse_btn.clicked,
         page._on_parse_clicked,

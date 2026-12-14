@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import contextlib
-from typing import Any
+from typing import TypedDict
 
 from PySide6.QtCore import QByteArray, QEasingCurve, QPropertyAnimation, Qt
 from PySide6.QtWidgets import QGridLayout, QSizePolicy, QStackedWidget, QWidget
@@ -20,6 +20,39 @@ from software.ui.widgets.indeterminate_progress import IndeterminateProgressBar
 _STEP_ANIMATION_MS = 140
 
 
+class SessionProgress(TypedDict, total=False):
+    thread_name: str
+    display_name: str
+    status_text: str
+    step_current: int
+    step_total: int
+    running: bool
+    progress_kind: str
+
+
+class ThreadProgress(TypedDict, total=False):
+    threads: list[SessionProgress]
+    paused: bool
+
+
+class SessionRow(TypedDict):
+    widget: QWidget
+    name: StrongBodyLabel
+    status: BodyLabel
+    pct: StrongBodyLabel
+    bar_stack: QStackedWidget
+    step_bar: ProgressBar
+    step_busy_bar: IndeterminateProgressBar | None
+    step_anim: QPropertyAnimation | None
+    display_name: str
+    raw_display_name: str
+    status_text: str
+    pct_text: str
+    visual_mode: str
+    target_pct: int
+    last_sig: tuple[str | None, int, int, bool, str, bool] | None
+
+
 class ExecutionSessionGrid:
     def __init__(self, parent: QWidget) -> None:
         self.container = QWidget(parent)
@@ -28,10 +61,10 @@ class ExecutionSessionGrid:
         self.layout.setContentsMargins(0, 0, 0, 0)
         self.layout.setHorizontalSpacing(28)
         self.layout.setVerticalSpacing(20)
-        self.rows: dict[str, dict[str, Any]] = {}
+        self.rows: dict[str, SessionRow] = {}
         self.order: list[str] = []
 
-    def update(self, payload: dict[str, Any], *, default_paused: bool) -> None:
+    def update(self, payload: ThreadProgress, *, default_paused: bool) -> None:
         data = payload or {}
         raw_rows = data.get("threads") or ()
         global_paused = bool(data.get("paused", default_paused))
@@ -134,7 +167,7 @@ class ExecutionSessionGrid:
         self.rows.clear()
         self.order.clear()
 
-    def _create_session_row(self, display_name: str) -> dict[str, Any]:
+    def _create_session_row(self, display_name: str) -> SessionRow:
         cell = QWidget(self.container)
         apply_transparent_surface(cell)
         cell.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -193,7 +226,7 @@ class ExecutionSessionGrid:
                 self.layout.addWidget(widget, idx // cols, idx % cols)
 
     @staticmethod
-    def _set_pct_text(row: dict[str, Any], text: str) -> None:
+    def _set_pct_text(row: SessionRow, text: str) -> None:
         if row["pct_text"] != text:
             row["pct_text"] = text
             row["pct"].setText(text)
@@ -201,7 +234,7 @@ class ExecutionSessionGrid:
     def _apply_session_row_visual(
         self,
         *,
-        row: dict[str, Any],
+        row: SessionRow,
         mode: str,
         status_text: str,
         step_current: int,
@@ -259,12 +292,12 @@ class ExecutionSessionGrid:
         self._set_pct_text(row, f"{target_pct}%")
 
     @staticmethod
-    def _stop_step_animation(row: dict[str, Any]) -> None:
+    def _stop_step_animation(row: SessionRow) -> None:
         if (anim := row.get("step_anim")) is not None:
             with contextlib.suppress(RuntimeError):
                 anim.stop()
 
-    def _set_step_bar_value(self, row: dict[str, Any], target_value: int, *, animate: bool) -> None:
+    def _set_step_bar_value(self, row: SessionRow, target_value: int, *, animate: bool) -> None:
         step_bar: ProgressBar = row["step_bar"]
         normalized = max(0, min(100, int(target_value)))
         if row["target_pct"] == normalized and int(step_bar.value()) == normalized:
@@ -292,7 +325,7 @@ class ExecutionSessionGrid:
         except Exception:
             step_bar.setValue(normalized)
 
-    def _dispose_session_widget(self, row: dict[str, Any]) -> None:
+    def _dispose_session_widget(self, row: SessionRow) -> None:
         self._stop_step_animation(row)
         if (busy_bar := row.get("step_busy_bar")) is not None:
             with contextlib.suppress(RuntimeError):

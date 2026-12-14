@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
 from PySide6.QtWidgets import QDialog
 from qfluentwidgets import CheckBox, LineEdit, RadioButton
 from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
 
-from software.app.ai_settings_adapter import PythonAiSettingsAdapter
+from CI.unit_tests.app._helpers import make_workbench_presenter
 from software.core.scheduled_prefill import apply_prefill_rules_to_survey
 from software.ui.dialogs.scheduled_manual_completion_dialog import ScheduledManualCompletionDialog
-from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
 from software.ui.pages.workbench.dashboard.scheduled_prefill_panel import ScheduledPrefillPanel
-from software.ui.pages.workbench.session import WorkbenchState
 
 _BEIJING_TIME = timezone(timedelta(hours=8))
 _DEFAULT_KEYWORDS = ("姓名", "学号", "学院", "专业", "班级", "联系方式", "手机", "微信号", "邮箱")
@@ -69,27 +66,19 @@ def test_scheduled_prefill_panel_edit_and_signals(qtbot):
     panel.stop_countdown()
 
 
-def test_run_setup_panel_scheduled_mode_hides_target_and_threads(qtbot):
-    state, updates = WorkbenchState(), []
+def test_run_setup_panel_scheduled_mode_hides_target_and_threads(qtbot, monkeypatch):
+    presenter, _, _host = make_workbench_presenter(monkeypatch, qtbot)
+    panel = presenter.dashboard.run_setup_panel
+    state = presenter.state
     state.update_settings(url="https://v.wjx.cn/vm/demo123.aspx")
+    updates: list[dict[str, object]] = []
     orig_update = state.update_settings
-    state.update_settings = lambda **kw: (updates.append(dict(kw)), orig_update(**kw))
-    fake_ctrl = SimpleNamespace(
-        ai_settings=PythonAiSettingsAdapter(),
-        get_random_ip_quota_snapshot=lambda: {},
-        get_survey_snapshot=lambda: {"survey_provider": "wjx"},
-        get_runtime_snapshot=lambda: {},
-        request_toggle_random_ip=lambda _checked: True,
-    )
-    panel = DashboardRunSetupPanel(
-        SimpleNamespace(
-            workbench_state=state,
-            controller=fake_ctrl,
-            url_edit=SimpleNamespace(text=lambda: "https://v.wjx.cn/vm/demo123.aspx"),
-        )
-    )
-    qtbot.addWidget(panel)
 
+    def track_update(**changes: object) -> None:
+        updates.append(changes)
+        orig_update(**changes)
+
+    monkeypatch.setattr(state, "update_settings", track_update)
     panel.set_scheduled_mode(True)
     hidden_cards = (
         panel.target_card,

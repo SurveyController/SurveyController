@@ -3,7 +3,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Protocol
 
 _IMPORTANT_INFO_EVENTS = frozenset(
     {
@@ -22,12 +22,12 @@ _IMPORTANT_INFO_EVENTS = frozenset(
 )
 
 
-def _normalize_token(value: Any, fallback: str) -> str:
+def _normalize_token(value: object, fallback: str) -> str:
     text = str(value or "").strip()
     return "_".join(text.split()) if text else fallback
 
 
-def _normalize_payload_value(value: Any) -> str:
+def _normalize_payload_value(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if value is None:
@@ -35,7 +35,7 @@ def _normalize_payload_value(value: Any) -> str:
     return "_".join(str(value).strip().split())
 
 
-def _normalize_payload(payload: Mapping[str, Any] | None) -> dict[str, str]:
+def _normalize_payload(payload: Mapping[str, object] | None) -> dict[str, str]:
     if not isinstance(payload, Mapping):
         return {}
     return {
@@ -45,7 +45,7 @@ def _normalize_payload(payload: Mapping[str, Any] | None) -> dict[str, str]:
     }
 
 
-def _normalize_detail(detail: Any) -> str:
+def _normalize_detail(detail: str | BaseException | None) -> str:
     return " ".join(str(detail or "").replace("\r", " ").replace("\n", " ").split())
 
 
@@ -71,8 +71,8 @@ def log_action(
     *,
     result: str = "requested",
     level: int = logging.INFO,
-    detail: Any = None,
-    payload: Mapping[str, Any] | None = None,
+    detail: str | BaseException | None = None,
+    payload: Mapping[str, object] | None = None,
 ) -> None:
     if not _should_emit_action_log(scope, event, level, result):
         return
@@ -92,7 +92,7 @@ def log_action(
     ]
     if normalized_detail := _normalize_detail(detail):
         message_parts.append(f'detail="{normalized_detail.replace(chr(34), chr(39))}"')
-    extra: dict[str, Any] = {
+    extra: dict[str, str | dict[str, str]] = {
         "event": normalized_event,
         "target": normalized_target,
         "page": normalized_page,
@@ -104,9 +104,13 @@ def log_action(
     logging.log(level, " ".join(message_parts), extra=extra)
 
 
-def bind_logged_action(
-    signal: Any,
-    callback: Callable[..., Any],
+class ActionSignal(Protocol):
+    def connect(self, slot: Callable[..., object], /) -> object: ...
+
+
+def bind_logged_action[R](
+    signal: ActionSignal,
+    callback: Callable[..., R],
     *,
     scope: str,
     event: str,
@@ -114,13 +118,13 @@ def bind_logged_action(
     page: str,
     result: str = "requested",
     level: int = logging.INFO,
-    detail: Any = None,
-    payload_factory: Callable[..., Mapping[str, Any] | None] | None = None,
+    detail: str | BaseException | None = None,
+    payload_factory: Callable[..., Mapping[str, object] | None] | None = None,
     forward_signal_args: bool = True,
-) -> Callable[..., Any]:
+) -> Callable[..., R]:
     @functools.wraps(callback)
-    def _wrapped(*args: Any, **kwargs: Any) -> Any:
-        payload: Mapping[str, Any] | None = None
+    def _wrapped(*args: object, **kwargs: object) -> R:
+        payload: Mapping[str, object] | None = None
         if payload_factory is not None:
             try:
                 payload = payload_factory(*args, **kwargs)

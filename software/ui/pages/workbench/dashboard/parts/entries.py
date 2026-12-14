@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Iterator, Sequence
+from typing import TYPE_CHECKING, Protocol, cast
 
 from PySide6.QtWidgets import QDialog
 from shiboken6 import isValid
@@ -15,19 +15,26 @@ from software.ui.pages.workbench.question_editor.wizard_dialog import (
     QuestionWizardPanel,
 )
 
-WizardResultGetter = Callable[[QuestionWizardBase], dict[int, Any]]
-WizardEntryApplier = Callable[[QuestionEntry, Any], None]
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QStackedWidget, QWidget
+
+    from software.ui.controller.run_controller import RunController
+    from software.ui.helpers.message_bar import InfoBar
+    from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
+    from software.ui.pages.workbench.question_editor.editor_types import Weights
+    from software.ui.pages.workbench.question_editor.question_media_preview import MediaFetcher
+    from software.ui.pages.workbench.reverse_fill.page import ReverseFillPage
+    from software.ui.pages.workbench.session import WorkbenchState
+    from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidget
 
 
-def _normalize_wizard_weights(raw: Any) -> Any:
-    if isinstance(raw, list) and any(isinstance(item, (list, tuple)) for item in raw):
-        return [[float(max(0, v)) for v in row] for row in raw if isinstance(row, (list, tuple))]
-    if isinstance(raw, list):
-        return [float(max(0, v)) for v in raw]
-    return raw
+def _normalize_wizard_weights(raw: Weights) -> list[float] | list[list[float]]:
+    if any(isinstance(item, list) for item in raw):
+        return [[float(max(0, v)) for v in row] for row in raw if isinstance(row, list)]
+    return [float(max(0, v)) for v in raw if not isinstance(v, list)]
 
 
-def _apply_distribution(entry: QuestionEntry, raw_weights: Any) -> None:
+def _apply_distribution(entry: QuestionEntry, raw_weights: Weights) -> None:
     normalized = _normalize_wizard_weights(raw_weights)
     entry.custom_weights = normalized
     entry.probabilities = normalized
@@ -39,53 +46,6 @@ def _apply_option_fill(entry: QuestionEntry, texts: list[OptionFillText]) -> Non
         entry.option_fill_texts = texts if any(t for t in texts if t) else None
 
 
-def _attr_setter(attr: str) -> WizardEntryApplier:
-    def _apply(entry: QuestionEntry, value: Any) -> None:
-        setattr(entry, attr, value)
-
-    return _apply
-
-
-_WIZARD_APPLY_RULES: tuple[tuple[WizardResultGetter, WizardEntryApplier], ...] = (
-    (QuestionWizardDialog.get_results, _apply_distribution),
-    (QuestionWizardDialog.get_text_results, _attr_setter("texts")),
-    (
-        QuestionWizardDialog.get_location_results,
-        lambda e, parts: setattr(
-            e, "location_parts", [str(i or "").strip() for i in list(parts or [])[:3]]
-        ),
-    ),
-    (QuestionWizardDialog.get_option_fill_results, _apply_option_fill),
-    (
-        QuestionWizardDialog.get_text_random_modes,
-        lambda e, m: setattr(
-            e, "text_random_mode", str(m or "none") if e.question_type == "text" else "none"
-        ),
-    ),
-    (
-        QuestionWizardDialog.get_text_random_int_ranges,
-        lambda e, r: setattr(e, "text_random_int_range", r if e.question_type == "text" else []),
-    ),
-    (
-        QuestionWizardDialog.get_ai_flags,
-        lambda e, v: setattr(
-            e, "ai_enabled", bool(v) if e.question_type in ("text", "multi_text") else False
-        ),
-    ),
-    (QuestionWizardDialog.get_attached_select_results, _attr_setter("attached_option_selects")),
-    (QuestionWizardDialog.get_multi_text_blank_modes, _attr_setter("multi_text_blank_modes")),
-    (
-        QuestionWizardDialog.get_multi_text_blank_int_ranges,
-        _attr_setter("multi_text_blank_int_ranges"),
-    ),
-    (
-        QuestionWizardDialog.get_multi_text_blank_ai_flags,
-        _attr_setter("multi_text_blank_ai_flags"),
-    ),
-    (QuestionWizardDialog.get_dimensions, _attr_setter("dimension")),
-    (QuestionWizardDialog.get_bias_presets, _attr_setter("psycho_bias")),
-)
-
 _STEP_ORDER: dict[str, int] = {
     "import": 0,
     "questions": 1,
@@ -95,28 +55,35 @@ _STEP_ORDER: dict[str, int] = {
 }
 
 
+class _MatrixBias(Protocol):
+    psycho_bias: list[str]
+
+
 class DashboardEntriesMixin:
     _inline_wizard: QuestionWizardPanel | None = None
-    wizard_host: Any = None
-    question_step_host: Any = None
-    question_search_slot: Any = None
-    question_mode_stack: Any = None
-    strategy_step_host: Any = None
-    main_stack: Any = None
-    home_view: Any = None
-    run_setup_host: Any = None
-    run_setup_panel: Any = None
-    execution_host: Any = None
-    reverse_fill_page: Any = None
+    wizard_host: QWidget
+    question_step_host: QWidget
+    question_search_slot: QWidget
+    question_mode_stack: QStackedWidget
+    strategy_step_host: QWidget
+    main_stack: HorizontalSlideStackedWidget
+    home_view: QWidget
+    run_setup_host: QWidget
+    run_setup_panel: DashboardRunSetupPanel
+    execution_host: QWidget
+    reverse_fill_page: ReverseFillPage | None = None
     _survey_title: str = ""
     _current_step: str = "import"
     _fill_mode: str = "standard"
     _scheduled_mode: bool = False
     if TYPE_CHECKING:
-        workbench_state: Any
-        _toast: Callable[..., Any]
-        controller: Any
-        stepChanged: Any
+        workbench_state: WorkbenchState
+
+        def _toast(
+            self, text: str, level: str = "info", duration: int = 2000, show_progress: bool = False
+        ) -> InfoBar | None: ...
+
+        controller: RunController
 
         def set_fill_mode(self, mode: str, *, emit: bool = True) -> None: ...
 
@@ -129,10 +96,40 @@ class DashboardEntriesMixin:
         return _STEP_ORDER.get(target_step, 0) < _STEP_ORDER.get(self._current_step, 0)
 
     def _apply_wizard_results(self, entries: list[QuestionEntry], dlg: QuestionWizardBase) -> None:
-        for getter, applier in _WIZARD_APPLY_RULES:
-            for idx, value in getter(dlg).items():
+        def pairs[T](results: dict[int, T]) -> Iterator[tuple[QuestionEntry, T]]:
+            for idx, value in results.items():
                 if 0 <= idx < len(entries):
-                    applier(entries[idx], value)
+                    yield entries[idx], value
+
+        for entry, value in pairs(dlg.get_results()):
+            _apply_distribution(entry, value)
+        for entry, value in pairs(dlg.get_text_results()):
+            entry.texts = value
+        for entry, value in pairs(dlg.get_location_results()):
+            entry.location_parts = [str(i or "").strip() for i in value[:3]]
+        for entry, value in pairs(dlg.get_option_fill_results()):
+            _apply_option_fill(entry, value)
+        for entry, value in pairs(dlg.get_text_random_modes()):
+            entry.text_random_mode = (value or "none") if entry.question_type == "text" else "none"
+        for entry, value in pairs(dlg.get_text_random_int_ranges()):
+            entry.text_random_int_range = value if entry.question_type == "text" else []
+        for entry, value in pairs(dlg.get_ai_flags()):
+            entry.ai_enabled = value if entry.question_type in ("text", "multi_text") else False
+        for entry, value in pairs(dlg.get_attached_select_results()):
+            entry.attached_option_selects = [dict(item) for item in value]
+        for entry, value in pairs(dlg.get_multi_text_blank_modes()):
+            entry.multi_text_blank_modes = value
+        for entry, value in pairs(dlg.get_multi_text_blank_int_ranges()):
+            entry.multi_text_blank_int_ranges = value
+        for entry, value in pairs(dlg.get_multi_text_blank_ai_flags()):
+            entry.multi_text_blank_ai_flags = value
+        for entry, value in pairs(dlg.get_dimensions()):
+            entry.dimension = value
+        for entry, value in pairs(dlg.get_bias_presets()):
+            if isinstance(value, list):
+                cast(_MatrixBias, entry).psycho_bias = value
+            else:
+                entry.psycho_bias = value
 
     def _open_snapshot_run_setup(self, *, is_back: bool) -> None:
         cfg = self.workbench_state.snapshot()
@@ -151,8 +148,8 @@ class DashboardEntriesMixin:
         panel = self._inline_wizard
         self._inline_wizard = None
         if panel is not None:
-            if self.wizard_host is not None and self.wizard_host.layout() is not None:
-                self.wizard_host.layout().removeWidget(panel)
+            if self.wizard_host is not None and (layout := self.wizard_host.layout()) is not None:
+                layout.removeWidget(panel)
             search_slot = getattr(self, "question_search_slot", None)
             if search_slot is not None and search_slot.layout() is not None:
                 search_edit = getattr(panel, "_search_edit", None)
@@ -310,7 +307,9 @@ class DashboardEntriesMixin:
         elif step_key == "execution":
             self.open_execution_step()
 
-    def _wizard_common_kwargs(self, survey_title: str | None) -> tuple[str, bool, Any]:
+    def _wizard_common_kwargs(
+        self, survey_title: str | None
+    ) -> tuple[str, bool, MediaFetcher | None]:
         title = survey_title if survey_title is not None else self._survey_title
         reliability = (
             self.run_setup_panel.get_reliability_mode_enabled()
@@ -322,7 +321,7 @@ class DashboardEntriesMixin:
     def open_inline_question_wizard(
         self,
         entries: list[QuestionEntry],
-        info: list[SurveyQuestionMeta | dict[str, Any]],
+        info: Sequence[SurveyQuestionMeta | dict[str, object]],
         survey_title: str | None = None,
         *,
         on_finished: Callable[[bool], None] | None = None,
@@ -334,7 +333,11 @@ class DashboardEntriesMixin:
             if callable(on_finished):
                 on_finished(False)
             return
-        if self.wizard_host is None or self.main_stack is None or self.wizard_host.layout() is None:
+        if (
+            self.wizard_host is None
+            or self.main_stack is None
+            or (layout := self.wizard_host.layout()) is None
+        ):
             accepted = self.run_question_wizard(entries, info, survey_title)
             if callable(on_finished):
                 on_finished(accepted)
@@ -351,7 +354,7 @@ class DashboardEntriesMixin:
             media_fetcher=media_fetcher,
         )
         self._inline_wizard = panel
-        self.wizard_host.layout().addWidget(panel)
+        layout.addWidget(panel)
         search_slot = getattr(self, "question_search_slot", None)
         search_edit = getattr(panel, "_search_edit", None)
         if search_slot is not None and search_slot.layout() is not None and search_edit is not None:
@@ -388,7 +391,7 @@ class DashboardEntriesMixin:
     def run_question_wizard(
         self,
         entries: list[QuestionEntry],
-        info: list[SurveyQuestionMeta | dict[str, Any]],
+        info: Sequence[SurveyQuestionMeta | dict[str, object]],
         survey_title: str | None = None,
     ) -> bool:
         if not entries:

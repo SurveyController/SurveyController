@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any
+from typing import TYPE_CHECKING
 
+from PySide6.QtGui import QDropEvent
 from PySide6.QtWidgets import QApplication, QFileDialog
 from surveycore.providers.contracts import ensure_survey_question_metas
 
@@ -21,8 +22,11 @@ from software.ui.pages.workbench.reverse_fill.logic import (
 )
 from software.ui.pages.workbench.shared.run_feedback import replace_feedback_progress_infobar
 
+if TYPE_CHECKING:
+    from .page import ReverseFillPage
 
-def bind_reverse_fill_events(page: Any) -> None:
+
+def bind_reverse_fill_events(page: ReverseFillPage) -> None:
     page.entry_panel.qr_btn.clicked.connect(page._on_qr_clicked)
     page.entry_panel.url_edit.returnPressed.connect(page._on_parse_clicked)
     page.entry_panel.parse_btn.clicked.connect(page._on_parse_clicked)
@@ -39,7 +43,7 @@ def bind_reverse_fill_events(page: Any) -> None:
     QApplication.clipboard().dataChanged.connect(page._on_clipboard_changed)
 
 
-def prepare_reverse_fill_start_target(page: Any) -> bool:
+def prepare_reverse_fill_start_target(page: ReverseFillPage) -> bool:
     if bool(getattr(page, "_preview_in_flight", False)):
         page._toast("反填数据正在预检，请等待结果后再启动", "warning", duration=3200)
         return False
@@ -65,7 +69,7 @@ def prepare_reverse_fill_start_target(page: Any) -> bool:
     return True
 
 
-def _validate_wjx_url(page: Any, *, wjx_only_msg: str) -> str | None:
+def _validate_wjx_url(page: ReverseFillPage, *, wjx_only_msg: str) -> str | None:
     url = page.url_edit.text().strip()
     if not url:
         page._toast("请先输入问卷链接或贴入二维码", "warning")
@@ -79,7 +83,7 @@ def _validate_wjx_url(page: Any, *, wjx_only_msg: str) -> str | None:
     return url
 
 
-def validate_reverse_fill_start_url(page: Any) -> bool:
+def validate_reverse_fill_start_url(page: ReverseFillPage) -> bool:
     url = _validate_wjx_url(page, wjx_only_msg="Excel 反填目前只支持问卷星公开问卷链接")
     if url is None:
         return False
@@ -89,7 +93,7 @@ def validate_reverse_fill_start_url(page: Any) -> bool:
     return True
 
 
-def browse_excel_file(page: Any) -> None:
+def browse_excel_file(page: ReverseFillPage) -> None:
     source_path = str(getattr(page, "_source_path", "") or "").strip()
     path, _ = QFileDialog.getOpenFileName(
         page,
@@ -101,26 +105,26 @@ def browse_excel_file(page: Any) -> None:
         apply_excel_source_path(page, path)
 
 
-def on_format_changed(page: Any, fmt: str) -> None:
+def on_format_changed(page: ReverseFillPage, fmt: str) -> None:
     page._selected_format_value = str(fmt or "auto")
     page.configurationChanged.emit({"reverse_fill_format": page._selected_format_value})
     if str(getattr(page, "_source_path", "") or "").strip():
         page._refresh_preview()
 
 
-def on_start_row_changed(page: Any, value: int) -> None:
+def on_start_row_changed(page: ReverseFillPage, value: int) -> None:
     page._start_row_value = max(1, int(value or 1))
     page.configurationChanged.emit({"reverse_fill_start_row": page._start_row_value})
     if str(getattr(page, "_source_path", "") or "").strip():
         page._refresh_preview()
 
 
-def mime_has_excel_file(event: Any) -> bool:
+def mime_has_excel_file(event: QDropEvent) -> bool:
     mime_data = event.mimeData()
     return bool(mime_data and mime_data.hasUrls() and iter_supported_drop_paths(mime_data.urls()))
 
 
-def extract_excel_path_from_drop(page: Any, event: Any) -> str:
+def extract_excel_path_from_drop(page: ReverseFillPage, event: QDropEvent) -> str:
     mime_data = event.mimeData()
     if not mime_data or not mime_data.hasUrls():
         return ""
@@ -130,7 +134,7 @@ def extract_excel_path_from_drop(page: Any, event: Any) -> str:
     return ""
 
 
-def apply_excel_source_path(page: Any, file_path: str) -> None:
+def apply_excel_source_path(page: ReverseFillPage, file_path: str) -> None:
     normalized = str(file_path or "").strip()
     if not is_supported_excel_path(normalized):
         page._toast("请选择 .xlsx 表格文件", "warning", duration=2600)
@@ -148,7 +152,7 @@ def apply_excel_source_path(page: Any, file_path: str) -> None:
         page.open_workspace_step()
 
 
-def on_parse_clicked(page: Any) -> None:
+def on_parse_clicked(page: ReverseFillPage) -> None:
     url = _validate_wjx_url(page, wjx_only_msg="Excel 反填目前仅支持问卷星公开问卷链接")
     if url is None:
         return
@@ -166,12 +170,12 @@ def on_parse_clicked(page: Any) -> None:
     )
 
 
-def on_url_text_changed(page: Any, text: str) -> None:
+def on_url_text_changed(page: ReverseFillPage, text: str) -> None:
     page.surveyUrlChanged.emit(str(text or ""))
     page._refresh_preview()
 
 
-def on_survey_parsed(page: Any, info: list, title: str) -> None:
+def on_survey_parsed(page: ReverseFillPage, info: list, title: str) -> None:
     if not page._parse_requested_from_reverse_fill:
         return
     page._parse_requested_from_reverse_fill = False
@@ -202,7 +206,7 @@ def on_survey_parsed(page: Any, info: list, title: str) -> None:
         page._toast("问卷已解析，请选择 Excel 文件开始校验", "success", duration=2400)
 
 
-def on_survey_parse_failed(page: Any, error_msg: str) -> None:
+def on_survey_parse_failed(page: ReverseFillPage, error_msg: str) -> None:
     if not page._parse_requested_from_reverse_fill:
         return
     page._parse_requested_from_reverse_fill = False
@@ -221,7 +225,7 @@ def on_survey_parse_failed(page: Any, error_msg: str) -> None:
     page._toast(f"解析失败：{text}", "error", duration=3200)
 
 
-def open_wizard(page: Any) -> None:
+def open_wizard(page: ReverseFillPage) -> None:
     if not callable(page._open_wizard_handler):
         page._toast("请先完成问卷解析后再打开配置向导", "warning")
         return

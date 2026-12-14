@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
-from typing import Any
 
+from software.application.ports import PreferencesStorePort
 from software.system.secure_store import delete_secret, read_secret, set_secret
 
 from .models import RandomIPAuthError, RandomIPSession
@@ -66,7 +66,9 @@ def persist_activation_token(token: str) -> None:
     _persist_token(_ACTIVATION_TOKEN_KEY, token)
 
 
-def load_session(settings: Any, build_device_id: Callable[[], str]) -> RandomIPSession:
+def load_session(
+    settings: PreferencesStorePort, build_device_id: Callable[[], str]
+) -> RandomIPSession:
     device_id = str(settings.value(settings_key("device_id")) or "").strip()
     if not device_id:
         device_id = build_device_id()
@@ -97,7 +99,9 @@ def load_session(settings: Any, build_device_id: Callable[[], str]) -> RandomIPS
     )
 
 
-def persist_session(settings: Any, session: RandomIPSession, *, verify: bool = False) -> None:
+def persist_session(
+    settings: PreferencesStorePort, session: RandomIPSession, *, verify: bool = False
+) -> None:
     values = {
         "device_id": session.device_id,
         "user_id": session.user_id,
@@ -121,7 +125,7 @@ def persist_session(settings: Any, session: RandomIPSession, *, verify: bool = F
                 raise RandomIPAuthError(f"session_persist_failed:settings.{key}")
 
 
-def clear_session(settings: Any) -> None:
+def clear_session(settings: PreferencesStorePort) -> None:
     persist_access_token("")
     for key in _SESSION_FIELDS:
         settings.remove(settings_key(key))

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDoubleValidator
@@ -47,6 +47,11 @@ from software.ui.widgets.no_wheel import NoWheelSpinBox
 from software.ui.widgets.ratio_slider import RatioSlider
 from software.ui.widgets.setting_cards import SliderSettingCard
 
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QHBoxLayout
+
+    from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
+
 
 def _make_switch(parent: QWidget) -> SwitchButton:
     sw = SwitchButton(parent, IndicatorPosition.RIGHT)
@@ -57,7 +62,7 @@ def _make_switch(parent: QWidget) -> SwitchButton:
 
 def _build_duration_pair(
     parent: QWidget, label_text: str, max_seconds: int
-) -> tuple[DurationTimePicker, DurationTimePicker, Any]:
+) -> tuple[DurationTimePicker, DurationTimePicker, QHBoxLayout]:
     start = DurationTimePicker(parent, max_seconds=max_seconds, column_width=88)
     end = DurationTimePicker(parent, max_seconds=max_seconds, column_width=88)
     row = hbox(
@@ -74,7 +79,7 @@ def _build_duration_pair(
     return start, end, row
 
 
-def build_run_setup_ui(panel: Any) -> None:
+def build_run_setup_ui(panel: DashboardRunSetupPanel) -> None:
     panel.back_btn = TransparentToolButton(FluentIcon.RETURN, panel)
     panel.back_btn.setFixedSize(34, 34)
     panel.back_btn.setToolTip("返回修改题目配置")
@@ -126,7 +131,9 @@ def build_run_setup_ui(panel: Any) -> None:
     )
 
 
-def _build_scale_group(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
+def _build_scale_group(
+    panel: DashboardRunSetupPanel, container: QWidget, container_layout: QVBoxLayout
+) -> None:
     scale_group = SettingCardGroup("执行控制", container)
     panel.target_card = SettingCard(
         FluentIcon.DOCUMENT, "目标份数", "设置本次要提交的问卷数量", scale_group
@@ -190,7 +197,9 @@ def _build_scale_group(panel: Any, container: QWidget, container_layout: QVBoxLa
     container_layout.addWidget(scale_group)
 
 
-def _build_proxy_group(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
+def _build_proxy_group(
+    panel: DashboardRunSetupPanel, container: QWidget, container_layout: QVBoxLayout
+) -> None:
     proxy_group = SettingCardGroup("随机 IP 与代理", container)
     panel.random_ip_card = RandomIPSettingCard(parent=proxy_group)
     panel.random_ip_switch = panel.random_ip_card.switchButton
@@ -224,7 +233,9 @@ def _build_proxy_group(panel: Any, container: QWidget, container_layout: QVBoxLa
     container_layout.addWidget(proxy_group)
 
 
-def _build_quality_group(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
+def _build_quality_group(
+    panel: DashboardRunSetupPanel, container: QWidget, container_layout: QVBoxLayout
+) -> None:
     quality_group = SettingCardGroup("其他设置", container)
     panel.quality_group = quality_group
 
@@ -275,7 +286,9 @@ def _build_quality_group(panel: Any, container: QWidget, container_layout: QVBox
     container_layout.addWidget(quality_group)
 
 
-def _build_ai_group(panel: Any, container: QWidget, container_layout: QVBoxLayout) -> None:
+def _build_ai_group(
+    panel: DashboardRunSetupPanel, container: QWidget, container_layout: QVBoxLayout
+) -> None:
     panel.ai_section_container = QWidget(container)
     apply_transparent_surface(panel.ai_section_container)
     panel.ai_section = RuntimeAISection(

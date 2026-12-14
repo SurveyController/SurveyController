@@ -15,7 +15,10 @@ from software.application.models import RuntimeSnapshot, SurveySnapshot
 from software.application.ports import ProxyOperationsPort
 from software.application.run_service import RunApplicationService
 from software.application.run_state_store import RunStateStore
-from software.application.scheduled_submit_service import ScheduledSubmitService
+from software.application.scheduled_submit_service import (
+    PendingCompletionSnapshot,
+    ScheduledSubmitService,
+)
 from software.application.survey_parse_service import SurveyParseService
 from software.core.config.codec import build_runtime_config_snapshot
 from software.core.config.schema import RuntimeConfig
@@ -201,7 +204,7 @@ class RunController(QObject):
             base_config=base_config,
         )
 
-    def get_pending_scheduled_completion(self) -> dict[str, Any] | None:
+    def get_pending_scheduled_completion(self) -> PendingCompletionSnapshot | None:
         return self._scheduled_submit_service.get_pending_manual_completion()
 
     def submit_scheduled_manual_completion(

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import threading
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future
-import threading
 from types import SimpleNamespace
 
 from surveycore.providers.contracts import SurveyDefinition

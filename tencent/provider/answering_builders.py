@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
-
+from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
+from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
 from surveycore.core.questions.tendency import get_tendency_index
 from surveycore.core.questions.utils import weighted_index
 from surveycore.providers.answering import AnswerAction
@@ -33,11 +33,11 @@ _REQUIRED_CONFIG_FIELDS = {
 
 
 async def build_answer_action(
-    driver: Any | None,
+    driver: object | None,
     question: SurveyQuestionMeta,
     ctx: ExecutionState,
     *,
-    psycho_plan: Any | None,
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
 ) -> AnswerAction | None:

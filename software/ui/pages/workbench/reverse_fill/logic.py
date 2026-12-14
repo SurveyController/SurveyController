@@ -92,10 +92,9 @@ class ReverseFillSummary:
 
 def status_label_for_plan(plan: ReverseFillQuestionPlan) -> str:
     status = str(plan.status or "")
-    intent = resolve_reverse_fill_intent(plan)
     if status == REVERSE_FILL_STATUS_FALLBACK and bool(getattr(plan, "fallback_resolved", False)):
         return "已处理"
-    if intent.value == "use_configured_answer":
+    if resolve_reverse_fill_intent(plan).value == "use_configured_answer":
         return "可回退"
     return _STATUS_LABELS.get(status, status)
 

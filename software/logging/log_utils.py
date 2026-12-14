@@ -11,7 +11,6 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
 
 from software.app.config import (
     AUTO_SAVE_LOG_RETENTION_COUNT_SETTING_KEY,
@@ -30,7 +29,7 @@ from software.app.user_paths import get_user_logs_directory
 ORIGINAL_STDOUT = sys.stdout
 ORIGINAL_STDERR = sys.stderr
 ORIGINAL_EXCEPTHOOK = sys.excepthook
-_popup_handler: Callable[[str, str, str], Any] | None = None
+_popup_handler: Callable[[str, str, str], bool | None] | None = None
 _NOISY_LOG_PATTERNS = (
     "QFluentWidgets Pro is now released",
     "https://qfluentwidgets.com/pages/pro",
@@ -125,7 +124,7 @@ class StreamToLogger:
     def __init__(self, logger: logging.Logger, level: int, stream=None):
         self.logger, self.level, self.stream, self._buffer = logger, level, stream, ""
 
-    def _forward_stream(self, op_name: str, *args: Any) -> None:
+    def _forward_stream(self, op_name: str, *args: str) -> None:
         if not self.stream:
             return
         try:
@@ -172,7 +171,9 @@ def _enqueue_record(
         handler.handleError(record)
 
 
-def _drain_batch(q: queue.Queue, first: Any, max_size: int, stop_sentinel: Any = None) -> list[Any]:
+def _drain_batch[T](
+    q: queue.Queue[T], first: T, max_size: int, stop_sentinel: object = None
+) -> list[T]:
     batch = [first]
     while len(batch) < max_size:
         try:
@@ -180,7 +181,7 @@ def _drain_batch(q: queue.Queue, first: Any, max_size: int, stop_sentinel: Any =
         except queue.Empty:
             break
         if stop_sentinel is not None and item is stop_sentinel:
-            q.put_nowait(stop_sentinel)
+            q.put_nowait(item)
             break
         batch.append(item)
     return batch
@@ -525,12 +526,14 @@ def setup_logging():
         sys.excepthook = _handle_unhandled_exception
 
 
-def register_popup_handler(handler: Callable[[str, str, str], Any] | None) -> None:
+def register_popup_handler(handler: Callable[[str, str, str], bool | None] | None) -> None:
     global _popup_handler
     _popup_handler = handler
 
 
-def _dispatch_popup(kind: str, title: str, message: str, default: Any = None) -> Any:
+def _dispatch_popup(
+    kind: str, title: str, message: str, default: bool | None = None
+) -> bool | None:
     level = (
         logging.INFO
         if kind in {"info", "confirm"}
@@ -660,7 +663,7 @@ def export_full_log_to_file(
     return save_log_records_to_file(records, runtime_directory, resolved_path)
 
 
-def log_popup_error(title: str, message: str, **kwargs: Any):
+def log_popup_error(title: str, message: str, **kwargs: object) -> bool | None:
     del kwargs
     return _dispatch_popup("error", title, message, default=False)
 

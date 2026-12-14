@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 import os
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
 
 from surveycore.core.questions.default_builder import build_default_question_entries
 from surveycore.core.questions.schema import QuestionEntry, _infer_option_count
@@ -26,8 +25,11 @@ from surveycore.core.reverse_fill.schema import (
     REVERSE_FILL_STATUS_BLOCKED,
     REVERSE_FILL_STATUS_FALLBACK,
     REVERSE_FILL_STATUS_REVERSE,
+    ReverseFillAnswer,
+    ReverseFillColumn,
     ReverseFillIssue,
     ReverseFillQuestionPlan,
+    ReverseFillRawRow,
     ReverseFillSampleRow,
     ReverseFillSpec,
     reverse_fill_format_label,
@@ -75,16 +77,12 @@ def _check_cancelled(cancel_check: CancellationCheck | None) -> None:
         raise ReverseFillValidationCancelled("反填预检已取消")
 
 
-def _column_headers(columns: Sequence[Any]) -> list[str]:
-    return [
-        header
-        for column in (columns or ())
-        if (header := str(getattr(column, "header", "") or "").strip())
-    ]
+def _column_headers(columns: Sequence[ReverseFillColumn]) -> list[str]:
+    return [header for column in (columns or ()) if (header := str(column.header or "").strip())]
 
 
 def _regular_config_ready(
-    entry: QuestionEntry | None, info: SurveyQuestionMeta | dict[str, Any], expected_type: str
+    entry: QuestionEntry | None, info: SurveyQuestionMeta | dict[str, object], expected_type: str
 ) -> bool:
     if entry is None:
         return False
@@ -118,11 +116,11 @@ def _parse_row_answer(
     *,
     question_num: int,
     question_type: str,
-    ordered_columns: list[Any],
-    raw_row: Any,
+    ordered_columns: list[ReverseFillColumn],
+    raw_row: ReverseFillRawRow,
     export_format: str,
     info: SurveyQuestionMeta,
-) -> Any:
+) -> ReverseFillAnswer | None:
     option_texts = list(info.option_texts or [])
     if question_type in _SINGLE_CHOICE_TYPES:
         return parse_choice_answer(
@@ -168,10 +166,10 @@ def _validate_question(
     question_num: int,
     question_entries: list[QuestionEntry],
     default_entry_by_num: dict[int, QuestionEntry],
-    question_columns: Mapping[int, Sequence[Any]],
+    question_columns: Mapping[int, Sequence[ReverseFillColumn]],
     export_format: str,
-    selected_rows: Sequence[Any],
-    answers_by_row: dict[int, dict[int, Any]],
+    selected_rows: Sequence[ReverseFillRawRow],
+    answers_by_row: dict[int, dict[int, ReverseFillAnswer]],
     issues: list[ReverseFillIssue],
     question_plans: list[ReverseFillQuestionPlan],
     emit_progress: ProgressCallback,
@@ -335,7 +333,7 @@ def build_reverse_fill_spec(
     *,
     source_path: str,
     survey_provider: str,
-    questions_info: Sequence[SurveyQuestionMeta | dict[str, Any]],
+    questions_info: Sequence[SurveyQuestionMeta | dict[str, object]],
     question_entries: list[QuestionEntry],
     selected_format: str = REVERSE_FILL_FORMAT_AUTO,
     start_row: int = 1,
@@ -384,7 +382,7 @@ def build_reverse_fill_spec(
 
     issues: list[ReverseFillIssue] = []
     question_plans: list[ReverseFillQuestionPlan] = []
-    answers_by_row: dict[int, dict[int, Any]] = {}
+    answers_by_row: dict[int, dict[int, ReverseFillAnswer]] = {}
     _emit_progress("preparing", 0, total_rows)
     for row_index, row in enumerate(selected_rows, start=1):
         _check_cancelled(cancellation_check)
@@ -486,7 +484,7 @@ def format_reverse_fill_blocking_message(spec: ReverseFillSpec) -> str:
 
 def build_enabled_reverse_fill_spec(
     config: RuntimeConfig,
-    questions_info: list[SurveyQuestionMeta | dict[str, Any]],
+    questions_info: list[SurveyQuestionMeta | dict[str, object]],
     question_entries: list[QuestionEntry],
     *,
     progress_callback: ProgressCallback | None = None,

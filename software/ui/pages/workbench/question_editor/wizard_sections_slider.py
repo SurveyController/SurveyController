@@ -1,4 +1,6 @@
-from typing import TYPE_CHECKING, Any, cast
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QVBoxLayout, QWidget
@@ -23,6 +25,11 @@ from .wizard_sections_common import (
     make_transparent_widget,
 )
 
+if TYPE_CHECKING:
+    from qfluentwidgets import SegmentedWidget
+
+    from .editor_types import OptionFillState
+
 _OPTION_FILL_PLACEHOLDERS = {
     FILL_MODE_AI: "AI 生成",
     FILL_MODE_NAME: "随机姓名",
@@ -34,10 +41,10 @@ _OPTION_FILL_PLACEHOLDERS = {
 class WizardSectionsSliderMixin(WizardSectionsCommonMixin if TYPE_CHECKING else object):
     if TYPE_CHECKING:
         entries: list[QuestionEntry]
-        bias_preset_map: dict[int, Any]
+        bias_preset_map: dict[int, SegmentedWidget | list[SegmentedWidget]]
         slider_map: dict[int, list[NoWheelSlider]]
         option_fill_edit_map: dict[int, dict[int, list[LineEdit]]]
-        option_fill_state_map: dict[int, dict[int, dict[str, Any]]]
+        option_fill_state_map: dict[int, dict[int, OptionFillState]]
 
         def _resolve_slider_bounds(self, idx: int, entry: QuestionEntry) -> tuple[int, int]: ...
 
@@ -76,7 +83,7 @@ class WizardSectionsSliderMixin(WizardSectionsCommonMixin if TYPE_CHECKING else 
         else:
             default_weight, range_min_v, range_max_v = 1, ANSWER_WEIGHT_MIN, ANSWER_WEIGHT_MAX
 
-        raw_weights: Any = entry.custom_weights
+        raw_weights: list[float] | list[list[float]] | None = entry.custom_weights
         if not isinstance(raw_weights, (list, tuple)) or not raw_weights:
             raw_weights = (
                 entry.probabilities if isinstance(entry.probabilities, (list, tuple)) else []
@@ -102,7 +109,7 @@ class WizardSectionsSliderMixin(WizardSectionsCommonMixin if TYPE_CHECKING else 
 
         sliders: list[NoWheelSlider] = []
         option_fill_edits: dict[int, list[LineEdit]] = {}
-        option_fill_states: dict[int, dict[str, Any]] = {}
+        option_fill_states: dict[int, OptionFillState] = {}
 
         for opt_idx in range(options):
             opt_text = option_texts[opt_idx] if opt_idx < len(option_texts) else "选项"

@@ -3,9 +3,11 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any, cast
+from typing import cast, overload
 
 from surveycore.core.persona.context import apply_persona_boost
+from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
+from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
 from surveycore.core.questions.consistency import (
     apply_single_like_consistency,
     get_multiple_rule_constraint,
@@ -19,6 +21,7 @@ from surveycore.core.questions.strict_ratio import (
 )
 from surveycore.core.questions.tendency import get_tendency_index
 from surveycore.core.questions.utils import normalize_droplist_probs, weighted_index
+from surveycore.models import OptionFillText
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.answering.option_fill import default_missing_option_fill
 from surveycore.providers.answering.selection import (
@@ -29,6 +32,7 @@ from surveycore.providers.answering.selection import (
 )
 from surveycore.providers.contracts import SurveyQuestionMeta
 
+from software.core.ai.batch_models import PendingAIAnswer
 from software.core.ai.runtime import (
     AIRuntimeError,
     agenerate_ai_answer,
@@ -51,11 +55,19 @@ def _format_selected_text(selected_text: str, fill_value: str | None) -> str:
     )
 
 
-def _seq_get(seq: Sequence[Any] | None, index: int, default: Any = None) -> Any:
+@overload
+def _seq_get[T](seq: Sequence[T] | None, index: int) -> T | None: ...
+
+
+@overload
+def _seq_get[T, D](seq: Sequence[T] | None, index: int, default: D) -> T | D: ...
+
+
+def _seq_get[T, D](seq: Sequence[T] | None, index: int, default: D | None = None) -> T | D | None:
     return seq[index] if seq is not None and index < len(seq) else default
 
 
-def _sanitize_prob(raw_prob: Any) -> float:
+def _sanitize_prob(raw_prob: float | str) -> float:
     try:
         val = float(raw_prob)
     except Exception:
@@ -63,18 +75,12 @@ def _sanitize_prob(raw_prob: Any) -> float:
     return 0.0 if (math.isnan(val) or math.isinf(val)) else max(0.0, min(100.0, val))
 
 
-def _make_action(question_num: int, question_id: str, **kwargs: Any) -> AnswerAction:
-    if question_id:
-        kwargs["question_id"] = question_id
-    return AnswerAction(question_num=question_num, **kwargs)
-
-
 async def _resolve_option_fill(
     resolve_fill_fn: Callable[..., Awaitable[str | None]],
-    fill_entries: Any,
+    fill_entries: Sequence[OptionFillText] | None,
     option_idx: int,
     *,
-    driver: Any,
+    driver: object | None,
     question: SurveyQuestionMeta,
     question_num: int,
     option_text: str,
@@ -99,7 +105,7 @@ async def _resolve_option_fill(
 
 
 async def build_single_like_action(
-    driver: Any,
+    driver: object | None,
     question: SurveyQuestionMeta,
     config_index: int,
     ctx: ExecutionState,
@@ -109,7 +115,7 @@ async def build_single_like_action(
     option_count: int,
     forced_index: int | None = None,
     question_id: str = "",
-    psycho_plan: Any | None = None,
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None = None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
     weighted_index_fn: Callable[[list[float]], int] = weighted_index,
@@ -182,9 +188,9 @@ async def build_single_like_action(
     )
     if question.fillable_options:
         fill_value = default_missing_option_fill(question, selected_index, fill_value)
-    return _make_action(
-        current,
-        question_id,
+    return AnswerAction(
+        question_num=current,
+        question_id=question_id,
         kind="select" if is_dropdown else "choice",
         selected_indices=(selected_index,),
         option_fill_texts=((selected_index, fill_value),) if fill_value else (),
@@ -195,7 +201,7 @@ async def build_single_like_action(
             if forced_index is None and (strict_ratio or has_reliability)
             else ()
         ),
-        **({} if is_dropdown else {"input_type": "radio"}),
+        input_type="" if is_dropdown else "radio",
     )
 
 
@@ -206,15 +212,15 @@ async def build_text_action(
     *,
     provider_label: str,
     question_id: str = "",
-    preset_values: list[Any] | None = None,
+    preset_values: list[str] | None = None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
-    ai_generate_fn: Callable[..., Awaitable[Any]] = agenerate_ai_answer,
+    ai_generate_fn: Callable[..., Awaitable[str | list[str]]] = agenerate_ai_answer,
 ) -> AnswerAction:
     config = ctx.config
     current = int(question.num or 0)
     blank_count = max(1, int(getattr(question, "text_inputs", 1) or 1))
-    text_values: list[Any]
+    text_values: Sequence[str | PendingAIAnswer]
 
     if preset_values is not None:
         text_values = list(preset_values)
@@ -253,13 +259,13 @@ async def build_text_action(
 
     text_values = text_values or [DEFAULT_FILL_TEXT]
     if len(text_values) < blank_count:
-        text_values.extend([text_values[-1]] * (blank_count - len(text_values)))
-    return _make_action(
-        current,
-        question_id,
+        text_values = [*text_values, *([text_values[-1]] * (blank_count - len(text_values)))]
+    return AnswerAction(
+        question_num=current,
+        question_id=question_id,
         kind="text",
         text_values=cast(
-            Any,
+            tuple[str, ...],
             tuple(
                 item if not isinstance(item, str) else str(item or "").strip() or DEFAULT_FILL_TEXT
                 for item in text_values[:blank_count]
@@ -270,7 +276,7 @@ async def build_text_action(
 
 
 async def build_multiple_action(
-    driver: Any,
+    driver: object | None,
     question: SurveyQuestionMeta,
     config_index: int,
     ctx: ExecutionState,
@@ -332,9 +338,9 @@ async def build_multiple_action(
                 fill_texts.append((idx, fill_val))
                 text = _format_selected_text(text, fill_val)
             selected_texts.append(text)
-        return _make_action(
-            current,
-            question_id,
+        return AnswerAction(
+            question_num=current,
+            question_id=question_id,
             kind="choice",
             input_type="checkbox",
             selected_indices=tuple(selected),

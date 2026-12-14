@@ -6,9 +6,11 @@ import time
 import uuid
 from collections import OrderedDict
 from collections.abc import Mapping
-from typing import Any
 
+from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.core.modes.duration_control import sample_answer_duration_seconds
+from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
+from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.http_logic import build_http_logic_plan
@@ -37,9 +39,11 @@ from software.core.ai.batch_runtime import (
 from software.core.config.codec import UserAgentProfile
 from software.core.config.user_agents import DEFAULT_USER_AGENT
 from software.core.task import ExecutionConfig, ExecutionState
+from software.network.http.client_policy import Proxies
 from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 from software.network.http.submission import post_submission
 from software.network.session_policy import mark_submit_proxy_success
+from software.providers.contracts import SubmitProxyLeaseFactory
 from software.providers.http_runtime_base import (
     is_stopped,
     raise_submission_rejected,
@@ -56,7 +60,7 @@ from tencent.provider.parser import (
 )
 
 
-def _raise_qq_submit_failed(payload: Mapping[str, Any]) -> None:
+def _raise_qq_submit_failed(payload: Mapping[str, object]) -> None:
     raise_submission_rejected(_raise_qq_submit_failed_legacy, payload)
 
 
@@ -68,8 +72,8 @@ def _headers(page_url: str, user_agent: str | None = None) -> dict[str, str]:
 
 
 async def _fetch_submit_source(
-    survey_id: str, hash_value: str, *, headers: dict[str, str], proxies: Any
-) -> tuple[str, dict[str, Any], list[Any]]:
+    survey_id: str, hash_value: str, *, headers: dict[str, str], proxies: Proxies
+) -> tuple[str, dict[str, object], list[dict[str, object]]]:
     session_data = _ensure_qq_api_ok(
         await _request_qq_api(
             survey_id, "session", hash_value=hash_value, headers=headers, proxies=proxies
@@ -101,10 +105,10 @@ async def _confirm_qq_submit_persisted(
     hash_value: str,
     *,
     headers: dict[str, str],
-    proxies: Any,
+    proxies: Proxies,
     answer_session_id: str,
-    initial_session_data: Mapping[str, Any],
-    submit_payload: Mapping[str, Any],
+    initial_session_data: Mapping[str, object],
+    submit_payload: Mapping[str, object],
 ) -> None:
     if not _submit_response_answer_hash(submit_payload):
         raise RuntimeError("腾讯问卷提交返回缺少 answer_hash，无法确认服务端是否已收录")
@@ -137,13 +141,13 @@ async def brush_qq_http(
     config: ExecutionConfig,
     ctx: ExecutionState,
     *,
-    stop_signal: Any = None,
+    stop_signal: StopSignalLike | None = None,
     thread_name: str = "",
-    psycho_plan: Any = None,
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None = None,
     proxy_address: str | None = None,
     user_agent: str | None = None,
     user_agent_profile: UserAgentProfile | None = None,
-    submit_proxy_lease_factory: Any = None,
+    submit_proxy_lease_factory: SubmitProxyLeaseFactory | None = None,
 ) -> bool:
     _ = user_agent_profile
     if is_stopped(stop_signal):
@@ -188,7 +192,7 @@ async def brush_qq_http(
         if not action_by_question_id:
             raise RuntimeError("腾讯问卷没有生成可提交答案")
 
-        page_questions: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()
+        page_questions: OrderedDict[str, list[dict[str, object]]] = OrderedDict()
         for raw_question in raw_questions:
             if is_stopped(stop_signal):
                 return False

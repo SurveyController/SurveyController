@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -55,7 +55,7 @@ class RuntimeConfig:
     reverse_fill_format: str = "auto"
     reverse_fill_start_row: int = 1
     reverse_fill_threads: int = 1
-    answer_rules: list[dict[str, Any]] = field(default_factory=list)
+    answer_rules: list[dict[str, object]] = field(default_factory=list)
     scheduled_prefill_rules: list[dict[str, str]] = field(default_factory=list)
     scheduled_wait_manual_completion: bool = True
     scheduled_ai_review_enabled: bool = False

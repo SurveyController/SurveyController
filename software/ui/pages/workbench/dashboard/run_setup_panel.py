@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import QSignalBlocker, QTime, Signal
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QLineEdit, QWidget
 
 from software.core.config.schema import RuntimeConfig
 from software.network.config import PROXY_SOURCE_CUSTOM
@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from qfluentwidgets import (
         CaptionLabel,
         ExpandGroupSettingCard,
-        LineEdit,
         PrimaryPushButton,
         ProgressBar,
         PushButton,
@@ -33,6 +32,8 @@ if TYPE_CHECKING:
         TransparentToolButton,
     )
 
+    from software.ui.controller.presentation import RuntimeViewDict
+    from software.ui.pages.workbench.dashboard.page import DashboardPage
     from software.ui.pages.workbench.runtime_panel.datetime_window_card import (
         AnswerDateTimeWindowSettingCard,
     )
@@ -41,9 +42,11 @@ if TYPE_CHECKING:
     from software.ui.pages.workbench.runtime_panel.scheduled_ai_review_card import (
         ScheduledAIReviewSettingCard,
     )
+    from software.ui.shell.main_window import MainWindow
     from software.ui.widgets.no_wheel import NoWheelSpinBox
     from software.ui.widgets.ratio_slider import RatioSlider
     from software.ui.widgets.setting_cards import SliderSettingCard
+
 
 _UA_SYNC_FIELDS = frozenset(
     {
@@ -89,13 +92,13 @@ class DashboardRunSetupPanel(QWidget):
     reliability_card: ExpandGroupSettingCard
     reliability_switch: SwitchButton
     reliability_container: QWidget
-    alpha_edit: LineEdit
+    alpha_edit: QLineEdit
     ai_section_container: QWidget
     ai_section: RuntimeAISection
     save_cfg_btn: PushButton
     start_btn: PrimaryPushButton
 
-    def __init__(self, dashboard: Any, parent: QWidget | None = None) -> None:
+    def __init__(self, dashboard: DashboardPage, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.dashboard = dashboard
         self._reverse_fill_mode = False
@@ -171,7 +174,7 @@ class DashboardRunSetupPanel(QWidget):
     def _refresh_conditional_sections(self) -> None:
         refresh_conditional_sections(self)
 
-    def apply_runtime_snapshot(self, snapshot: dict[str, Any]) -> None:
+    def apply_runtime_snapshot(self, snapshot: RuntimeViewDict) -> None:
         data = snapshot or {}
         settings = dict(data.get("settings") or {})
         random_ip = data.get("random_ip") or {}
@@ -188,14 +191,14 @@ class DashboardRunSetupPanel(QWidget):
         self.random_ip_card.setLoading(loading, str(random_ip.get("loading_message") or ""))
         self._refresh_conditional_sections()
 
-    def render_runtime_snapshot(self, snapshot: dict[str, Any]) -> None:
+    def render_runtime_snapshot(self, snapshot: RuntimeViewDict) -> None:
         self.apply_runtime_snapshot(snapshot)
 
     def _refresh_quota_subtitle(self) -> None:
         refresh_quota_subtitle(self)
 
     def _on_get_quota_clicked(self) -> None:
-        cast(Any, self.window())._open_quota_redeem_dialog_async().add_done_callback(
+        cast("MainWindow", self.window())._open_quota_redeem_dialog_async().add_done_callback(
             lambda _f: self._refresh_quota_subtitle()
         )
 
@@ -262,7 +265,9 @@ class DashboardRunSetupPanel(QWidget):
         )
         self.reliability_card.setVisible(not self._reverse_fill_mode)
 
-    def _sync_duration_range(self, start_picker: Any, end_picker: Any, field: str) -> None:
+    def _sync_duration_range(
+        self, start_picker: DurationTimePicker, end_picker: DurationTimePicker, field: str
+    ) -> None:
         low, high = start_picker.getDurationSeconds(), end_picker.getDurationSeconds()
         if high < low:
             high = low
@@ -331,7 +336,7 @@ class DashboardRunSetupPanel(QWidget):
             )
         return normalized
 
-    def apply_config(self, cfg: Any) -> None:
+    def apply_config(self, cfg: RuntimeConfig) -> None:
         apply_config_to_panel(self, cfg)
 
     def _on_draft_config_changed(self, cfg: RuntimeConfig, changed_fields: frozenset[str]) -> None:

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import TYPE_CHECKING, SupportsInt
+
+if TYPE_CHECKING:
+    from PySide6.QtCore import QSettings
 
 _SETTINGS_ORG = "SurveyController"
 _SETTINGS_APP = "Settings"
@@ -22,7 +25,7 @@ def configure_qt_application_metadata() -> None:
         QCoreApplication.setApplicationName(_SETTINGS_APP)
 
 
-def app_settings() -> Any:
+def app_settings() -> QSettings:
 
     from PySide6.QtCore import QSettings
 
@@ -33,7 +36,7 @@ def app_settings() -> Any:
     return QSettings(_SETTINGS_ORG, _SETTINGS_APP)
 
 
-def get_bool_from_qsettings(value: Any, default: bool = False) -> bool:
+def get_bool_from_qsettings(value: object, default: bool = False) -> bool:
 
     if value is None:
         return default
@@ -45,7 +48,7 @@ def get_bool_from_qsettings(value: Any, default: bool = False) -> bool:
 
 
 def get_int_from_qsettings(
-    value: Any,
+    value: object,
     default: int = 0,
     *,
     minimum: int | None = None,
@@ -53,7 +56,11 @@ def get_int_from_qsettings(
 ) -> int:
 
     try:
-        result = int(default) if value is None or value == "" else int(value)
+        result = (
+            int(default)
+            if not isinstance(value, (SupportsInt, str, bytes, bytearray)) or value == ""
+            else int(value)
+        )
     except TypeError, ValueError:
         result = int(default)
     if minimum is not None:
@@ -63,7 +70,7 @@ def get_int_from_qsettings(
     return result
 
 
-def get_str_from_qsettings(value: Any, default: str = "") -> str:
+def get_str_from_qsettings(value: object, default: str = "") -> str:
 
     if value is None:
         return default

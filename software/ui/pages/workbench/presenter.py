@@ -16,6 +16,7 @@ from software.core.config.codec import build_runtime_config_snapshot
 from software.core.config.schema import RuntimeConfig
 from software.core.scheduled_prefill import apply_prefill_rules_to_survey
 from software.logging.action_logger import log_action
+from software.ui.controller.presentation import RuntimeViewDict
 from software.ui.pages.workbench.dashboard.page import DashboardPage
 from software.ui.pages.workbench.reverse_fill.page import ReverseFillPage
 from software.ui.pages.workbench.session import WorkbenchRunCoordinator, WorkbenchState
@@ -227,8 +228,8 @@ class WorkbenchPresenter:
         )
 
     @Slot(dict)
-    def on_runtime_snapshot_changed(self, snapshot: dict[str, Any]) -> None:
-        snap = snapshot or {}
+    def on_runtime_snapshot_changed(self, snapshot: RuntimeViewDict) -> None:
+        snap = snapshot
         if "random_ip_enabled" in (runtime_settings := snap.get("settings") or {}):
             self.state.update_settings(
                 random_ip_enabled=bool(runtime_settings["random_ip_enabled"])

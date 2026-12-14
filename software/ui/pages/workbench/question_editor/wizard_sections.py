@@ -1,4 +1,6 @@
-from typing import Any
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
@@ -30,6 +32,12 @@ from .wizard_sections_location import WizardSectionsLocationMixin
 from .wizard_sections_slider import WizardSectionsSliderMixin
 from .wizard_sections_text import WizardSectionsTextMixin
 
+if TYPE_CHECKING:
+    from qfluentwidgets import ComboBox, SegmentedWidget
+
+    from .editor_types import OptionFillState, TextEditsValue
+    from .fill_mode_selector import _AiFlagProxy
+
 
 class WizardSectionsMixin(
     WizardSectionsLocationMixin,
@@ -39,27 +47,27 @@ class WizardSectionsMixin(
 ):
     text_container_map: dict[int, QWidget]
     text_add_btn_map: dict[int, PushButton]
-    location_combo_map: dict[int, Any]
+    location_combo_map: dict[int, list[ComboBox]]
     text_random_int_min_edit_map: dict[int, LineEdit]
     text_random_int_max_edit_map: dict[int, LineEdit]
-    ai_check_map: dict[int, Any]
+    ai_check_map: dict[int, _AiFlagProxy]
     text_random_mode_map: dict[int, str]
-    text_edit_map: dict[int, Any]
+    text_edit_map: dict[int, TextEditsValue]
     info: list[SurveyQuestionMeta]
     reliability_mode_enabled: bool
     matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]]
     entries: list[QuestionEntry]
     slider_map: dict[int, list[NoWheelSlider]]
-    bias_preset_map: dict[int, Any]
+    bias_preset_map: dict[int, SegmentedWidget | list[SegmentedWidget]]
     option_fill_edit_map: dict[int, dict[int, list[LineEdit]]]
-    option_fill_state_map: dict[int, Any]
+    option_fill_state_map: dict[int, dict[int, OptionFillState]]
 
     def _get_entry_info(self, idx: int) -> SurveyQuestionMeta:
         raise NotImplementedError
 
     def _media_items_for(
         self, idx: int, scope: str, index: int | None = None
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, object]]:
         raise NotImplementedError
 
     def _resolve_matrix_weights(
@@ -67,7 +75,7 @@ class WizardSectionsMixin(
     ) -> list[list[float]]:
         raise NotImplementedError
 
-    def _resolve_slider_bounds(self, idx: int, entry: Any) -> tuple[int, int]:
+    def _resolve_slider_bounds(self, idx: int, entry: QuestionEntry) -> tuple[int, int]:
         raise NotImplementedError
 
     def _build_matrix_section(

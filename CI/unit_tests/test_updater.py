@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import Future
-from types import SimpleNamespace
+from dataclasses import dataclass
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -69,7 +69,7 @@ def test_build_remote_version_result_covers_unknown_latest_preview_and_outdated(
 @pytest.mark.parametrize("accepted", [True, False])
 def test_show_update_notification_confirmation_flow(accepted: bool) -> None:
     confirmation: Future[bool] = Future()
-    info = {"version": "3.2.0", "current_version": "3.1.2"}
+    info: dict[str, str | bool] = {"version": "3.2.0", "current_version": "3.1.2"}
     if accepted:
         info.update(
             {
@@ -78,9 +78,13 @@ def test_show_update_notification_confirmation_flow(accepted: bool) -> None:
                 "manual_release_url": "https://example.com/release",
             }
         )
-    gui = SimpleNamespace(
-        update_info=info, request_confirm_dialog=MagicMock(return_value=confirmation)
-    )
+
+    @dataclass
+    class UpdateWindow:
+        update_info: dict[str, str | bool]
+        request_confirm_dialog: MagicMock
+
+    gui = UpdateWindow(info, MagicMock(return_value=confirmation))
     with patch.object(updater, "log_action"), patch.object(updater.webbrowser, "open") as open_mock:
         updater.show_update_notification(gui)
         open_mock.assert_not_called()

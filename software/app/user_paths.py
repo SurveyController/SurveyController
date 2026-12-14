@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-from typing import Any
 
 from software.app.path_utils import normalize_filesystem_path
 from software.app.settings_store import (
@@ -10,6 +9,7 @@ from software.app.settings_store import (
     configure_qt_application_metadata,
     get_str_from_qsettings,
 )
+from software.application.ports import PreferencesStorePort
 
 _APP_NAME = "SurveyController"
 
@@ -61,7 +61,7 @@ def get_default_user_config_directory() -> str:
     return os.path.join(get_user_config_root(), "configs")
 
 
-def resolve_user_config_directory(settings: Any = None) -> str:
+def resolve_user_config_directory(settings: PreferencesStorePort | None = None) -> str:
     configured = get_str_from_qsettings(
         (settings or app_settings()).value(CONFIG_DIRECTORY_SETTING_KEY), ""
     )
@@ -72,7 +72,7 @@ def resolve_user_config_directory(settings: Any = None) -> str:
     )
 
 
-def get_user_config_directory(settings: Any = None) -> str:
+def get_user_config_directory(settings: PreferencesStorePort | None = None) -> str:
     return resolve_user_config_directory(settings)
 
 
@@ -96,7 +96,7 @@ def get_legacy_runtime_config_path() -> str:
     return os.path.join(get_user_config_root(), "config.json")
 
 
-def get_default_runtime_config_path(settings: Any = None) -> str:
+def get_default_runtime_config_path(settings: PreferencesStorePort | None = None) -> str:
     config_path = os.path.join(get_user_config_directory(settings), "config.json")
     if os.path.normcase(os.path.abspath(config_path)) == os.path.normcase(
         os.path.abspath(get_legacy_runtime_config_path())

@@ -5,7 +5,7 @@ import concurrent.futures
 import logging
 import threading
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Mapping
 from typing import TYPE_CHECKING
 
 from software.application.errors import ProxyAuthenticationError
@@ -76,7 +76,9 @@ class RandomIpRuntimeService:
         thread.start()
         return future
 
-    def _resolve_counter_snapshot_values(self, snapshot: dict[str, object]) -> tuple[float, float]:
+    def _resolve_counter_snapshot_values(
+        self, snapshot: Mapping[str, float | bool]
+    ) -> tuple[float, float]:
         total_value = snapshot.get("total_quota", 0.0)
         remaining_value = snapshot.get("remaining_quota", 0.0)
         if not isinstance(total_value, str | int | float):

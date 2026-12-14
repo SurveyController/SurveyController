@@ -5,6 +5,7 @@ from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from CI.unit_tests.application.fakes import Harness, make_parse_service
+from software.application.models import RuntimeSnapshot
 from software.application.run_plan import prepare_run_config
 from software.application.run_state_store import RunLifecycleState, RunStateStore
 from software.core.config.schema import RuntimeConfig
@@ -145,10 +146,16 @@ def test_shutdown_propagates_engine_failure(monkeypatch):
 
 def test_runtime_snapshot_owns_nested_patch():
     store = RunStateStore()
-    patch = {"threads": {"rows": [{"values": []}]}, "progress_kind": {"stage": "start"}}
+    patch: RuntimeSnapshot = {
+        "threads": {"rows": [{"values": []}]},
+        "progress_kind": {"stage": "start"},
+    }
     first = store.apply_runtime_patch(patch)
-    patch["threads"]["rows"][0]["values"].append(1)
-    first["threads"]["rows"][0]["values"].append(2)
+    original = patch["threads"]["rows"][0]["values"]
+    copied = first["threads"]["rows"][0]["values"]
+    assert isinstance(original, list) and isinstance(copied, list)
+    original.append(1)
+    copied.append(2)
     first["progress_kind"]["stage"] = "end"
     snap = store.get_runtime_snapshot()
     assert snap["threads"]["rows"][0]["values"] == []

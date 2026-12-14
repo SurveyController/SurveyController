@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
@@ -12,6 +12,7 @@ from software.ui.pages.workbench.shared.layout_helpers import hbox, vbox
 
 from .location_options import (
     AUTO_LOCATION_TEXT,
+    LocationNode,
     _normalize_area_display_name,
     _normalize_province_display_name,
     load_location_provinces,
@@ -31,7 +32,7 @@ def _select_combo_by_text(combo: ComboBox, target: str) -> None:
 
 class WizardSectionsLocationMixin:
     if TYPE_CHECKING:
-        location_combo_map: dict[int, list[Any]]
+        location_combo_map: dict[int, list[ComboBox]]
 
     def _build_location_section(
         self, idx: int, entry: QuestionEntry, card: CardWidget, card_layout: QVBoxLayout
@@ -83,7 +84,7 @@ class WizardSectionsLocationMixin:
         )
         card_layout.addWidget(container)
 
-        def populate_areas(city_data: Any, preferred: str = "") -> None:
+        def populate_areas(city_data: LocationNode | None, preferred: str = "") -> None:
             area_combo.clear()
             area_combo.addItem(AUTO_LOCATION_TEXT, userData="")
             if isinstance(city_data, dict):
@@ -95,7 +96,7 @@ class WizardSectionsLocationMixin:
             _select_combo_by_text(area_combo, _normalize_area_display_name(preferred))
 
         def populate_cities(
-            province_data: Any, preferred_city: str = "", preferred_area: str = ""
+            province_data: LocationNode | None, preferred_city: str = "", preferred_area: str = ""
         ) -> None:
             city_combo.clear()
             city_combo.addItem(AUTO_LOCATION_TEXT, userData="")

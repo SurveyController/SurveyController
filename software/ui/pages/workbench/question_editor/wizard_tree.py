@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QFont
@@ -12,6 +12,14 @@ from software.ui.pages.workbench.shared.layout_helpers import hbox
 
 from .constants import _get_entry_type_label
 from .utils import _shorten_text, resolve_config_question_num
+
+if TYPE_CHECKING:
+    from qfluentwidgets import InfoBadge
+    from surveycore.core.questions.config import QuestionEntry
+    from surveycore.providers.contracts import SurveyQuestionMeta
+
+    from ..shared.layout_helpers import LayoutItem
+    from .wizard_logic_tree import LogicRelation, LogicTreeState
 
 _VIEW_LOGIC = "logic"
 _VIEW_SEQUENTIAL = "sequential"
@@ -26,8 +34,8 @@ _REL_BADGE_MAP = {
 
 class WizardTreeMixin:
     if TYPE_CHECKING:
-        entries: list[Any]
-        _logic_tree_state: Any
+        entries: list[QuestionEntry]
+        _logic_tree_state: LogicTreeState
         _visible_indices: list[int]
         _visible_index_pos: dict[int, int]
         _tree_question_items: dict[int, QTreeWidgetItem]
@@ -35,9 +43,9 @@ class WizardTreeMixin:
         _current_view_mode: str
         _tree_widget: TreeWidget | None
 
-        def _get_entry_info(self, idx: int) -> Any: ...
+        def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
         @staticmethod
-        def _make_badge(text: str, light: str, dark: str, parent: QWidget) -> Any: ...
+        def _make_badge(text: str, light: str, dark: str, parent: QWidget) -> InfoBadge: ...
         def _select_question(self, idx: int) -> None: ...
 
     def _visible_indices_for_mode(self) -> list[int]:
@@ -65,9 +73,9 @@ class WizardTreeMixin:
         )
         return row
 
-    def _build_tree_relation_widget(self, relation: Any, parent: QWidget) -> QWidget:
+    def _build_tree_relation_widget(self, relation: LogicRelation, parent: QWidget) -> QWidget:
         row = QWidget(parent)
-        items: list[Any] = []
+        items: list[LayoutItem] = []
         kind = str(getattr(relation, "kind", "") or "").strip().lower()
         if spec := _REL_BADGE_MAP.get(kind):
             items.append((self._make_badge(*spec, row), 0, Qt.AlignmentFlag.AlignLeft))
@@ -97,7 +105,7 @@ class WizardTreeMixin:
         self._visible_index_pos = {idx: pos for pos, idx in enumerate(self._visible_indices)}
         self._tree_question_items = {}
         self._deferred_tree_items: dict[int, QTreeWidgetItem] = {}
-        self._deferred_tree_relations: dict[int, list[tuple[QTreeWidgetItem, Any]]] = {}
+        self._deferred_tree_relations: dict[int, list[tuple[QTreeWidgetItem, LogicRelation]]] = {}
 
         show_logic = (
             self._current_view_mode == _VIEW_LOGIC and not self._logic_tree_state.has_unknown_logic
@@ -144,7 +152,7 @@ class WizardTreeMixin:
                     mounted_count += 1
 
                     if show_logic and (relations := self._logic_tree_state.relations.get(idx)):
-                        deferred_rels: list[tuple[QTreeWidgetItem, Any]] = []
+                        deferred_rels: list[tuple[QTreeWidgetItem, LogicRelation]] = []
                         for relation in relations:
                             if mount_now:
                                 rel_item = QTreeWidgetItem([""])

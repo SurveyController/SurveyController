@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtWidgets import QFileDialog, QWidget
 
@@ -10,20 +10,37 @@ from software.app.user_paths import get_user_config_directory
 from software.io.config.store import build_default_config_filename
 from software.logging.action_logger import log_action
 
+if TYPE_CHECKING:
+    from software.ui.controller.run_controller import RunController
+    from software.ui.helpers.message_bar import InfoBar
+    from software.ui.pages.workbench.session import WorkbenchState
+    from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
+    from software.ui.shell.main_window import MainWindow
+    from software.ui.widgets.config_drawer import ConfigDrawer
+
 
 class DashboardConfigIOMixin:
     if TYPE_CHECKING:
-        controller: Any
-        config_drawer: Any
-        workbench_state: Any
-        strategy_page: Any
+        controller: RunController
+        config_drawer: ConfigDrawer
+        workbench_state: WorkbenchState
+        strategy_page: QuestionStrategyPage
         _survey_title: str
-        open_run_setup_step: Any
+
+        def open_run_setup_step(
+            self,
+            survey_title: str = "",
+            question_count: int = 0,
+            *,
+            is_back: bool = False,
+            reverse_fill_target: int | None = None,
+            scheduled_mode: bool | None = None,
+        ) -> None: ...
 
         def _toast(
             self, text: str, level: str = "info", duration: int = 2000, show_progress: bool = False
-        ) -> Any: ...
-        def window(self) -> Any: ...
+        ) -> InfoBar | None: ...
+        def window(self) -> MainWindow: ...
 
     @staticmethod
     def _format_load_config_error(exc: Exception) -> str:

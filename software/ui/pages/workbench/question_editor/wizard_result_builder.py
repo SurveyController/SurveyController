@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from typing import Any, Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast, runtime_checkable
 
 from PySide6.QtWidgets import QButtonGroup
-from qfluentwidgets import LineEdit, PlainTextEdit, SwitchButton
+from qfluentwidgets import ComboBox, LineEdit, SegmentedWidget
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.utils import (
     OPTION_FILL_AI_TOKEN,
@@ -28,9 +28,15 @@ from .wizard_sections import (
     _TEXT_RANDOM_NONE,
 )
 
-TextEditsValue = list[LineEdit] | list[list[LineEdit]]
-OptionFillState = dict[str, Any]
-AttachedSelectConfig = dict[str, Any]
+if TYPE_CHECKING:
+    from .editor_types import (
+        AttachedSelectConfig,
+        AttachedSelectResult,
+        OptionFillState,
+        TextEditsValue,
+        Weights,
+    )
+    from .fill_mode_selector import _AiFlagProxy
 
 _ID_TO_TOKEN = {
     1: _TEXT_RANDOM_NAME_TOKEN,
@@ -50,23 +56,25 @@ class WizardResultSource(Protocol):
     multilevel_map: dict[int, MultilevelDropdownEditor]
     matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]]
     text_edit_map: dict[int, TextEditsValue]
-    location_combo_map: dict[int, list[Any]]
+    location_combo_map: dict[int, list[ComboBox]]
     text_random_mode_map: dict[int, str]
     text_random_int_min_edit_map: dict[int, LineEdit]
     text_random_int_max_edit_map: dict[int, LineEdit]
     multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
     option_fill_state_map: dict[int, dict[int, OptionFillState]]
     attached_select_slider_map: dict[int, list[AttachedSelectConfig]]
-    bias_preset_map: dict[int, Any]
-    ai_check_map: dict[int, Any]
+    bias_preset_map: dict[int, SegmentedWidget | list[SegmentedWidget]]
+    ai_check_map: dict[int, _AiFlagProxy]
     entries: list[QuestionEntry]
 
     def _format_question_label(self, idx: int) -> str: ...
     def _get_entry_info(self, idx: int) -> SurveyQuestionMeta: ...
 
 
-def get_results(source: WizardResultSource) -> dict[int, Any]:
-    result: dict[int, Any] = {idx: ed.get_weights() for idx, ed in source.multilevel_map.items()}
+def get_results(source: WizardResultSource) -> dict[int, Weights]:
+    result: dict[int, Weights] = {
+        idx: ed.get_weights() for idx, ed in source.multilevel_map.items()
+    }
     for idx, sliders in source.slider_map.items():
         weights = [max(0, s.value()) for s in sliders]
         if weights and not any(w > 0 for w in weights):
@@ -186,10 +194,12 @@ def get_ai_flags(source: WizardResultSource) -> dict[int, bool]:
     }
 
 
-def get_attached_select_results(source: WizardResultSource) -> dict[int, list[dict[str, Any]]]:
-    result: dict[int, list[dict[str, Any]]] = {}
+def get_attached_select_results(
+    source: WizardResultSource,
+) -> dict[int, list[AttachedSelectResult]]:
+    result: dict[int, list[AttachedSelectResult]] = {}
     for idx, config_items in source.attached_select_slider_map.items():
-        serialized: list[dict[str, Any]] = []
+        serialized: list[AttachedSelectResult] = []
         for item in config_items:
             weights = [max(0, s.value()) for s in (item.get("sliders") or [])]
             if weights and not any(w > 0 for w in weights):
@@ -212,7 +222,7 @@ def get_attached_select_results(source: WizardResultSource) -> dict[int, list[di
     return result
 
 
-def get_bias_presets(source: WizardResultSource) -> dict[int, Any]:
+def get_bias_presets(source: WizardResultSource) -> dict[int, str | list[str]]:
     return {
         idx: [_current_bias_value(w) for w in seg]
         if isinstance(seg, list)
@@ -239,31 +249,31 @@ def _collapse_candidates(candidates: list[str]) -> OptionFillText:
 
 
 def _build_option_fill_value(state: OptionFillState) -> OptionFillText:
-    ai_cb = cast(SwitchButton | None, state.get("ai_cb"))
+    ai_cb = state.get("ai_cb")
     if ai_cb is not None and ai_cb.isChecked():
         return OPTION_FILL_AI_TOKEN
 
-    group = cast(QButtonGroup | None, state.get("group"))
+    group = state.get("group")
     checked_id = group.checkedId() if group is not None else 0
     if checked_id in _ID_TO_TOKEN:
         return _ID_TO_TOKEN[checked_id]
     if checked_id == 4:
-        min_edit = cast(LineEdit | None, state.get("min_edit"))
-        max_edit = cast(LineEdit | None, state.get("max_edit"))
+        min_edit = state.get("min_edit")
+        max_edit = state.get("max_edit")
         return build_random_int_token(
             min_edit.text().strip() if min_edit is not None else "",
             max_edit.text().strip() if max_edit is not None else "",
         )
 
     initial_value = state.get("initial_value")
-    edits = cast(list[LineEdit] | None, state.get("edits"))
+    edits = state.get("edits")
     if edits is not None:
         current_texts = [e.text() for e in edits]
         if current_texts == state.get("initial_texts") and initial_value is not None:
             return initial_value
         return _collapse_candidates([t for raw in current_texts if (t := raw.strip())])
 
-    edit = cast(PlainTextEdit | None, state.get("edit"))
+    edit = state.get("edit")
     if edit is None:
         return None
     raw_value = edit.toPlainText()
@@ -276,9 +286,19 @@ def _resolve_random_mode(group: QButtonGroup) -> str:
     return _ID_TO_MODE.get(group.checkedId(), _TEXT_RANDOM_NONE)
 
 
-def _current_bias_value(widget: Any) -> str:
-    if hasattr(widget, "currentData"):
+@runtime_checkable
+class _ComboValue(Protocol):
+    def currentData(self) -> object: ...
+
+
+@runtime_checkable
+class _RouteValue(Protocol):
+    def currentRouteKey(self) -> str | None: ...
+
+
+def _current_bias_value(widget: _ComboValue | _RouteValue) -> str:
+    if isinstance(widget, _ComboValue):
         return str(widget.currentData() or "custom")
-    if hasattr(widget, "currentRouteKey"):
+    if isinstance(widget, _RouteValue):
         return str(widget.currentRouteKey() or "custom")
     return "custom"

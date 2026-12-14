@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Sequence
 
 from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QShowEvent
@@ -22,7 +22,7 @@ class QuestionWizardPanel(QuestionWizardBase, QWidget):
     def __init__(
         self,
         entries: list[QuestionEntry],
-        info: list[SurveyQuestionMeta | dict[str, Any]],
+        info: Sequence[SurveyQuestionMeta | dict[str, object]],
         survey_title: str | None = None,
         parent=None,
         reliability_mode_enabled: bool = True,
@@ -57,7 +57,7 @@ class QuestionWizardDialog(QuestionWizardBase, QDialog):
     def __init__(
         self,
         entries: list[QuestionEntry],
-        info: list[SurveyQuestionMeta | dict[str, Any]],
+        info: Sequence[SurveyQuestionMeta | dict[str, object]],
         survey_title: str | None = None,
         parent=None,
         reliability_mode_enabled: bool = True,

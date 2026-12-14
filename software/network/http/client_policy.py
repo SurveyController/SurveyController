@@ -4,9 +4,9 @@ import ssl
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TypedDict, overload
 from urllib.parse import urlsplit
 
 import httpx
@@ -32,9 +32,55 @@ def resolve_ssl_verify(verify: bool | str | ssl.SSLContext) -> bool | str | ssl.
         return _DEFAULT_SSL_CONTEXT
 
 
+class ClientOptions(TypedDict):
+    proxy: str | None
+    verify: bool | str
+    follow_redirects: bool
+    trust_env: bool
+
+
+class HttpxOptions(TypedDict):
+    proxy: str | None
+    verify: bool | str | ssl.SSLContext
+    follow_redirects: bool
+    trust_env: bool
+    timeout: None
+    limits: httpx.Limits
+
+
+type Timeout = float | httpx.Timeout | None
+type TimeoutPair = tuple[float | None, float | None]
+type TimeoutInput = Timeout | TimeoutPair | tuple[*TimeoutPair, *TimeoutPair]
+type Proxies = str | dict[str, str] | None
+
+
+class TransportOptions(TypedDict, total=False):
+    headers: Mapping[str, str] | None
+    params: Mapping[str, str | float | None] | None
+    data: Mapping[str, object] | None
+    json: object
+    content: str | bytes | None
+    cookies: dict[str, str] | httpx.Cookies | None
+    extensions: dict[str, object] | None
+
+
+class TimedOptions(TransportOptions, total=False):
+    timeout: TimeoutInput
+
+
+class RequestOptions(TimedOptions, total=False):
+    allow_redirects: bool
+    verify: bool | str
+    proxies: Proxies
+
+
+class StreamOptions(RequestOptions, total=False):
+    stream: bool
+
+
 def build_httpx_client_kwargs(
     *, proxy: str | None, verify: bool | str, follow_redirects: bool, trust_env: bool
-) -> dict[str, Any]:
+) -> HttpxOptions:
     return {
         "timeout": None,
         "verify": resolve_ssl_verify(verify),
@@ -60,8 +106,10 @@ class ClientEntry[ClientT]:
     active_requests: int = 0
 
 
-class BaseStreamResponse:
-    def __init__(self, response: httpx.Response, stream_ctx: Any, release: Any) -> None:
+class BaseStreamResponse[Context, Result]:
+    def __init__(
+        self, response: httpx.Response, stream_ctx: Context, release: Callable[[], Result]
+    ) -> None:
         self._response = response
         self._stream_ctx = stream_ctx
         self._release = release
@@ -83,7 +131,7 @@ class BaseStreamResponse:
     def content(self) -> bytes:
         return self._response.content
 
-    def json(self) -> Any:
+    def json(self) -> object:
         return self._response.json()
 
     def raise_for_status(self) -> None:
@@ -175,7 +223,7 @@ class BaseClientPool[KeyT, ClientT]:
         return []
 
 
-def resolve_proxy(proxies: Any, url: str) -> tuple[str | None, bool]:
+def resolve_proxy(proxies: Proxies, url: str) -> tuple[str | None, bool]:
     if proxies is None:
         return None, True
     if proxies == {}:
@@ -196,12 +244,22 @@ def resolve_proxy(proxies: Any, url: str) -> tuple[str | None, bool]:
     return None, False
 
 
-def normalize_timeout(timeout: Any) -> Any:
+def split_timeout(options: TimedOptions) -> tuple[Timeout, TransportOptions]:
+    return normalize_timeout(options.pop("timeout", None)), options
+
+
+@overload
+def normalize_timeout(
+    timeout: TimeoutPair | tuple[*TimeoutPair, *TimeoutPair],
+) -> httpx.Timeout: ...
+@overload
+def normalize_timeout(timeout: Timeout) -> Timeout: ...
+def normalize_timeout(timeout: TimeoutInput) -> Timeout:
     if timeout is None or isinstance(timeout, float):
         return timeout
     if isinstance(timeout, int):
         return float(timeout)
-    if isinstance(timeout, tuple) and len(timeout) in (2, 4):
+    if isinstance(timeout, tuple):
         vals = [float(v) if v is not None else None for v in timeout]
         if len(vals) == 2:
             return httpx.Timeout(connect=vals[0], read=vals[1], write=vals[1], pool=vals[0])

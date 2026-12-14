@@ -12,7 +12,7 @@ def _to_non_negative_int(value: object, default: int = 0) -> int:
         return max(0, default)
     try:
         return max(0, int(value))
-    except (TypeError, ValueError, OverflowError):
+    except TypeError, ValueError, OverflowError:
         return max(0, default)
 
 
@@ -58,7 +58,7 @@ def _is_valid_user_id(value: object) -> bool:
         return False
     try:
         return int(value) > 0
-    except (TypeError, ValueError, OverflowError):
+    except TypeError, ValueError, OverflowError:
         return False
 
 

@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
-from typing import TypeVar, cast, overload
+from typing import cast, overload
 
 from surveycore.core.persona.context import record_answer
 from surveycore.core.questions.distribution import record_pending_distribution_choice
@@ -32,7 +32,6 @@ from software.integrations.ai.errors import AIConfigurationError
 from software.integrations.ai.settings import QUESTION_TYPE_FILL, QUESTION_TYPE_MULTI
 
 _PROVIDER_BATCH_MAX_CONCURRENCY = 4
-_ValidatedT = TypeVar("_ValidatedT")
 
 
 def record_ai_aware_answer_action(
@@ -61,20 +60,20 @@ async def _generate_batch_answer(
 
 
 @overload
-async def _generate_batch_answer[_ValidatedT](
+async def _generate_batch_answer[ValidatedT](
     item: AIBatchItem,
     ctx: ExecutionState,
     *,
-    validate: Callable[[str | list[str]], _ValidatedT],
-) -> _ValidatedT: ...
+    validate: Callable[[str | list[str]], ValidatedT],
+) -> ValidatedT: ...
 
 
-async def _generate_batch_answer(
+async def _generate_batch_answer[ValidatedT](
     item: AIBatchItem,
     ctx: ExecutionState,
     *,
-    validate: Callable[[str | list[str]], _ValidatedT] | None = None,
-) -> str | list[str] | _ValidatedT:
+    validate: Callable[[str | list[str]], ValidatedT] | None = None,
+) -> str | list[str] | ValidatedT:
     last_error: Exception | None = None
     for attempt in range(1, 5):
         try:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from surveycore.providers.contracts import ensure_survey_question_metas
 
@@ -15,19 +15,26 @@ from software.providers.common import (
     is_wjx_survey_url,
 )
 
+if TYPE_CHECKING:
+    from qfluentwidgets import LineEdit
+
+    from software.ui.controller.run_controller import RunController
+    from software.ui.helpers.message_bar import InfoBar
+
+
 _QQ_LOGIN_REQUIRED_MESSAGE = "作答该问卷需要登录，请自行在后台开放访问权限"
 
 
 class DashboardSurveyParseMixin:
     if TYPE_CHECKING:
-        controller: Any
-        url_edit: Any
+        controller: RunController
+        url_edit: LineEdit
         _open_wizard_after_parse: bool
-        _progress_infobar: Any
+        _progress_infobar: InfoBar | None
 
         def _toast(
             self, text: str, level: str = "info", duration: int = 2000, show_progress: bool = False
-        ) -> Any: ...
+        ) -> InfoBar | None: ...
 
     def _close_progress_infobar(self, caller: str) -> None:
         if self._progress_infobar:

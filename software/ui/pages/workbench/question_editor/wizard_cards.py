@@ -1,9 +1,11 @@
+from __future__ import annotations
+
 import copy
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
@@ -27,14 +29,19 @@ from .wizard_attached_select import build_attached_select_section
 from .wizard_sections import WizardSectionsMixin
 from .wizard_validation import validate_before_accept
 
+if TYPE_CHECKING:
+    from ..shared.layout_helpers import LayoutItem
+    from .editor_types import AttachedSelectConfig
+    from .wizard_logic_tree import LogicTreeState
+
 
 class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
     if TYPE_CHECKING:
         multilevel_map: dict[int, MultilevelDropdownEditor]
         multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
-        attached_select_slider_map: dict[int, list[dict[str, Any]]]
+        attached_select_slider_map: dict[int, list[AttachedSelectConfig]]
         _entry_snapshots: list[QuestionEntry]
-        _logic_tree_state: Any
+        _logic_tree_state: LogicTreeState
         media_fetcher: MediaFetcher | None
 
         def _navigate_to_question(self, question_idx: int, animate: bool = False) -> None: ...
@@ -43,11 +50,16 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
     def _resolve_matrix_weights(
         self, entry: QuestionEntry, rows: int, columns: int
     ) -> list[list[float]]:
-        def _clean_row(raw_row: Any) -> list[float] | None:
+        def _clean_row(
+            raw_row: float | list[float] | list[list[float]] | None,
+        ) -> list[float] | None:
             if not isinstance(raw_row, (list, tuple)):
                 return None
             cleaned: list[float] = []
             for value in raw_row:
+                if isinstance(value, list):
+                    cleaned.append(0.0)
+                    continue
                 try:
                     cleaned.append(max(0.0, float(value)))
                 except Exception:
@@ -73,7 +85,9 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
         return [[1.0] * columns for _ in range(rows)]
 
     @staticmethod
-    def _to_float(value: Any, default: float) -> float:
+    def _to_float(value: str | int | float | list[float] | None, default: float) -> float:
+        if value is None or isinstance(value, list):
+            return float(default)
         try:
             return float(value)
         except Exception:
@@ -90,8 +104,8 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
 
     def _media_items_for(
         self, idx: int, scope: str, index: int | None = None
-    ) -> list[dict[str, Any]]:
-        items: list[dict[str, Any]] = []
+    ) -> list[dict[str, object]]:
+        items: list[dict[str, object]] = []
         for item in list(self._get_entry_info(idx).question_media or []):
             if not isinstance(item, dict) or str(item.get("scope") or "").strip().lower() != scope:
                 continue
@@ -167,7 +181,7 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
         self._validation_error_dialog = None
 
     def _restore_validation_focus(self, *_args) -> None:
-        dialog = cast(Any, self).sender()
+        dialog = cast(QWidget, self).sender()
         if dialog is not None and isinstance(
             widget := dialog.property("_focus_widget_after_validation_error"), QWidget
         ):
@@ -175,7 +189,7 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
 
     def accept(self) -> None:
         if validate_before_accept(self):
-            cast(Any, super()).accept()
+            cast(QDialog, super()).accept()
 
     def _resolve_slider_bounds(self, idx: int, entry: QuestionEntry) -> tuple[int, int]:
         question_info = self._get_entry_info(idx)
@@ -217,7 +231,7 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
         title = SubtitleLabel(f"{qnum or idx + 1}.", card)
         if entry.question_type != "multilevel_dropdown":
             apply_font(title, px=16, weight=QFont.Weight.DemiBold)
-        title_items: list[Any] = [title]
+        title_items: list[LayoutItem] = [title]
         title_items.extend(
             (badge, 0, Qt.AlignmentFlag.AlignLeft)
             for badge in self._build_header_badges(idx, entry, info_entry, card)

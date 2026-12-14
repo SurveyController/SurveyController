@@ -116,6 +116,8 @@ def test_build_runtime_config_snapshot_returns_detached_copies() -> None:
     assert snap.question_entries[0] is not cfg.question_entries[0]
     assert snap.questions_info[0] is not cfg.questions_info[0]
     snap.question_entries[0].texts[0] = snap.questions_info[0].option_texts[0] = "已修改"
+    assert isinstance(snap.answer_rules[0]["equals"], list)
+    assert isinstance(cfg.answer_rules[0]["equals"], list)
     snap.answer_rules[0]["equals"][0] = 9
     snap.dimension_groups[0] = "新维度"
     assert cfg.question_entries[0].texts[0] == "A" and cfg.questions_info[0].option_texts[0] == "A"

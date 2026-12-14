@@ -5,7 +5,6 @@ import logging
 import threading
 from collections import deque
 from dataclasses import replace
-from typing import Any, cast
 
 from surveycore.core.psychometrics.psychometric import normalize_target_alpha
 from surveycore.core.questions.config import configure_probabilities, validate_question_config
@@ -202,7 +201,7 @@ def prepare_execution_artifacts(
     questions_info = clone_questions_info(
         config.questions_info or [], default_provider=survey_provider
     )
-    questions_info_inputs = cast(list[SurveyQuestionMeta | dict[str, Any]], list(questions_info))
+    questions_info_inputs: list[SurveyQuestionMeta | dict[str, object]] = list(questions_info)
     runtime_question_entries = [
         replace(entry, question_type="dropdown")
         if entry.question_type == "multilevel_dropdown"

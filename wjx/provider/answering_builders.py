@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
-
+from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
+from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
 from surveycore.core.questions.tendency import get_tendency_index
 from surveycore.core.questions.utils import weighted_index
 from surveycore.core.reverse_fill.actions import build_reverse_fill_action
@@ -49,7 +49,9 @@ def _resolve_reverse_fill_answer(ctx: ExecutionState, question_num: int, thread_
     return resolve_current_reverse_fill_answer(ctx, question_num, thread_name=thread_name)
 
 
-async def _resolve_options(driver: Any, question: SurveyQuestionMeta) -> tuple[list[str], int]:
+async def _resolve_options(
+    driver: object | None, question: SurveyQuestionMeta
+) -> tuple[list[str], int]:
     option_texts = (
         (question.option_texts or [])
         if driver is None
@@ -59,13 +61,13 @@ async def _resolve_options(driver: Any, question: SurveyQuestionMeta) -> tuple[l
 
 
 async def _build_wjx_choice_like(
-    driver: Any,
+    driver: object | None,
     question: SurveyQuestionMeta,
     config_index: int,
     ctx: ExecutionState,
     *,
     is_dropdown: bool,
-    psycho_plan: Any | None = None,
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None = None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
 ) -> AnswerAction:
@@ -106,7 +108,7 @@ async def _build_wjx_text_action(
     allow_ai_placeholder: bool = False,
 ) -> AnswerAction:
     reverse_fill = _resolve_reverse_fill_answer(ctx, int(question.num or 0), thread_name)
-    preset_values: list[Any] | None = None
+    preset_values: list[str] | None = None
     if reverse_fill is not None and reverse_fill.kind == REVERSE_FILL_KIND_MULTI_TEXT:
         preset_values = [
             str(item or "").strip() or DEFAULT_FILL_TEXT
@@ -127,7 +129,7 @@ async def _build_wjx_text_action(
 
 
 async def _build_wjx_multiple_action(
-    driver: Any,
+    driver: object | None,
     question: SurveyQuestionMeta,
     config_index: int,
     ctx: ExecutionState,
@@ -159,11 +161,11 @@ async def _build_wjx_multiple_action(
 
 
 async def build_answer_action(
-    driver: Any,
+    driver: object | None,
     question: SurveyQuestionMeta,
     ctx: ExecutionState,
     *,
-    psycho_plan: Any | None,
+    psycho_plan: DimensionPsychometricPlan | CombinedPsychometricPlan | None,
     thread_name: str = "",
     allow_ai_placeholder: bool = False,
 ) -> AnswerAction | None:

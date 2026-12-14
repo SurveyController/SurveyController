@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import Any, cast
 
 PROXY_MAX_PROXIES = 80
 PROXY_TTL_GRACE_SECONDS = 20
@@ -35,7 +34,7 @@ def _read_windows_env_var(key: str) -> str:
         import winreg
     except Exception:
         return ""
-    registry = cast(Any, winreg)
+    registry = winreg
     try:
         with registry.OpenKey(registry.HKEY_CURRENT_USER, "Environment") as reg_key:
             value, _ = registry.QueryValueEx(reg_key, key)

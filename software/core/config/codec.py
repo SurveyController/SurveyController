@@ -4,6 +4,7 @@ import copy
 import logging
 from collections.abc import Iterable, Mapping, MutableMapping
 from dataclasses import fields
+from typing import overload
 
 from surveycore.core.psychometrics.psychometric import normalize_target_alpha
 from surveycore.core.questions.config import QuestionEntry
@@ -352,14 +353,8 @@ def deserialize_question_entry(data: dict[str, object]) -> QuestionEntry:
     )
     validate_option_fill_texts(option_fill_texts)
     probability_input = data.get("probabilities")
-    probability_input = (
-        probability_input
-        if isinstance(probability_input, (int, list))
-        else None
-    )
-    custom_weights = (
-        custom_weights if isinstance(custom_weights, (list, type(None))) else None
-    )
+    probability_input = probability_input if isinstance(probability_input, (int, list)) else None
+    custom_weights = custom_weights if isinstance(custom_weights, (list, type(None))) else None
     if isinstance(probability_input, list):
         if all(isinstance(item, (int, float)) for item in probability_input):
             probability_input = [float(item) for item in probability_input]
@@ -378,7 +373,7 @@ def deserialize_question_entry(data: dict[str, object]) -> QuestionEntry:
             for item in custom_weights
         ):
             custom_weights = [[float(part) for part in item] for item in custom_weights]
-        else:
+        elif not all(isinstance(item, (int, float, str)) for item in custom_weights):
             custom_weights = None
     probabilities = resolve_prob_config(
         probability_input, custom_weights, prefer_custom=mode_raw == "custom"
@@ -390,16 +385,25 @@ def deserialize_question_entry(data: dict[str, object]) -> QuestionEntry:
     ):
         custom_weights = list(probabilities)
     bias = str(data.get("psycho_bias") or "custom")
+    question_type = data.get("question_type")
+    question_num = data.get("question_num")
+    question_title = data.get("question_title")
+    texts = data.get("texts")
+    fillable_option_indices = data.get("fillable_option_indices")
+    attached_option_selects = data.get("attached_option_selects")
+    location_parts = data.get("location_parts")
     entry = QuestionEntry(
-        question_type=(data.get("question_type") if isinstance(data.get("question_type"), str) else "text"),
+        question_type=(question_type if isinstance(question_type, str) else "text"),
         probabilities=probabilities,
-        texts=[item for item in data["texts"] if isinstance(item, str)] if isinstance(data.get("texts"), list) else None,
+        texts=[item for item in texts if isinstance(item, str)]
+        if isinstance(texts, list)
+        else None,
         rows=_coerce_int(data.get("rows"), 1),
         option_count=_coerce_int(data.get("option_count"), 0),
         distribution_mode=mode_raw,
         custom_weights=custom_weights if isinstance(custom_weights, list) else None,
-        question_num=data.get("question_num") if isinstance(data.get("question_num"), int) else None,
-        question_title=data.get("question_title") if isinstance(data.get("question_title"), str) else None,
+        question_num=question_num if isinstance(question_num, int) else None,
+        question_title=question_title if isinstance(question_title, str) else None,
         survey_provider=normalize_survey_provider(
             data.get("survey_provider"), default=SURVEY_PROVIDER_WJX
         ),
@@ -418,16 +422,30 @@ def deserialize_question_entry(data: dict[str, object]) -> QuestionEntry:
         text_random_mode=str(data.get("text_random_mode") or "none"),
         text_random_int_range=_normalize_random_int_range(data.get("text_random_int_range")),
         option_fill_texts=option_fill_texts if isinstance(option_fill_texts, list) else None,
-        fillable_option_indices=[item for item in data["fillable_option_indices"] if isinstance(item, int)] if isinstance(data.get("fillable_option_indices"), list) else None,
-        attached_option_selects=[item for item in data["attached_option_selects"] if isinstance(item, dict)] if isinstance(data.get("attached_option_selects"), list) else [],
+        fillable_option_indices=[item for item in fillable_option_indices if isinstance(item, int)]
+        if isinstance(fillable_option_indices, list)
+        else None,
+        attached_option_selects=[item for item in attached_option_selects if isinstance(item, dict)]
+        if isinstance(attached_option_selects, list)
+        else [],
         is_location=normalize_bool(data.get("is_location")),
-        location_parts=[item for item in data["location_parts"] if isinstance(item, str)] if isinstance(data.get("location_parts"), list) else [],
+        location_parts=[item for item in location_parts if isinstance(item, str)]
+        if isinstance(location_parts, list)
+        else [],
         dimension=_normalize_dimension_value(data.get("dimension")),
         psycho_bias=bias if bias in ("left", "center", "right") else "custom",
     )
     if question_id := str(data.get("question_id") or "").strip():
         set_question_id(entry, question_id)
     return entry
+
+
+@overload
+def _clone_plain[K, V](value: dict[K, V]) -> dict[K, V]: ...
+
+
+@overload
+def _clone_plain(value: object) -> object: ...
 
 
 def _clone_plain(value: object) -> object:
@@ -448,7 +466,9 @@ def _clone_question_entry(entry: QuestionEntry) -> QuestionEntry:
     cloned = copy.deepcopy(entry)
     mode_raw = entry.distribution_mode or "random"
     cloned.distribution_mode = mode_raw
-    probabilities = _resolve_entry_probabilities(entry.probabilities, entry.custom_weights, mode_raw)
+    probabilities = _resolve_entry_probabilities(
+        entry.probabilities, entry.custom_weights, mode_raw
+    )
     if isinstance(probabilities, list):
         cloned.probabilities = copy.deepcopy(probabilities)
     elif isinstance(probabilities, int) or probabilities is None:

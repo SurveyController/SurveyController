@@ -1,7 +1,7 @@
 import logging
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
 from urllib.parse import urlsplit
 
 from software.core.task import ProxyLease
@@ -87,7 +87,7 @@ def _build_proxy_lease(
     )
 
 
-def coerce_proxy_lease(item: Any, *, source: str = "") -> ProxyLease | None:
+def coerce_proxy_lease(item: object, *, source: str = "") -> ProxyLease | None:
     if isinstance(item, ProxyLease):
         normalized = normalize_proxy_address(item.address)
         if not normalized:
@@ -146,7 +146,7 @@ def proxy_lease_has_sufficient_ttl(lease: ProxyLease | None, *, required_ttl_sec
 
 
 def _build_default_proxy_lease(
-    payload: dict[str, Any], *, source: str = PROXY_SOURCE_DEFAULT
+    payload: Mapping[str, object], *, source: str = PROXY_SOURCE_DEFAULT
 ) -> ProxyLease | None:
     if not isinstance(payload, dict):
         return None
@@ -164,7 +164,7 @@ def _build_default_proxy_lease(
 
 
 def _build_default_proxy_leases_from_batch(
-    payload: dict[str, Any], *, source: str = PROXY_SOURCE_DEFAULT
+    payload: Mapping[str, object], *, source: str = PROXY_SOURCE_DEFAULT
 ) -> list[ProxyLease]:
     raw_items = payload.get("items") if isinstance(payload, dict) else None
     if not isinstance(raw_items, list):

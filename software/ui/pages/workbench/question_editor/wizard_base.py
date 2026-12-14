@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, cast
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import QEvent, QSize, Qt, QTimer
 from PySide6.QtGui import QResizeEvent, QShowEvent
@@ -38,6 +39,13 @@ from .wizard_logic_tree import build_logic_tree_state
 from .wizard_search import WizardSearchMixin
 from .wizard_sections import WizardSectionsMixin
 from .wizard_tree import _VIEW_LOGIC, _VIEW_SEQUENTIAL, WizardTreeMixin
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QTreeWidgetItem
+    from qfluentwidgets import ComboBox, ListWidget, SegmentedWidget
+
+    from .editor_types import AttachedSelectConfig, AttachedSelectResult, OptionFillState, Weights
+    from .fill_mode_selector import _AiFlagProxy, _ModeGroupProxy
 
 _LEFT_PANEL_MIN_WIDTH = 240
 _LEFT_PANEL_MAX_WIDTH = 520
@@ -82,7 +90,7 @@ class QuestionWizardBase(
     def _init_wizard_state(
         self,
         entries: list[QuestionEntry],
-        info: list[SurveyQuestionMeta | dict[str, Any]],
+        info: Sequence[SurveyQuestionMeta | dict[str, object]],
         *,
         reliability_mode_enabled: bool = True,
         media_fetcher: MediaFetcher | None = None,
@@ -99,20 +107,20 @@ class QuestionWizardBase(
         self.multilevel_map: dict[int, MultilevelDropdownEditor] = {}
         self.matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]] = {}
         self.text_edit_map: dict[int, wizard_result_builder.TextEditsValue] = {}
-        self.ai_check_map: dict[int, Any] = {}
+        self.ai_check_map: dict[int, _AiFlagProxy] = {}
         self.text_container_map: dict[int, QWidget] = {}
         self.text_add_btn_map: dict[int, PushButton] = {}
-        self.location_combo_map: dict[int, list[Any]] = {}
+        self.location_combo_map: dict[int, list[ComboBox]] = {}
         self.text_random_mode_map: dict[int, str] = {}
         self.text_random_int_min_edit_map: dict[int, LineEdit] = {}
         self.text_random_int_max_edit_map: dict[int, LineEdit] = {}
         self.multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]] = {}
-        self.bias_preset_map: dict[int, Any] = {}
-        self.attached_select_slider_map: dict[int, list[dict[str, Any]]] = {}
+        self.bias_preset_map: dict[int, SegmentedWidget | list[SegmentedWidget]] = {}
+        self.attached_select_slider_map: dict[int, list[AttachedSelectConfig]] = {}
         self.option_fill_edit_map: dict[int, dict[int, list[LineEdit]]] = {}
-        self.option_fill_state_map: dict[int, dict[int, dict[str, Any]]] = {}
-        self.multi_text_blank_radio_groups: dict[int, list[Any]] = {}
-        self.multi_text_blank_ai_checkboxes: dict[int, list[Any]] = {}
+        self.option_fill_state_map: dict[int, dict[int, OptionFillState]] = {}
+        self.multi_text_blank_radio_groups: dict[int, list[_ModeGroupProxy]] = {}
+        self.multi_text_blank_ai_checkboxes: dict[int, list[_AiFlagProxy]] = {}
         self._entry_snapshots: list[QuestionEntry] = clone_question_entries(entries)
         self._question_cards: dict[int, QWidget] = {}
         self._visible_indices: list[int] = list(range(len(self.entries)))
@@ -121,7 +129,7 @@ class QuestionWizardBase(
         }
         self._question_search_cache: dict[int, str] = {}
         self._searchable_sections_cache: dict[int, list[tuple[str, str, str]]] = {}
-        self._tree_question_items: dict[int, Any] = {}
+        self._tree_question_items: dict[int, QTreeWidgetItem] = {}
         self._last_synced_content_width = 0
         self._page_synced_width: dict[int, int] = {}
         self._search_match_indices: list[int] = []
@@ -135,7 +143,7 @@ class QuestionWizardBase(
         self._validation_error_dialog = None
         self._search_edit: SearchLineEdit | None = None
         self._search_status_label: BodyLabel | None = None
-        self._search_popup: Any | None = None
+        self._search_popup: ListWidget | None = None
         self._tree_widget: TreeWidget | None = None
         self._detail_scroll: ScrollArea | None = None
         self._detail_stack: PopUpAniStackedWidget | None = None
@@ -155,7 +163,9 @@ class QuestionWizardBase(
             self._show_empty_state()
 
     def _build_ui(self) -> None:
-        host = cast(Any, self)
+        from .wizard_dialog import QuestionWizardDialog, QuestionWizardPanel
+
+        host = cast(QuestionWizardPanel | QuestionWizardDialog, self)
         layout = vbox(
             host,
             margins=(16, 4, 16, 12) if self._embedded else (20, 16, 20, 16),
@@ -315,11 +325,11 @@ class QuestionWizardBase(
         QTimer.singleShot(0, self._sync_detail_content_width)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
-        cast(Any, super()).resizeEvent(event)
+        cast(QWidget, super()).resizeEvent(event)
         self._schedule_layout_sync()
 
     def showEvent(self, event: QShowEvent) -> None:
-        cast(Any, super()).showEvent(event)
+        cast(QWidget, super()).showEvent(event)
         self._schedule_layout_sync()
 
     def _show_empty_state(self) -> None:
@@ -327,7 +337,7 @@ class QuestionWizardBase(
             return
         if self._empty_page is None:
             page = QWidget(self._detail_stack)
-            page.installEventFilter(cast(Any, self))
+            page.installEventFilter(cast(QWidget, self))
             empty = BodyLabel("当前无题目需要配置", page)
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             apply_font(empty, px=14)
@@ -363,7 +373,7 @@ class QuestionWizardBase(
                 self.entries[self._current_question_idx],
                 self._detail_stack,
             )
-            card.installEventFilter(cast(Any, self))
+            card.installEventFilter(cast(QWidget, self))
             self._entry_card_widgets[self._current_question_idx] = card
             self._question_cards[self._current_question_idx] = card
             self._detail_stack.addWidget(card)
@@ -399,7 +409,7 @@ class QuestionWizardBase(
     def _handle_search(self, keyword: str) -> None:
         self._handle_question_search(keyword)
 
-    def get_results(self) -> dict[int, Any]:
+    def get_results(self) -> dict[int, Weights]:
         return wizard_result_builder.get_results(self)
 
     def get_text_results(self) -> dict[int, list[str]]:
@@ -429,10 +439,10 @@ class QuestionWizardBase(
     def get_ai_flags(self) -> dict[int, bool]:
         return wizard_result_builder.get_ai_flags(self)
 
-    def get_attached_select_results(self) -> dict[int, list[dict[str, Any]]]:
+    def get_attached_select_results(self) -> dict[int, list[AttachedSelectResult]]:
         return wizard_result_builder.get_attached_select_results(self)
 
-    def get_bias_presets(self) -> dict[int, Any]:
+    def get_bias_presets(self) -> dict[int, str | list[str]]:
         return wizard_result_builder.get_bias_presets(self)
 
     def get_dimensions(self) -> dict[int, str | None]:

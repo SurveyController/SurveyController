@@ -36,6 +36,7 @@ from software.ui.pages.workbench.reverse_fill.logic import FORMAT_CHOICES
 from software.ui.pages.workbench.reverse_fill.preview import (
     PreviewCancellation,
     PreviewDispatcher,
+    PreviewPayload,
     cancel_preview,
     preview_progress,
     preview_ready,
@@ -89,7 +90,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self._clipboard_parse_ticket = 0
         self._preview_generation = 0
         self._preview_in_flight = False
-        self._preview_pending = None
+        self._preview_pending: tuple[int, PreviewPayload] | None = None
         self._preview_cancel_requested = False
         self._preview_stage = ""
         self._preview_cancellation = PreviewCancellation()

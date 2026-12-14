@@ -2,7 +2,7 @@ import json
 import logging
 import re
 import threading
-from typing import Any
+from collections.abc import Mapping
 from urllib.parse import parse_qsl, urlsplit
 
 import software.network.http as http_client
@@ -88,7 +88,7 @@ class ProxyApiFatalError(RuntimeError):
     pass
 
 
-def _normalize_expected_proxy_count(expected_count: Any) -> int:
+def _normalize_expected_proxy_count(expected_count: int | str) -> int:
     try:
         parsed = int(expected_count)
     except Exception:
@@ -96,7 +96,7 @@ def _normalize_expected_proxy_count(expected_count: Any) -> int:
     return max(1, min(PROXY_MAX_PROXIES, parsed))
 
 
-def _normalize_final_upstream(value: Any) -> str:
+def _normalize_final_upstream(value: object) -> str:
     upstream = str(value or "").strip().lower()
     return upstream if upstream in _UPSTREAM_TO_SOURCE else ""
 
@@ -115,7 +115,7 @@ def _extract_proxy_from_string(s: str) -> str | None:
     return f"{user}:{pwd}@{ip}:{port}" if user and pwd else f"{ip}:{port}"
 
 
-def _extract_proxy_from_dict(obj: dict[str, Any]) -> str | None:
+def _extract_proxy_from_dict(obj: Mapping[str, object]) -> str | None:
     if not isinstance(obj, dict):
         return None
     ip = str(obj.get("ip") or obj.get("IP") or obj.get("host") or "").strip()
@@ -130,7 +130,7 @@ def _extract_proxy_from_dict(obj: dict[str, Any]) -> str | None:
     return None
 
 
-def _recursive_find_proxies(data: Any, results: list[str], depth: int = 0) -> None:
+def _recursive_find_proxies(data: object, results: list[str], depth: int = 0) -> None:
     if depth > 10:
         return
     if isinstance(data, dict):
@@ -161,7 +161,7 @@ def _parse_proxy_payload(text: str) -> list[str]:
     return unique
 
 
-def _is_area_quality_retry_payload(payload: Any) -> bool:
+def _is_area_quality_retry_payload(payload: object) -> bool:
     return (
         isinstance(payload, dict)
         and str(payload.get("code")) == "-1"
@@ -181,11 +181,11 @@ def _handle_area_quality_failure(stop_signal: threading.Event | None = None) -> 
             log_suppressed_exception("random_ip._handle_area_quality_failure set stop_signal", exc)
 
 
-def _is_default_batch_extract_payload(payload: Any) -> bool:
+def _is_default_batch_extract_payload(payload: object) -> bool:
     return isinstance(payload, dict) and isinstance(payload.get("items"), list)
 
 
-def _extract_custom_api_error(data: Any) -> str | None:
+def _extract_custom_api_error(data: object) -> str | None:
     if not isinstance(data, dict) or data.get("code") == 0:
         return None
     message = str(data.get("message") or "").strip()

@@ -4,7 +4,6 @@ import asyncio
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any
 from urllib.parse import urljoin
 
 from surveycore.providers.common import SURVEY_PROVIDER_WJX
@@ -33,7 +32,7 @@ from software.network.http.defaults import DEFAULT_HTTP_HEADERS
 _BEIJING_TIME = timezone(timedelta(hours=8))
 
 
-async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, url: str) -> None:
+async def _load_multilevel_options(questions: list[dict[str, object]], html: str, url: str) -> None:
     targets = [q for q in questions if q.get("provider_type") == MULTILEVEL_DROPDOWN]
     if not targets:
         return
@@ -53,8 +52,10 @@ async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, u
     endpoint = urljoin(url, "/joinnew/setmenuselnew.aspx")
     headers = {**DEFAULT_HTTP_HEADERS, "Referer": url}
 
-    async def _fetch_one(question: dict[str, Any]) -> None:
+    async def _fetch_one(question: dict[str, object]) -> None:
         metadata = question.get("provider_page_raw") or {}
+        if not isinstance(metadata, dict):
+            raise ValueError("问卷星多级下拉元数据必须是对象")
         cid = str(metadata.get("cid") or "")
         params = {
             "activityid": str(activity_id),
@@ -67,8 +68,9 @@ async def _load_multilevel_options(questions: list[dict[str, Any]], html: str, u
         )
         response.raise_for_status()
         options = parse_multilevel_options(response.text, encoded=bool(cid))
-        question["option_texts"] = options.pop("option_texts")
-        question["options"] = len(question["option_texts"])
+        texts = options.pop("option_texts")
+        question["option_texts"] = texts
+        question["options"] = len(texts)
         metadata.update(options)
         question["provider_page_raw"] = metadata
 

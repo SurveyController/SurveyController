@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
+from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.questions.text_values import resolve_text_values_from_config
 from surveycore.core.questions.utils import (
     OPTION_FILL_AI_TOKEN,
@@ -17,7 +18,6 @@ from software.core.ai.runtime import (
 )
 from software.core.task import ExecutionState
 from software.core.text_constants import DEFAULT_FILL_TEXT
-from surveycore.core.questions.config import QuestionEntry
 
 
 def has_ai_option_fill_text(fill_entries: Sequence[OptionFillText] | None) -> bool:
