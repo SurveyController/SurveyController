@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from collections.abc import Callable
 
 from PySide6.QtCore import QSignalBlocker, QThread, QTimer, Signal
 from PySide6.QtWidgets import QLayout, QWidget
@@ -310,7 +310,12 @@ class RandomIPSettingCard(ExpandSettingCard):
         except ValueError:
             apply_proxy_source_settings(source, custom_api_url=None)
 
-    def _start_worker_thread(self, worker: Any, on_finished: Any, on_thread_done: Any) -> QThread:
+    def _start_worker_thread(
+        self,
+        worker: _BenefitAreaPrefetchWorker | _ProxyApiTestWorker,
+        on_finished: Callable[[bool, str], None] | Callable[[bool, str, list[str]], None],
+        on_thread_done: Callable[[], None],
+    ) -> QThread:
         thread = QThread(self)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)

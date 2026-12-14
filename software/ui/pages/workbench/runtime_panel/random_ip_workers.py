@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
@@ -8,6 +9,9 @@ from software.ui.helpers.proxy_access import (
     load_benefit_supported_areas,
     test_custom_proxy_api,
 )
+
+if TYPE_CHECKING:
+    from software.network.proxy.areas.service import Province
 
 
 class _BenefitAreaPrefetchWorker(QObject):
@@ -17,7 +21,7 @@ class _BenefitAreaPrefetchWorker(QObject):
         self,
         force_refresh: bool = False,
         *,
-        loader: Callable[[bool], list[dict[str, str]]] | None = None,
+        loader: Callable[[bool], list[Province]] | None = None,
     ) -> None:
         super().__init__()
         self._force_refresh = bool(force_refresh)

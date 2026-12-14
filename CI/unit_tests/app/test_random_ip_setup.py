@@ -6,26 +6,15 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QWidget
 
-from CI.unit_tests.app._helpers import FakeWorkbenchController, patch_workbench_dependencies
+from CI.unit_tests.app._helpers import FakeWorkbenchController, make_workbench_presenter
 from software.core.config.schema import RuntimeConfig
-from software.ui.pages.workbench.dashboard.run_setup_panel import DashboardRunSetupPanel
 from software.ui.pages.workbench.runtime_panel import random_ip_card
-from software.ui.pages.workbench.state import WorkbenchState
-
-
-class _SetupHost(QWidget):
-    controller: FakeWorkbenchController
-    workbench_state: WorkbenchState
 
 
 @pytest.fixture
 def setup(monkeypatch, qtbot):
-    patch_workbench_dependencies(monkeypatch)
-    host = _SetupHost()
-    host.controller = controller = FakeWorkbenchController()
-    host.workbench_state = WorkbenchState()
+    controller = FakeWorkbenchController()
     quota = dict(
         authenticated=True,
         has_valid_user_id=True,
@@ -34,10 +23,12 @@ def setup(monkeypatch, qtbot):
         total_quota=1000,
     )
     monkeypatch.setattr(controller, "get_random_ip_quota_snapshot", quota.copy, raising=False)
-    panel = DashboardRunSetupPanel(host, host)
+    presenter, _, host = make_workbench_presenter(monkeypatch, qtbot, controller)
+    page = presenter.dashboard
+    panel = page.run_setup_panel
     host.resize(960, 860)
-    panel.resize(host.size())
-    qtbot.addWidget(host)
+    page.resize(host.size())
+    page.open_run_setup_step("测试", 1)
     host.show()
     return panel, panel.random_ip_card, controller, quota
 
