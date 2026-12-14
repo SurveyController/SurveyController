@@ -11,7 +11,9 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
-TARGET_DIRS = [ROOT_DIR / n for n in ("surveycontroller", "wjx", "software", "tencent", "credamo")]
+TARGET_DIRS = [
+    ROOT_DIR / n for n in ("surveycontroller", "wjx", "software", "tencent", "credamo", "CI")
+]
 ENTRY_FILES = [ROOT_DIR / "SurveyController.py"]
 DEPENDENCY_IMPORT_MODULES = ("surveycore",)
 CHILD_RESULT_PREFIX = "__WJX_CHECK__"

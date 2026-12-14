@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
 
 from PySide6.QtCore import QObject, Signal
 
@@ -18,15 +17,15 @@ class _BenefitAreaPrefetchWorker(QObject):
         self,
         force_refresh: bool = False,
         *,
-        loader: Callable[..., Any] | None = None,
-    ):
+        loader: Callable[[bool], list[dict[str, str]]] | None = None,
+    ) -> None:
         super().__init__()
         self._force_refresh = bool(force_refresh)
         self._loader = loader or load_benefit_supported_areas
 
-    def run(self):
+    def run(self) -> None:
         try:
-            self._loader(force_refresh=self._force_refresh)
+            self._loader(self._force_refresh)
             self.finished.emit(True, "")
         except Exception as exc:
             self.finished.emit(False, str(exc))
@@ -39,12 +38,12 @@ class _ProxyApiTestWorker(QObject):
         self,
         url: str,
         *,
-        tester: Callable[[str], tuple[bool, str, list[Any]]] | None = None,
-    ):
+        tester: Callable[[str], tuple[bool, str, list[str]]] | None = None,
+    ) -> None:
         super().__init__()
         self.url = str(url or "")
         self._tester = tester or test_custom_proxy_api
 
-    def run(self):
+    def run(self) -> None:
         success, error, proxies = self._tester(self.url)
         self.finished.emit(success, error, proxies)

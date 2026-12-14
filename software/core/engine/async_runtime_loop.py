@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from typing import Any
+from collections.abc import Awaitable, Callable
 
 from surveycore.core.engine.async_events import AsyncRunContext, ThreadEventProxy
 from surveycore.core.engine.async_scheduler import AsyncScheduler
@@ -204,7 +204,9 @@ class AsyncSlotRunner:
     def _release_session_proxy(self) -> None:
         self.proxy_session.release_current_proxy()
 
-    async def _run_pre_answer_step_with_joint_lease(self, label: str, operation: Any) -> Any:
+    async def _run_pre_answer_step_with_joint_lease[T](
+        self, label: str, operation: Callable[[], Awaitable[T]]
+    ) -> T | None:
         return await self.round_resources.run_pre_answer_step_with_joint_lease(label, operation)
 
     def _handle_proxy_unavailable(self, *, status_text: str, log_message: str) -> bool:

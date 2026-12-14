@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Coroutine
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from software.application.errors import ProxyAuthenticationError
 from software.application.ports import ProxyGatewayPort, RuntimeEnginePort
@@ -76,9 +76,15 @@ class RandomIpRuntimeService:
         thread.start()
         return future
 
-    def _resolve_counter_snapshot_values(self, snapshot: dict[str, Any]) -> tuple[float, float]:
-        total = max(0.0, float(snapshot.get("total_quota") or 0.0))
-        remaining = max(0.0, float(snapshot.get("remaining_quota") or 0.0))
+    def _resolve_counter_snapshot_values(self, snapshot: dict[str, object]) -> tuple[float, float]:
+        total_value = snapshot.get("total_quota", 0.0)
+        remaining_value = snapshot.get("remaining_quota", 0.0)
+        if not isinstance(total_value, str | int | float):
+            raise TypeError("total_quota 必须是数字")
+        if not isinstance(remaining_value, str | int | float):
+            raise TypeError("remaining_quota 必须是数字")
+        total = max(0.0, float(total_value or 0.0))
+        remaining = max(0.0, float(remaining_value or 0.0))
         return max(0.0, total - remaining), total
 
     def _call_adapter(
@@ -190,7 +196,7 @@ class RandomIpRuntimeService:
         self._refresh_random_ip_counter_now(adapter)
 
     def _submit_random_ip_task[T](
-        self, task_name: str, coro_factory: Callable[[], Coroutine[Any, Any, T]]
+        self, task_name: str, coro_factory: Callable[[], Coroutine[object, object, T]]
     ) -> concurrent.futures.Future[T]:
         if self._async_engine_client is None:
             raise RuntimeError("异步引擎未初始化")

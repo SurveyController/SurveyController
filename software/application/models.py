@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from typing import TypedDict
 
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
@@ -14,7 +14,7 @@ class RuntimeProgress(TypedDict, total=False):
 
 
 class RuntimeThreads(TypedDict, total=False):
-    rows: list[dict[str, Any]]
+    rows: list[dict[str, object]]
     num_threads: int
     per_thread_target: int
 
@@ -59,7 +59,7 @@ class RuntimeSnapshot(TypedDict, total=False):
     threads: RuntimeThreads
     initialization: RuntimeInitialization
     scheduled: RuntimeScheduledState
-    settings: dict[str, Any]
+    settings: dict[str, object]
     random_ip: RuntimeRandomIp
     terminal_stop: RuntimeTerminalStop
     progress_kind: dict[str, str]

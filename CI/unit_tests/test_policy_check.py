@@ -85,6 +85,23 @@ def test_policy_check_accepts_clean_files(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("from typing import Any\nvalue: Any\n", "禁止使用动态类型标注"),
+        ("value = 1  # type: ignore[arg-type]\n", "禁止忽略类型检查错误"),
+        ("value = 1  # pyright: ignore[reportArgumentType]\n", "禁止忽略类型检查错误"),
+        ("value = 1  # mypy: ignore-errors\n", "禁止忽略类型检查错误"),
+        ("value = 1  # ty: ignore[invalid-argument-type]\n", "禁止忽略类型检查错误"),
+    ],
+)
+def test_policy_check_rejects_dynamic_types_and_type_ignores(
+    tmp_path: Path, code: str, expected: str
+) -> None:
+    issues = find_policy_issues(_write(tmp_path, "software/typed.py", code), root=tmp_path)
+    assert any(item["message"] == expected for item in issues)
+
+
 def test_dead_code_check_flags_unused_defs_and_missing_exports(tmp_path: Path) -> None:
     _write(
         tmp_path,

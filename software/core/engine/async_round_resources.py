@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any
 
 from surveycore.core.engine.provider_common import ensure_joint_psychometric_answer_plan
 
@@ -13,10 +12,10 @@ from software.core.task import ExecutionConfig, ExecutionState
 JOINT_PRE_ANSWER_RESERVATION_LEASE_SECONDS = 45.0
 JOINT_SLOT_WAIT_POLL_SECONDS = 0.5
 JOINT_PRE_ANSWER_ATTEMPT_REQUEUE_DELAY_SECONDS = 0.2
-JOINT_PRE_ANSWER_TIMEOUT = object()
+JOINT_PRE_ANSWER_TIMEOUT = None
 
 
-def _safe_info(action: Callable[[], Any], message: str) -> None:
+def _safe_info(action: Callable[[], object], message: str) -> None:
     try:
         action()
     except Exception:
@@ -157,7 +156,9 @@ class AsyncRoundResources:
             "释放反填样本失败",
         )
 
-    async def run_pre_answer_step_with_joint_lease(self, label: str, operation: Any) -> Any:
+    async def run_pre_answer_step_with_joint_lease[T](
+        self, label: str, operation: Callable[[], Awaitable[T]]
+    ) -> T | None:
         if self.state.peek_reserved_joint_sample(self.slot_label) is None:
             return await operation()
         try:

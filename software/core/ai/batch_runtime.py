@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
-from typing import Any, cast
+from typing import TypeVar, cast, overload
 
 from surveycore.core.persona.context import record_answer
 from surveycore.core.questions.distribution import record_pending_distribution_choice
@@ -32,6 +32,7 @@ from software.integrations.ai.errors import AIConfigurationError
 from software.integrations.ai.settings import QUESTION_TYPE_FILL, QUESTION_TYPE_MULTI
 
 _PROVIDER_BATCH_MAX_CONCURRENCY = 4
+_ValidatedT = TypeVar("_ValidatedT")
 
 
 def record_ai_aware_answer_action(
@@ -50,9 +51,30 @@ def record_ai_aware_answer_action(
     )
 
 
+@overload
 async def _generate_batch_answer(
-    item: AIBatchItem, ctx: ExecutionState, *, validate: Any = None
-) -> Any:
+    item: AIBatchItem,
+    ctx: ExecutionState,
+    *,
+    validate: None = None,
+) -> str | list[str]: ...
+
+
+@overload
+async def _generate_batch_answer[_ValidatedT](
+    item: AIBatchItem,
+    ctx: ExecutionState,
+    *,
+    validate: Callable[[str | list[str]], _ValidatedT],
+) -> _ValidatedT: ...
+
+
+async def _generate_batch_answer(
+    item: AIBatchItem,
+    ctx: ExecutionState,
+    *,
+    validate: Callable[[str | list[str]], _ValidatedT] | None = None,
+) -> str | list[str] | _ValidatedT:
     last_error: Exception | None = None
     for attempt in range(1, 5):
         try:
@@ -194,7 +216,7 @@ def _raise_prefill_incomplete_error(
     raise failure
 
 
-def _normalize_provider_item_answers(item: AIBatchItem, raw_answer: Any) -> list[str]:
+def _normalize_provider_item_answers(item: AIBatchItem, raw_answer: object) -> list[str]:
     if item.question_type == QUESTION_TYPE_MULTI:
         if isinstance(raw_answer, list):
             raw_list = raw_answer
@@ -227,7 +249,7 @@ def _normalize_provider_item_answers(item: AIBatchItem, raw_answer: Any) -> list
     return [answer]
 
 
-def resolve_ai_answer(item: PendingAIAnswer, raw_answer: Any) -> ResolvedAIAnswer:
+def resolve_ai_answer(item: PendingAIAnswer, raw_answer: object) -> ResolvedAIAnswer:
     values = _normalize_provider_item_answers(
         AIBatchItem(
             item_id=item.item_id,

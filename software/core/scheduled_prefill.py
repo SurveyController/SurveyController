@@ -4,7 +4,6 @@ import copy
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
 
 from surveycore.core.questions.config import QuestionEntry, build_default_question_entries
 from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
@@ -71,7 +70,7 @@ class ScheduledPrefillMatchReport:
 
 
 def normalize_scheduled_prefill_rules(
-    raw_rules: Sequence[Mapping[str, Any] | ScheduledPrefillRule] | None,
+    raw_rules: Sequence[Mapping[str, object] | ScheduledPrefillRule] | None,
 ) -> list[dict[str, str]]:
     normalized: list[dict[str, str]] = []
     for item in raw_rules or ():
@@ -386,7 +385,7 @@ def _apply_rule_to_entry(
 
 def apply_prefill_rules_to_survey(
     definition: SurveyDefinition,
-    raw_rules: Sequence[Mapping[str, Any] | ScheduledPrefillRule],
+    raw_rules: Sequence[Mapping[str, object] | ScheduledPrefillRule],
     *,
     survey_url: str,
 ) -> tuple[list[SurveyQuestionMeta], list[QuestionEntry], ScheduledPrefillMatchReport]:
@@ -421,7 +420,7 @@ def apply_prefill_rules_to_survey(
     return questions, entries, ScheduledPrefillMatchReport.from_items(match_items)
 
 
-def _normalize_duration_tuple(raw: Any, default: tuple[int, int] = (0, 0)) -> tuple[int, int]:
+def _normalize_duration_tuple(raw: object, default: tuple[int, int] = (0, 0)) -> tuple[int, int]:
     if isinstance(raw, (list, tuple)) and len(raw) >= 2:
         try:
             low = max(0, int(raw[0]))
@@ -438,7 +437,7 @@ def build_scheduled_submit_config(
     definition: SurveyDefinition,
     questions_info: list[SurveyQuestionMeta],
     question_entries: list[QuestionEntry],
-    rules: Sequence[Mapping[str, Any] | ScheduledPrefillRule] | None = None,
+    rules: Sequence[Mapping[str, object] | ScheduledPrefillRule] | None = None,
     answer_duration_override: tuple[int, int] | None = None,
 ) -> RuntimeConfig:
     cfg = copy.deepcopy(base_config)

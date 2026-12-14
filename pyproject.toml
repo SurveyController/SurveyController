@@ -63,7 +63,7 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B", "ASYNC", "SIM", "PERF", "RUF"]
 python-version = "3.15"
 
 [tool.ty.src]
-include = ["SurveyController.py", "surveycontroller", "software", "wjx", "tencent", "credamo"]
+include = ["SurveyController.py", "surveycontroller", "software", "wjx", "tencent", "credamo", "CI"]
 
 [[tool.ty.overrides]]
 include = [
@@ -90,6 +90,12 @@ addopts = "-ra"
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: tests that exercise multiple production modules together",
+    "e2e: tests that exercise a complete workflow through a real local boundary",
+    "property: generated-input invariant tests",
+    "contract: public data and provider contract tests",
+]
 
 [tool.coverage.run]
 branch = true

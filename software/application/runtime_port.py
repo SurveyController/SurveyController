@@ -22,16 +22,13 @@ class RunRuntimePort(RuntimeControlPort):
         self._handle_random_ip_submission = handle_random_ip_submission
 
     def pause_run(self, reason: str | PauseReason = "") -> None:
-        self._lifecycle.pause_reason = str(reason or "")
-        self._lifecycle.pause_reason_code = (
-            reason.value if isinstance(reason, PauseReason) else PauseReason.USER.value
+        self._lifecycle.pause(
+            str(reason or ""),
+            reason.value if isinstance(reason, PauseReason) else PauseReason.USER.value,
         )
-        self._lifecycle.paused = True
 
     def resume_run(self) -> None:
-        self._lifecycle.pause_reason = ""
-        self._lifecycle.pause_reason_code = ""
-        self._lifecycle.paused = False
+        self._lifecycle.resume()
 
     def is_paused(self) -> bool:
         return bool(self._lifecycle.paused)

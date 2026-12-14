@@ -134,10 +134,10 @@ class RunApplicationService(RandomIpRuntimeService):
 
     @_paused_state.setter
     def _paused_state(self, value: bool) -> None:
-        self._state_store.lifecycle.paused = bool(value)
-        if not value:
-            self._state_store.lifecycle.pause_reason = ""
-            self._state_store.lifecycle.pause_reason_code = ""
+        if value:
+            self._state_store.lifecycle.paused = True
+        else:
+            self._state_store.lifecycle.resume()
 
     def _proxy_callbacks_active(self) -> bool:
         return not self._closing

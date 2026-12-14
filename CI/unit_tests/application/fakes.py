@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Callable
 from concurrent.futures import Future
+import threading
 from types import SimpleNamespace
-from typing import Any
 
 from surveycore.providers.contracts import SurveyDefinition
 
+from CI.unit_tests._types import JsonValue
 from software.application.configuration import ConfigurationService
 from software.application.interactions import InteractionBroker
+from software.application.ports import RuntimeEnginePort
 from software.application.run_service import RunApplicationService
 from software.application.run_state_store import RunStateStore
 from software.application.survey_parse_service import SurveyParseService
@@ -17,13 +20,13 @@ from software.core.engine.execution_artifacts import (
     PreparedExecutionArtifacts,
     RuntimePreparationError,
 )
-from software.core.task import ExecutionConfig
+from software.core.task import ExecutionConfig, ExecutionState
 from software.providers.contracts import ProviderErrorCategory, ProviderFailure, ProviderParseResult
 
 
 class FakePreferences:
     def __init__(self) -> None:
-        self.values: dict[str, Any] = {}
+        self.values: dict[str, JsonValue] = {}
         self.sync_count = 0
 
     def value(self, key, default=None):
@@ -59,16 +62,16 @@ class FakeRepository:
 
 class FakeEngine:
     def __init__(self) -> None:
-        self.thread = None
+        self.thread: threading.Thread | None = None
         self.parse_future = Future()
         self.run_future = Future()
-        self.starts: list[tuple[Any, Any, Any]] = []
+        self.starts: list[tuple[ExecutionConfig, ExecutionState, object | None]] = []
         self.stop_calls = 0
         self.pause_calls: list[str] = []
         self.resume_calls = 0
         self.shutdown_calls: list[float] = []
-        self.start_error = None
-        self.parse_error = None
+        self.start_error: Exception | None = None
+        self.parse_error: Exception | None = None
 
     def parse_survey(self, url):
         self.parsed_url = url
@@ -153,11 +156,11 @@ def prepare(
 
 
 def make_parse_service(
-    engine: Any | None = None,
+    engine: RuntimeEnginePort | None = None,
     state: RunStateStore | None = None,
     *,
-    dispatch_async: Any = None,
-) -> tuple[SurveyParseService, RunStateStore, Any]:
+    dispatch_async: Callable[[Callable[[], None]], None] | None = None,
+) -> tuple[SurveyParseService, RunStateStore, RuntimeEnginePort]:
     state = state or RunStateStore()
     engine = engine or FakeEngine()
     service = SurveyParseService(
@@ -224,6 +227,8 @@ class Harness:
         self.drain()
 
     def finish(self, *, category="target_reached", reason="", error=None):
+        if self.service._execution_state is None:
+            raise AssertionError("Execution state not initialized")
         self.service._execution_state.mark_terminal_stop(category, failure_reason=reason)
         if error:
             self.engine.run_future.set_exception(error)

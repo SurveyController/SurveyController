@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import ast
+import io
+import re
+import tokenize
 from pathlib import Path
 
 from CI.python_checks.common import ROOT_DIR, format_path, list_git_python_files, run_check_cli
@@ -62,7 +65,8 @@ def _first_forbidden_name(names: tuple[str, ...], prefixes: tuple[str, ...]) -> 
 
 def find_policy_issues(path: Path, root: Path = ROOT_DIR) -> list[dict]:
     rel = path.relative_to(root).as_posix()
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(path))
     display_path = format_path(path) if root == ROOT_DIR else rel
     imports = _iter_import_entries(tree)
     issues: list[dict] = []
@@ -77,6 +81,14 @@ def find_policy_issues(path: Path, root: Path = ROOT_DIR) -> list[dict]:
             for row, col, names in imports:
                 if hit := _first_forbidden_name(names, forbidden):
                     _add(row, col, f"{reason}：{hit}")
+
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.NAME and token.string == "Any":
+            _add(token.start[0], token.start[1] + 1, "禁止使用动态类型标注")
+        elif token.type == tokenize.COMMENT and re.search(
+            r"#\s*(?:type|pyright|mypy|ty)\s*:\s*ignore\b", token.string, re.IGNORECASE
+        ):
+            _add(token.start[0], token.start[1] + 1, "禁止忽略类型检查错误")
 
     if rel.startswith("software/ui/"):
         for node in ast.walk(tree):

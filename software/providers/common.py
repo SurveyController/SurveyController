@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
 
 from surveycore.providers.common import (
     SUPPORTED_SURVEY_PROVIDERS,
@@ -39,7 +38,7 @@ __all__ = [
 ]
 
 
-def normalize_survey_provider(value: Any, default: str = SURVEY_PROVIDER_WJX) -> str:
+def normalize_survey_provider(value: object, default: str = SURVEY_PROVIDER_WJX) -> str:
     try:
         provider = str(value or "").strip().lower()
     except Exception:

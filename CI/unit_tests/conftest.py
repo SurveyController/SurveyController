@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import os
 import threading
+from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from PySide6.QtCore import QMimeData, QObject, Signal
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtWidgets import QApplication
+from surveycore.providers.contracts import SurveyQuestionMeta
+
+from CI.unit_tests._types import JsonValue
 
 
 def pytest_configure() -> None:
@@ -100,12 +103,12 @@ def patch_attrs(monkeypatch: pytest.MonkeyPatch):
 @pytest.fixture
 def make_runtime_state():
     def factory(
-        questions_metadata: dict[Any, Any] | None = None,
-        question_config_index_map: dict[Any, Any] | None = None,
+        questions_metadata: dict[int, SurveyQuestionMeta] | None = None,
+        question_config_index_map: dict[int, tuple[str, int]] | None = None,
         *,
-        config_defaults: dict[str, Any] | None = None,
-        config_overrides: dict[str, Any] | None = None,
-        base_overrides: dict[str, Any] | None = None,
+        config_defaults: dict[str, JsonValue] | None = None,
+        config_overrides: dict[str, JsonValue] | None = None,
+        base_overrides: dict[str, JsonValue] | None = None,
     ) -> SimpleNamespace:
         config_payload = {
             "questions_metadata": dict(questions_metadata or {}),
@@ -180,7 +183,11 @@ def make_gui_mock():
 
 @pytest.fixture
 def make_callable_mock():
-    def factory(*, return_value: Any = None, side_effect: Any = None) -> MagicMock:
+    def factory(
+        *,
+        return_value: JsonValue = None,
+        side_effect: BaseException | Callable[..., object] | None = None,
+    ) -> MagicMock:
         mock = MagicMock()
         if side_effect is not None:
             mock.side_effect = side_effect

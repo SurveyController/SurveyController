@@ -4,7 +4,6 @@ import logging
 import queue
 import threading
 from collections.abc import Callable
-from typing import Any
 
 from PySide6.QtCore import QCoreApplication
 
@@ -14,7 +13,7 @@ class UiDispatchError(RuntimeError):
 
 
 class _QueuedCallback:
-    def __init__(self, callback: Callable[[], Any]) -> None:
+    def __init__(self, callback: Callable[[], None]) -> None:
         self.callback = callback
         self.cancelled = False
 
@@ -24,9 +23,9 @@ class _QueuedCallback:
 
 
 class UiCallbackDispatcher:
-    def __init__(self, emit_signal: Callable[[], Any]) -> None:
+    def __init__(self, emit_signal: Callable[[], None]) -> None:
         self._emit_signal = emit_signal
-        self._queue: queue.Queue[Callable[[], Any]] = queue.Queue()
+        self._queue: queue.Queue[Callable[[], None]] = queue.Queue()
 
     def drain(self) -> None:
         while True:
@@ -40,7 +39,7 @@ class UiCallbackDispatcher:
                 except Exception:
                     logging.info("执行 UI 回调失败", exc_info=True)
 
-    def enqueue(self, callback: Callable[[], Any]) -> bool:
+    def enqueue(self, callback: Callable[[], None]) -> bool:
         queued = _QueuedCallback(callback)
         try:
             self._queue.put_nowait(queued)
@@ -51,7 +50,7 @@ class UiCallbackDispatcher:
             logging.warning("UI 回调入队失败", exc_info=True)
             return False
 
-    def dispatch_async(self, callback: Callable[[], Any]) -> None:
+    def dispatch_async(self, callback: Callable[[], None]) -> None:
         if not callable(callback):
             return
         if (

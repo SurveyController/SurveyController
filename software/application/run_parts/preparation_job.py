@@ -4,7 +4,6 @@ import logging
 import threading
 from collections.abc import Callable
 from functools import partial
-from typing import Any
 
 from software.core.config.schema import RuntimeConfig
 from software.core.engine.execution_artifacts import (
@@ -21,7 +20,7 @@ class PreparationJob:
         config: RuntimeConfig,
         fallback_survey_title: str,
         stop_signal: threading.Event,
-        dispatch: Callable[[Callable[[], Any]], None],
+        dispatch: Callable[[Callable[[], None]], None],
         on_prepared: Callable[[PreparedExecutionArtifacts], None],
         on_failed: Callable[[str], None],
     ) -> None:

@@ -4,13 +4,13 @@ import logging
 import threading
 import time
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from software.application.run_service import RunApplicationService
 
 
-def collect_unique_threads(candidates: Iterable[Any]) -> list[threading.Thread]:
+def collect_unique_threads(candidates: Iterable[object]) -> list[threading.Thread]:
     return list({id(c): c for c in candidates if isinstance(c, threading.Thread)}.values())
 
 

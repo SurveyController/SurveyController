@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TypeGuard
 
+import pytest
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
 
+from CI.unit_tests._types import JsonValue
 from software.core.task import ExecutionConfig, ExecutionState
 from wjx.provider import http_runtime as wjx_http
 
@@ -14,10 +16,10 @@ class _FakeResponse:
         self,
         *,
         text: str = "success",
-        payload: Any = None,
+        payload: JsonValue | Exception = None,
         url: str = "https://wj.qq.com/api/demo",
         headers: dict[str, str] | None = None,
-        history: list[Any] | None = None,
+        history: list[JsonValue] | None = None,
         should_raise: Exception | None = None,
     ) -> None:
         self.text = text
@@ -31,29 +33,33 @@ class _FakeResponse:
         if self._should_raise is not None:
             raise self._should_raise
 
-    def json(self):
+    def json(self) -> JsonValue:
         if isinstance(self._payload, Exception):
             raise self._payload
-        return self._payload
+        if is_json_value(self._payload):
+            return self._payload
+        raise TypeError("invalid JSON payload")
 
 
-def _async_result(value):
-    async def _runner(*_args, **_kwargs):
+def _async_result[T](value: T):
+    async def _runner(*_args: object, **_kwargs: object) -> T:
         return value
 
     return _runner
 
 
 def setup_wjx_runtime_harness(
-    monkeypatch: Any,
+    monkeypatch: pytest.MonkeyPatch,
     *,
     page_html: str = "<html><body></body></html>",
     response_text: str = "success",
     questions_metadata: dict[int, SurveyQuestionMeta] | None = None,
-    **config_kwargs: Any,
-) -> tuple[ExecutionConfig, ExecutionState, dict[str, Any], dict[str, Any]]:
+    random_proxy_ip_enabled: bool = False,
+) -> tuple[ExecutionConfig, ExecutionState, dict[str, JsonValue], dict[str, JsonValue]]:
     config = ExecutionConfig(
-        url="https://www.wjx.cn/vm/demo.aspx", survey_provider="wjx", **config_kwargs
+        url="https://www.wjx.cn/vm/demo.aspx",
+        survey_provider="wjx",
+        random_proxy_ip_enabled=random_proxy_ip_enabled,
     )
     config.questions_metadata = (
         questions_metadata
@@ -65,19 +71,19 @@ def setup_wjx_runtime_harness(
         }
     )
     state = ExecutionState(config=config)
-    captured: dict[str, Any] = {}
-    load_kwargs: dict[str, Any] = {}
+    captured: dict[str, JsonValue] = {}
+    load_kwargs: dict[str, JsonValue] = {}
 
-    async def fake_load(*_args, **kwargs):
+    async def fake_load(*_args: object, **kwargs: JsonValue) -> str:
         load_kwargs.update(kwargs)
         return page_html
 
-    async def fake_build_action(*_args, **_kwargs):
+    async def fake_build_action(*_args: object, **_kwargs: object) -> AnswerAction:
         return AnswerAction(
             question_num=1, kind="choice", selected_indices=(0,), record_type="single"
         )
 
-    async def fake_post(*_args, **kwargs):
+    async def fake_post(*_args: object, **kwargs: JsonValue) -> _FakeResponse:
         captured.update(kwargs)
         return _FakeResponse(text=response_text)
 
@@ -85,3 +91,15 @@ def setup_wjx_runtime_harness(
     monkeypatch.setattr(wjx_http, "build_answer_action", fake_build_action)
     monkeypatch.setattr(wjx_http.http_client, "apost", fake_post)
     return config, state, captured, load_kwargs
+
+
+def is_json_value(value: object) -> TypeGuard[JsonValue]:
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return True
+    if isinstance(value, list):
+        return all(is_json_value(item) for item in value)
+    if isinstance(value, dict):
+        return all(
+            isinstance(key, str) and is_json_value(item) for key, item in value.items()
+        )
+    return False

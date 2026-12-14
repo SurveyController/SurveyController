@@ -1,6 +1,5 @@
-from typing import Any
-
 from surveycore.core.psychometrics.ordinal_options import infer_ordinal_option_mapping
+from surveycore.core.questions.config import QuestionEntry
 
 PSYCHO_SUPPORTED_TYPES = {"scale", "score", "dropdown", "matrix"}
 
@@ -36,8 +35,10 @@ def build_bias_weights(option_count: int, bias: str) -> list[float]:
     return [round(v / max_val * 100) for v in raw]
 
 
-def entry_supports_psycho_presets(entry: Any, option_texts: list[str] | None = None) -> bool:
-    question_type = str(getattr(entry, "question_type", "") or "").strip().lower()
+def entry_supports_psycho_presets(
+    entry: QuestionEntry, option_texts: list[str] | None = None
+) -> bool:
+    question_type = entry.question_type.strip().lower()
     if question_type in PSYCHO_SUPPORTED_TYPES:
         return True
     if question_type != "single":

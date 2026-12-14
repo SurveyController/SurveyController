@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Iterable, MutableMapping
+from collections.abc import Iterable, Mapping, MutableMapping
 from dataclasses import fields
-from typing import Any
 
 from surveycore.core.psychometrics.psychometric import normalize_target_alpha
 from surveycore.core.questions.config import QuestionEntry
@@ -21,6 +20,7 @@ from surveycore.core.reverse_fill import (
     REVERSE_FILL_FORMAT_WJX_TEXT,
 )
 from surveycore.core.user_agent import UserAgentProfile
+from surveycore.models import OptionFillText
 from surveycore.providers.contracts import (
     SurveyQuestionMeta,
     clone_survey_question_metas,
@@ -30,7 +30,7 @@ from surveycore.providers.contracts import (
 
 from software.core.config.answer_datetime_window import normalize_answer_datetime_window
 from software.core.config.schema import CONFIG_SCHEMA_VERSION, RuntimeConfig
-from software.core.config.user_agents import select_user_agent_from_ratios
+from software.core.config.user_agents import UserAgentRandomSource, select_user_agent_from_ratios
 from software.logging.log_utils import log_suppressed_exception
 from software.providers.common import (
     SURVEY_PROVIDER_WJX,
@@ -191,8 +191,10 @@ def set_question_id(question: object, stable_id: str) -> None:
         object.__setattr__(question, "question_id", stable_id)
 
 
-def _coerce_int(value: Any, default: int = 0) -> int:
+def _coerce_int(value: object, default: int = 0) -> int:
     try:
+        if not isinstance(value, (str, int, float, bytes)):
+            return default
         return int(value)
     except TypeError, ValueError, OverflowError:
         return default
@@ -210,7 +212,7 @@ def _normalize_user_agent_ratios(
 
 
 def _select_user_agent_from_ratios(
-    ratios: dict[str, int], *, rng: Any = None
+    ratios: dict[str, int], *, rng: UserAgentRandomSource | None = None
 ) -> UserAgentProfile | None:
     return select_user_agent_from_ratios(ratios, rng=rng)
 
@@ -244,12 +246,14 @@ def _legacy_answer_duration_to_range(value: int) -> tuple[int, int]:
     return low, min(MAX_ANSWER_DURATION_SECONDS, max(low, round(normalized * 1.1)))
 
 
-def normalize_answer_duration_range(value: Any) -> tuple[int, int]:
+def normalize_answer_duration_range(value: object) -> tuple[int, int]:
     if value in (None, "", []):
         return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
     try:
         if isinstance(value, (list, tuple)):
             if len(value) >= 2:
+                if not all(isinstance(part, (str, int, float, bytes)) for part in value[:2]):
+                    return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
                 low = min(MAX_ANSWER_DURATION_SECONDS, max(0, int(value[0])))
                 high = min(MAX_ANSWER_DURATION_SECONDS, max(low, int(value[1])))
                 if low == 0 and high == 0:
@@ -260,7 +264,9 @@ def normalize_answer_duration_range(value: Any) -> tuple[int, int]:
                 if len(value) == 1
                 else DEFAULT_ANSWER_DURATION_RANGE_SECONDS
             )
-        return _legacy_answer_duration_to_range(int(value))
+        if isinstance(value, (str, int, float, bytes)):
+            return _legacy_answer_duration_to_range(int(value))
+        return DEFAULT_ANSWER_DURATION_RANGE_SECONDS
     except (TypeError, ValueError, OverflowError) as exc:
         log_suppressed_exception(
             "normalize_answer_duration_range failure", exc, level=logging.WARNING
@@ -282,16 +288,18 @@ def _normalize_dimension_groups(raw: object) -> list[str]:
     return list(dict.fromkeys(n for item in raw if (n := _normalize_dimension_value(item))))
 
 
-def _resolve_entry_probabilities(probabilities: Any, custom_weights: Any, mode: str | None) -> Any:
+def _resolve_entry_probabilities(
+    probabilities: object, custom_weights: object, mode: str | None
+) -> object:
     if mode == "custom" and isinstance(custom_weights, list) and custom_weights:
         return custom_weights
     return resolve_prob_config(probabilities, custom_weights, prefer_custom=mode == "custom")
 
 
-def serialize_question_entry(entry: Any) -> dict[str, Any]:
+def serialize_question_entry(entry: QuestionEntry) -> dict[str, object]:
     mode = getattr(entry, "distribution_mode", None)
     raw_provider = getattr(entry, "survey_provider", None)
-    out: dict[str, Any] = {name: getattr(entry, name) for name in _ENTRY_DIRECT_FIELDS}
+    out: dict[str, object] = {name: getattr(entry, name) for name in _ENTRY_DIRECT_FIELDS}
     out.update(
         {
             "probabilities": _resolve_entry_probabilities(
@@ -329,15 +337,51 @@ def serialize_question_entry(entry: Any) -> dict[str, Any]:
     return out
 
 
-def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
+def deserialize_question_entry(data: dict[str, object]) -> QuestionEntry:
     if unknown_keys := set(data or {}) - _QUESTION_ENTRY_FIELDS:
         logging.warning("忽略题目配置中的未知字段：%s", ", ".join(sorted(unknown_keys)))
-    mode_raw = data.get("distribution_mode") or "random"
+    mode_value = data.get("distribution_mode")
+    mode_raw = mode_value if isinstance(mode_value, str) else "random"
     custom_weights = data.get("custom_weights")
-    option_fill_texts = data.get("option_fill_texts")
+    raw_option_fill_texts = data.get("option_fill_texts")
+    option_fill_texts: list[OptionFillText] | None = (
+        raw_option_fill_texts
+        if isinstance(raw_option_fill_texts, list)
+        and all(item is None or isinstance(item, (str, list)) for item in raw_option_fill_texts)
+        else None
+    )
     validate_option_fill_texts(option_fill_texts)
+    probability_input = data.get("probabilities")
+    probability_input = (
+        probability_input
+        if isinstance(probability_input, (int, list))
+        else None
+    )
+    custom_weights = (
+        custom_weights if isinstance(custom_weights, (list, type(None))) else None
+    )
+    if isinstance(probability_input, list):
+        if all(isinstance(item, (int, float)) for item in probability_input):
+            probability_input = [float(item) for item in probability_input]
+        elif all(
+            isinstance(item, list) and all(isinstance(part, (int, float)) for part in item)
+            for item in probability_input
+        ):
+            probability_input = [[float(part) for part in item] for item in probability_input]
+        else:
+            probability_input = None
+    if isinstance(custom_weights, list):
+        if all(isinstance(item, (int, float)) for item in custom_weights):
+            custom_weights = [float(item) for item in custom_weights]
+        elif all(
+            isinstance(item, list) and all(isinstance(part, (int, float)) for part in item)
+            for item in custom_weights
+        ):
+            custom_weights = [[float(part) for part in item] for item in custom_weights]
+        else:
+            custom_weights = None
     probabilities = resolve_prob_config(
-        data.get("probabilities"), custom_weights, prefer_custom=mode_raw == "custom"
+        probability_input, custom_weights, prefer_custom=mode_raw == "custom"
     )
     if (
         mode_raw == "custom"
@@ -347,15 +391,15 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
         custom_weights = list(probabilities)
     bias = str(data.get("psycho_bias") or "custom")
     entry = QuestionEntry(
-        question_type=data.get("question_type") or "text",
+        question_type=(data.get("question_type") if isinstance(data.get("question_type"), str) else "text"),
         probabilities=probabilities,
-        texts=data.get("texts"),
+        texts=[item for item in data["texts"] if isinstance(item, str)] if isinstance(data.get("texts"), list) else None,
         rows=_coerce_int(data.get("rows"), 1),
         option_count=_coerce_int(data.get("option_count"), 0),
         distribution_mode=mode_raw,
-        custom_weights=custom_weights,
-        question_num=data.get("question_num"),
-        question_title=data.get("question_title"),
+        custom_weights=custom_weights if isinstance(custom_weights, list) else None,
+        question_num=data.get("question_num") if isinstance(data.get("question_num"), int) else None,
+        question_title=data.get("question_title") if isinstance(data.get("question_title"), str) else None,
         survey_provider=normalize_survey_provider(
             data.get("survey_provider"), default=SURVEY_PROVIDER_WJX
         ),
@@ -373,11 +417,11 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
         ),
         text_random_mode=str(data.get("text_random_mode") or "none"),
         text_random_int_range=_normalize_random_int_range(data.get("text_random_int_range")),
-        option_fill_texts=option_fill_texts,
-        fillable_option_indices=data.get("fillable_option_indices"),
-        attached_option_selects=list(data.get("attached_option_selects") or []),
+        option_fill_texts=option_fill_texts if isinstance(option_fill_texts, list) else None,
+        fillable_option_indices=[item for item in data["fillable_option_indices"] if isinstance(item, int)] if isinstance(data.get("fillable_option_indices"), list) else None,
+        attached_option_selects=[item for item in data["attached_option_selects"] if isinstance(item, dict)] if isinstance(data.get("attached_option_selects"), list) else [],
         is_location=normalize_bool(data.get("is_location")),
-        location_parts=list(data.get("location_parts") or []),
+        location_parts=[item for item in data["location_parts"] if isinstance(item, str)] if isinstance(data.get("location_parts"), list) else [],
         dimension=_normalize_dimension_value(data.get("dimension")),
         psycho_bias=bias if bias in ("left", "center", "right") else "custom",
     )
@@ -386,7 +430,7 @@ def deserialize_question_entry(data: dict[str, Any]) -> QuestionEntry:
     return entry
 
 
-def _clone_plain(value: Any) -> Any:
+def _clone_plain(value: object) -> object:
     if value is None or type(value) in (int, float, str, bool):
         return value
     if type(value) is list:
@@ -404,15 +448,17 @@ def _clone_question_entry(entry: QuestionEntry) -> QuestionEntry:
     cloned = copy.deepcopy(entry)
     mode_raw = entry.distribution_mode or "random"
     cloned.distribution_mode = mode_raw
-    cloned.probabilities = _clone_plain(
-        _resolve_entry_probabilities(entry.probabilities, entry.custom_weights, mode_raw)
-    )
+    probabilities = _resolve_entry_probabilities(entry.probabilities, entry.custom_weights, mode_raw)
+    if isinstance(probabilities, list):
+        cloned.probabilities = copy.deepcopy(probabilities)
+    elif isinstance(probabilities, int) or probabilities is None:
+        cloned.probabilities = probabilities
     if (
         mode_raw == "custom"
         and (cloned.custom_weights is None or cloned.custom_weights == [])
         and isinstance(cloned.probabilities, list)
     ):
-        cloned.custom_weights = _clone_plain(cloned.probabilities)
+        cloned.custom_weights = copy.deepcopy(cloned.probabilities)
     if not entry.survey_provider:
         cloned.survey_provider = SURVEY_PROVIDER_WJX
     return cloned
@@ -429,8 +475,8 @@ def _clone_survey_question_meta(
     return cloned
 
 
-def _fast_serialize_question_meta(question: SurveyQuestionMeta) -> dict[str, Any]:
-    out: dict[str, Any] = {
+def _fast_serialize_question_meta(question: SurveyQuestionMeta) -> dict[str, object]:
+    out: dict[str, object] = {
         "num": int(question.num),
         "type_code": question.type_code or "0",
         "logic_parse_status": question.logic_parse_status or "unknown",
@@ -466,14 +512,18 @@ def clone_question_entries(entries: Iterable[QuestionEntry] | None) -> list[Ques
 
 
 def clone_questions_info(
-    questions: Any, *, default_provider: str = SURVEY_PROVIDER_WJX
+    questions: Iterable[SurveyQuestionMeta | Mapping[str, object]] | None,
+    *,
+    default_provider: str = SURVEY_PROVIDER_WJX,
 ) -> list[SurveyQuestionMeta]:
     if not questions:
         return []
     source = list(questions)
     if all(isinstance(item, SurveyQuestionMeta) for item in source):
         return [
-            _clone_survey_question_meta(item, default_provider=default_provider) for item in source
+            _clone_survey_question_meta(item, default_provider=default_provider)
+            for item in source
+            if isinstance(item, SurveyQuestionMeta)
         ]
     cloned = clone_survey_question_metas(source, default_provider=default_provider)
     for source_item, cloned_item in zip(source, cloned, strict=False):
@@ -482,7 +532,7 @@ def clone_questions_info(
     return cloned
 
 
-def _clone_runtime_containers(config: RuntimeConfig) -> dict[str, Any]:
+def _clone_runtime_containers(config: RuntimeConfig) -> dict[str, object]:
     return {
         "answer_rules": _clone_plain(config.answer_rules) if config.answer_rules else [],
         "scheduled_prefill_rules": _clone_plain(config.scheduled_prefill_rules)
@@ -498,7 +548,7 @@ def build_runtime_config_snapshot(
     config: RuntimeConfig,
     *,
     question_entries: Iterable[QuestionEntry] | None = None,
-    questions_info: Any = None,
+    questions_info: Iterable[SurveyQuestionMeta | Mapping[str, object]] | None = None,
 ) -> RuntimeConfig:
     snapshot = copy.copy(config)
     default_provider = normalize_survey_provider(
@@ -547,7 +597,7 @@ def normalize_submit_interval(value: object) -> tuple[int, int]:
     return 0, 0
 
 
-def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
+def normalize_runtime_config_payload(raw: dict[str, object]) -> RuntimeConfig:
     source_version = _coerce_int(raw.get("schema_version"), 1)
     if source_version > CONFIG_SCHEMA_VERSION:
         raise ValueError(f"不支持的配置版本：{source_version}")
@@ -590,7 +640,10 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
     for field_name, default in _BOOL_CONFIG_SPECS:
         setattr(config, field_name, normalize_bool(raw.get(field_name, default), default))
     try:
-        config.max_submit_attempts = max(0, int(raw.get("max_submit_attempts", 0)))
+        max_attempts = raw.get("max_submit_attempts", 0)
+        if not isinstance(max_attempts, (str, int, float, bytes)):
+            raise TypeError("max_submit_attempts 必须为整数")
+        config.max_submit_attempts = max(0, int(max_attempts))
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("max_submit_attempts 必须为整数") from exc
     config.psycho_target_alpha = normalize_target_alpha(raw.get("psycho_target_alpha"))
@@ -626,7 +679,7 @@ def normalize_runtime_config_payload(raw: dict[str, Any]) -> RuntimeConfig:
     return config
 
 
-def _load_ai_settings(config: RuntimeConfig, raw: dict[str, Any]) -> None:
+def _load_ai_settings(config: RuntimeConfig, raw: dict[str, object]) -> None:
     has_ai_keys = any(key in raw for key in _AI_SETTING_KEYS)
     mode = str(raw.get("ai_config_mode") or ("override" if has_ai_keys else "inherit"))
     config.ai_config_mode = mode if mode in {"inherit", "override"} else "inherit"
@@ -643,9 +696,12 @@ def _load_ai_settings(config: RuntimeConfig, raw: dict[str, Any]) -> None:
             setattr(config, field_name, str(raw.get(field_name) or default))
 
 
-def _load_questions(config: RuntimeConfig, raw: dict[str, Any]) -> None:
+def _load_questions(config: RuntimeConfig, raw: dict[str, object]) -> None:
     config.question_entries = []
-    for item in raw.get("question_entries") or []:
+    raw_entries = raw.get("question_entries")
+    for item in raw_entries if isinstance(raw_entries, list) else []:
+        if not isinstance(item, dict):
+            raise ValueError("question_entries 必须由对象组成")
         entry = deserialize_question_entry(item)
         if (
             config.survey_provider != SURVEY_PROVIDER_WJX
@@ -679,8 +735,8 @@ def _load_questions(config: RuntimeConfig, raw: dict[str, Any]) -> None:
 
 def serialize_runtime_config(
     config: RuntimeConfig, *, include_secrets: bool = False
-) -> dict[str, Any]:
-    payload: dict[str, Any] = {
+) -> dict[str, object]:
+    payload: dict[str, object] = {
         name: getattr(config, name) for name in _RUNTIME_CONFIG_SCALAR_FIELDS
     }
     payload.update(_clone_runtime_containers(config))
@@ -703,5 +759,5 @@ def serialize_runtime_config(
     return payload
 
 
-def deserialize_runtime_config(payload: dict[str, Any]) -> RuntimeConfig:
+def deserialize_runtime_config(payload: dict[str, object]) -> RuntimeConfig:
     return normalize_runtime_config_payload(payload)

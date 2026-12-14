@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from software.core.config.answer_datetime_window import normalize_answer_datetime_window
 from software.core.config.codec import (
@@ -38,8 +38,10 @@ class RuntimeSettingsState:
         self._state: dict[str, object] = {}
 
     @staticmethod
-    def normalize_value(key: str, value: Any) -> Any:
+    def normalize_value(key: str, value: object) -> object:
         if key in {"target", "threads"}:
+            if not isinstance(value, str | int | float):
+                raise TypeError(f"{key} 必须是数字")
             return max(1, int(value or 1))
         if key == "random_ip_enabled":
             return normalize_bool(value)

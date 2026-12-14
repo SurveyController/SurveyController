@@ -1,21 +1,24 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TypeGuard
 
+import pytest
+
+from CI.unit_tests._types import JsonValue
 from software.network.proxy.session import auth
 from software.network.proxy.session.models import RandomIPSession
 
 
 class FakeSettings:
     def __init__(self) -> None:
-        self.values: dict[str, Any] = {}
+        self.values: dict[str, JsonValue] = {}
         self.removed: list[str] = []
         self.synced = 0
 
-    def value(self, key: str, default: Any = None) -> Any:
+    def value(self, key: str, default: JsonValue = None) -> JsonValue:
         return self.values.get(key, default)
 
-    def setValue(self, key: str, value: Any) -> None:
+    def setValue(self, key: str, value: JsonValue) -> None:
         self.values[key] = value
 
     def remove(self, key: str) -> None:
@@ -29,7 +32,7 @@ class FakeSettings:
 class FakeJsonResponse:
     def __init__(
         self,
-        payload: Any = None,
+        payload: JsonValue | Exception = None,
         status_code: int = 200,
         *,
         headers: dict[str, str] | None = None,
@@ -40,13 +43,27 @@ class FakeJsonResponse:
         self.headers = headers or {}
         self.text = text
 
-    def json(self) -> Any:
+    def json(self) -> JsonValue:
         if isinstance(self._payload, Exception):
             raise self._payload
-        return self._payload
+        if is_json_value(self._payload):
+            return self._payload
+        raise TypeError("invalid JSON payload")
 
     def raise_for_status(self) -> None:
         return None
+
+
+def is_json_value(value: object) -> TypeGuard[JsonValue]:
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return True
+    if isinstance(value, list):
+        return all(is_json_value(item) for item in value)
+    if isinstance(value, dict):
+        return all(
+            isinstance(key, str) and is_json_value(item) for key, item in value.items()
+        )
+    return False
 
 
 def reset_auth_state(session: RandomIPSession | None = None, *, loaded: bool = True) -> None:
@@ -56,7 +73,9 @@ def reset_auth_state(session: RandomIPSession | None = None, *, loaded: bool = T
     auth._authentication_future = None
 
 
-def patch_auth_storage(monkeypatch) -> tuple[FakeSettings, dict[str, str], dict[str, str]]:
+def patch_auth_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[FakeSettings, dict[str, str], dict[str, str]]:
     settings = FakeSettings()
     access = {"value": ""}
     activation = {"value": ""}

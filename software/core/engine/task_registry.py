@@ -3,17 +3,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Coroutine
-from typing import Any
 
 
 class TaskRegistry:
     def __init__(self) -> None:
-        self._tasks: set[asyncio.Task[Any]] = set()
+        self._tasks: set[asyncio.Task[object]] = set()
         self._accepting = True
 
     def create_task[T](
         self,
-        coroutine: Coroutine[Any, Any, T],
+        coroutine: Coroutine[object, object, T],
         *,
         name: str,
     ) -> asyncio.Task[T]:
@@ -29,7 +28,7 @@ class TaskRegistry:
         task.add_done_callback(self._on_task_done)
         return task
 
-    def _on_task_done(self, task: asyncio.Task[Any]) -> None:
+    def _on_task_done(self, task: asyncio.Task[object]) -> None:
         self._tasks.discard(task)
         if task.cancelled():
             return

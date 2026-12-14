@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from software.application.run_parts.preparation_job import PreparationJob
 from software.application.runtime_port import RunRuntimePort
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from software.application.run_service import RunApplicationService
 
 
-def _safe_debug(action: Callable[[], Any], message: str) -> None:
+def _safe_debug(action: Callable[[], object], message: str) -> None:
     try:
         action()
     except Exception:
@@ -147,10 +147,6 @@ class RunLifecycleCoordinator:
         service._async_engine_client.pause_run(str(reason))
         service.runtime_port.pause_run(reason)
         service._paused_state = True
-        service._state_store.lifecycle.pause_reason = str(reason or "")
-        service._state_store.lifecycle.pause_reason_code = (
-            reason.value if isinstance(reason, PauseReason) else PauseReason.USER.value
-        )
         service.emit_status_snapshot()
 
     def resume_run(self) -> None:

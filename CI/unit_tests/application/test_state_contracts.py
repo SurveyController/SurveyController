@@ -6,9 +6,32 @@ from surveycore.providers.contracts import SurveyQuestionMeta
 
 from CI.unit_tests.application.fakes import Harness, make_parse_service
 from software.application.run_plan import prepare_run_config
-from software.application.run_state_store import RunStateStore
+from software.application.run_state_store import RunLifecycleState, RunStateStore
 from software.core.config.schema import RuntimeConfig
+from software.core.engine.run_phases import PauseReason
 from software.io.config.store import load_config, save_config
+
+pytestmark = pytest.mark.integration
+
+
+def test_lifecycle_pause_and_resume_update_reason_atomically() -> None:
+    lifecycle = RunLifecycleState()
+
+    lifecycle.pause("代理不可用", PauseReason.PROXY_UNAVAILABLE.value)
+
+    assert (lifecycle.paused, lifecycle.pause_reason, lifecycle.pause_reason_code) == (
+        True,
+        "代理不可用",
+        "proxy_unavailable",
+    )
+
+    lifecycle.resume()
+
+    assert (lifecycle.paused, lifecycle.pause_reason, lifecycle.pause_reason_code) == (
+        False,
+        "",
+        "",
+    )
 
 
 def test_run_limits_and_flags_survive_storage_and_preparation(tmp_path):

@@ -20,6 +20,8 @@ from software.providers.contracts import (
     ProviderSubmissionResult,
 )
 
+pytestmark = [pytest.mark.integration, pytest.mark.e2e]
+
 
 class _LocalStubServer:
     def __init__(self, *, fail_all: bool = False) -> None:

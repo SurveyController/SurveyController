@@ -4,7 +4,7 @@ import logging
 import math
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from software.application.events import event_payload
 from software.core.task import ExecutionState
@@ -97,7 +97,7 @@ def publish_runtime_snapshot(service: RunApplicationService, *, emit: bool = Tru
     consecutive_failures = int(getattr(ctx, "cur_fail", 0) or 0)
     device_quota_fail_count = int(getattr(ctx, "device_quota_fail_count", 0) or 0)
     terminal_category = terminal_failure_reason = terminal_message = ""
-    thread_rows: list[dict[str, Any]] = []
+    thread_rows: list[dict[str, object]] = []
     num_threads = per_thread_target = 0
 
     if ctx is not None:

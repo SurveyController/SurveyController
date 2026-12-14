@@ -3,23 +3,29 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
-from typing import Any, cast
+from typing import TypedDict, Unpack
 
+from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyDefinition, SurveyQuestionMeta
 from surveycore.providers.errors import SurveyNotOpenError, SurveyStoppedError
 
 import software.application.scheduled_submit_service as scheduled_submit_module
 from CI.unit_tests.application.fakes import make_parse_fail, make_parse_ok, make_parse_service
+from software.application.events import ApplicationEvent
 from software.application.run_state_store import RunStateStore
 from software.application.scheduled_submit_service import ScheduledSubmitService
 from software.core.config.schema import RuntimeConfig
+from software.core.engine.runtime_control_port import RuntimeControlPort
 from software.core.scheduled_ai_review import (
     ScheduledAIReviewAnswer,
     ScheduledAIReviewIssue,
     ScheduledAIReviewResult,
 )
+from software.core.scheduled_prefill import ScheduledPrefillMatchReport
+from software.core.task import ExecutionConfig, ExecutionState
 from software.providers.contracts import ProviderParseResult
 
 _BEIJING_TIME = timezone(timedelta(hours=8))
@@ -30,6 +36,7 @@ class _SequenceParseEngine:
     def __init__(self, outcomes: list[ProviderParseResult]) -> None:
         self._outcomes = list(outcomes)
         self.calls: list[str] = []
+        self.thread: threading.Thread | None = None
 
     def parse_survey(self, url: str) -> Future[ProviderParseResult]:
         self.calls.append(url)
@@ -38,6 +45,41 @@ class _SequenceParseEngine:
         self._last_outcome = outcome
         future.set_result(outcome)
         return future
+
+    def start_run(
+        self,
+        config: ExecutionConfig,
+        state: ExecutionState,
+        *,
+        runtime_bridge: RuntimeControlPort | None = None,
+    ) -> Future[object]:
+        raise AssertionError("Unexpected run start")
+
+    def stop_run(self) -> None:
+        raise AssertionError("Unexpected run stop")
+
+    def pause_run(self, reason: str = "") -> None:
+        raise AssertionError("Unexpected run pause")
+
+    def resume_run(self) -> None:
+        raise AssertionError("Unexpected run resume")
+
+    def submit_ui_task[T](
+        self, task_name: str, coro_factory: Callable[[], Coroutine[object, object, T]]
+    ) -> Future[T]:
+        raise AssertionError("Unexpected UI task")
+
+    def shutdown(self, *, timeout: float = 5.0) -> None:
+        raise AssertionError("Unexpected engine shutdown")
+
+
+class _ReviewCall(TypedDict):
+    survey_title: str
+    questions_info: list[SurveyQuestionMeta]
+    entries: list[QuestionEntry]
+    report: ScheduledPrefillMatchReport
+    rules: list[dict[str, str]]
+    base_config: RuntimeConfig
 
 
 def _make_definition(
@@ -62,19 +104,19 @@ def _setup_scheduled(
     outcomes: list[ProviderParseResult],
     *,
     watch_event: str | None = None,
-    dispatch_async: Any = None,
-    ai_reviewer: Any = None,
+    dispatch_async: Callable[[Callable[[], None]], None] | None = None,
+    ai_reviewer: Callable[..., ScheduledAIReviewResult] | None = None,
     probe_timeout: float | None = None,
 ):
     engine = _SequenceParseEngine(outcomes)
     store = RunStateStore()
     started_configs: list[RuntimeConfig] = []
-    events: list[dict[str, Any]] = []
+    events: list[dict[str, object]] = []
     started_ev = threading.Event()
     watched_ev = threading.Event()
 
-    def _emit(ev: Any) -> None:
-        payload = ev.to_dict() if hasattr(ev, "to_dict") else dict(ev)
+    def _emit(ev: ApplicationEvent) -> None:
+        payload = ev.to_dict()
         events.append(payload)
         if watch_event and payload.get("type") == watch_event:
             watched_ev.set()
@@ -83,22 +125,19 @@ def _setup_scheduled(
         started_configs.append(cfg)
         started_ev.set()
 
-    kwargs: dict[str, Any] = {
-        "async_engine_client": cast(Any, engine),
-        "state_store": store,
-        "start_run_callback": _on_start,
-        "emit_event": _emit,
-        "dispatch_async": dispatch_async or (lambda cb: cb()),
-        "lead_probe_seconds": 1.5 if probe_timeout else 1.0,
-        "probe_interval_seconds": 0.05,
-        "wait_tick_seconds": 0.05,
-    }
-    if ai_reviewer is not None:
-        kwargs["ai_reviewer"] = ai_reviewer
-    if probe_timeout is not None:
-        kwargs["probe_timeout_after_open_seconds"] = probe_timeout
     return (
-        ScheduledSubmitService(**kwargs),
+        ScheduledSubmitService(
+            async_engine_client=engine,
+            state_store=store,
+            start_run_callback=_on_start,
+            emit_event=_emit,
+            dispatch_async=dispatch_async or (lambda cb: cb()),
+            lead_probe_seconds=1.5 if probe_timeout else 1.0,
+            probe_interval_seconds=0.05,
+            wait_tick_seconds=0.05,
+            probe_timeout_after_open_seconds=probe_timeout or 120.0,
+            ai_reviewer=ai_reviewer,
+        ),
         store,
         engine,
         started_configs,
@@ -131,7 +170,7 @@ def test_parse_service_distinguishes_not_open_from_stopped():
     engine = _SequenceParseEngine(
         [make_parse_fail(not_open_exc), make_parse_fail(SurveyStoppedError("问卷已停止，无法作答"))]
     )
-    service, store, _ = make_parse_service(cast(Any, engine))
+    service, store, _ = make_parse_service(engine)
 
     service.parse_survey(_DEMO_URL)
     snap = store.get_survey_snapshot()
@@ -177,7 +216,7 @@ def test_scheduled_submit_cancel_stops_waiting_cleanly():
     assert _start_default(service, opens_at, [{"keyword": "姓名", "answer": "张三"}]) is True
     assert service.active is True
     waiting_text = str(
-        cast(dict[str, Any], store.get_runtime_snapshot())["scheduled"]["status_text"]
+        store.get_runtime_snapshot()["scheduled"]["status_text"]
     )
     assert waiting_text.startswith("距离开放 ")
     assert "微信" not in waiting_text
@@ -186,7 +225,7 @@ def test_scheduled_submit_cancel_stops_waiting_cleanly():
     assert service.active is False
     time.sleep(0.08)
     assert started_configs == []
-    snap = cast(dict[str, Any], store.get_runtime_snapshot())
+    snap = store.get_runtime_snapshot()
     assert snap["running"] is False
     assert snap["terminal_stop"]["category"] == "user_stopped"
 
@@ -195,7 +234,7 @@ def test_parse_service_non_wjx_not_open_does_not_enter_wjx_scheduled_flow():
     opens_at = datetime.now(_BEIJING_TIME) + timedelta(minutes=10)
     exc = SurveyNotOpenError("该问卷暂未开放，无法解析", opens_at=opens_at)
     service, store, _ = make_parse_service(
-        cast(Any, _SequenceParseEngine([make_parse_fail(exc, provider="qq")]))
+        _SequenceParseEngine([make_parse_fail(exc, provider="qq")])
     )
     service.parse_survey("https://wj.qq.com/s2/123456/abcd/")
     snap = store.get_survey_snapshot()
@@ -207,13 +246,12 @@ def test_parse_service_non_wjx_not_open_does_not_enter_wjx_scheduled_flow():
 
 def test_scheduled_submit_cancel_before_queued_handoff_prevents_start():
     opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
-    queued: list[Any] = []
+    queued: list[Callable[[], None]] = []
     handoff_queued = threading.Event()
 
-    def _queue(cb: Any) -> None:
+    def _queue(cb: Callable[[], None]) -> None:
         queued.append(cb)
-        if getattr(cb, "__name__", "") == "_handoff_to_run_service":
-            handoff_queued.set()
+        handoff_queued.set()
 
     service, store, _, started_configs, _, _, _ = _setup_scheduled(
         [make_parse_ok(_make_definition())], dispatch_async=_queue
@@ -230,7 +268,7 @@ def test_scheduled_submit_cancel_before_queued_handoff_prevents_start():
     for cb in queued:
         cb()
     assert started_configs == []
-    snap = cast(dict[str, Any], store.get_runtime_snapshot())
+    snap = store.get_runtime_snapshot()
     assert snap["running"] is False
     assert snap["terminal_stop"]["category"] == "user_stopped"
 
@@ -277,13 +315,13 @@ def test_scheduled_submit_returns_to_waiting_when_open_time_postponed(monkeypatc
     assert _start_default(service, initial_opens_at, [])
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
-        snap = cast(dict[str, Any], store.get_runtime_snapshot())
+        snap = store.get_runtime_snapshot()
         if len(engine.calls) >= 1 and snap["scheduled"]["stage"] == "waiting":
             break
         time.sleep(0.02)
     clock["now"] = 1130.0
     time.sleep(0.12)
-    snap = cast(dict[str, Any], store.get_runtime_snapshot())
+    snap = store.get_runtime_snapshot()
     assert len(engine.calls) == 1
     assert snap["scheduled"]["stage"] == "waiting"
     assert snap["scheduled"]["opens_at"] == postponed_opens_at.isoformat()
@@ -335,7 +373,7 @@ def test_scheduled_submit_pauses_for_manual_completion_and_submits_after_fill():
     assert manual_ev.wait(timeout=3.0)
     assert started_configs == []
     assert service.active is True
-    snap = cast(dict[str, Any], store.get_runtime_snapshot())
+    snap = store.get_runtime_snapshot()
     assert snap["scheduled"]["stage"] == "manual_completion"
     assert snap["paused"] is True
     assert any(
@@ -395,9 +433,9 @@ def test_scheduled_submit_manual_completion_deducts_elapsed_answer_duration(monk
 
 def test_scheduled_submit_ai_review_fills_unmatched_and_submits_without_manual_prompt():
     opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
-    review_calls: list[dict[str, Any]] = []
+    review_calls: list[_ReviewCall] = []
 
-    def fake_reviewer(**kwargs: Any) -> ScheduledAIReviewResult:
+    def fake_reviewer(**kwargs: Unpack[_ReviewCall]) -> ScheduledAIReviewResult:
         review_calls.append(kwargs)
         return ScheduledAIReviewResult(
             approved=True,

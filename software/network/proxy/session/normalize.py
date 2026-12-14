@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
-from typing import Any
 
 from .models import RandomIPAuthError, RandomIPSession
 
 
-def _to_non_negative_int(value: Any, default: int = 0) -> int:
+def _to_non_negative_int(value: object, default: int = 0) -> int:
+    if not isinstance(value, (str, int, float, Decimal)):
+        return max(0, default)
     try:
         return max(0, int(value))
-    except Exception:
-        return max(0, int(default))
+    except (TypeError, ValueError, OverflowError):
+        return max(0, default)
 
 
-def _to_decimal(value: Any) -> Decimal | None:
+def _to_decimal(value: object) -> Decimal | None:
     if isinstance(value, Decimal):
         parsed = value
     else:
@@ -26,21 +28,21 @@ def _to_decimal(value: Any) -> Decimal | None:
     return parsed if parsed is not None and parsed.is_finite() else None
 
 
-def _to_non_negative_quota(value: Any, default: float = 0.0) -> float:
+def _to_non_negative_quota(value: object, default: float = 0.0) -> float:
     parsed = _to_decimal(value)
     if parsed is None:
         parsed = _to_decimal(default) or Decimal("0")
     return 0.0 if parsed < 0 else float(parsed)
 
 
-def _to_optional_non_negative_quota(value: Any) -> float | None:
+def _to_optional_non_negative_quota(value: object) -> float | None:
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     parsed = _to_decimal(value)
     return None if (parsed is None or parsed < 0) else float(parsed)
 
 
-def format_quota_value(value: Any) -> str:
+def format_quota_value(value: object) -> str:
     parsed = _to_decimal(value)
     if parsed is None or parsed < 0:
         parsed = Decimal("0")
@@ -51,20 +53,24 @@ def format_quota_value(value: Any) -> str:
     return (text.rstrip("0").rstrip(".") if "." in text else text) or "0"
 
 
-def _is_valid_user_id(value: Any) -> bool:
+def _is_valid_user_id(value: object) -> bool:
+    if not isinstance(value, (str, int, float, Decimal)):
+        return False
     try:
         return int(value) > 0
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return False
 
 
-def _require_valid_user_id(value: Any) -> int:
+def _require_valid_user_id(value: object) -> int:
     if not _is_valid_user_id(value):
+        raise RandomIPAuthError("invalid_response:user_id_invalid")
+    if not isinstance(value, (str, int, float, Decimal)):
         raise RandomIPAuthError("invalid_response:user_id_invalid")
     return int(value)
 
 
-def _to_optional_bool(value: Any) -> bool | None:
+def _to_optional_bool(value: object) -> bool | None:
     if value is None or isinstance(value, bool):
         return value
     text = str(value).strip().lower()
@@ -80,7 +86,7 @@ def _can_trust_quota_numbers(*, total_quota: float, used_quota: float) -> bool:
 
 
 def _normalize_quota_known(
-    *, user_id: Any, total_quota: float, used_quota: float, quota_known: bool | None
+    *, user_id: object, total_quota: float, used_quota: float, quota_known: bool | None
 ) -> bool:
     if not _is_valid_user_id(user_id) or quota_known is False:
         return False
@@ -97,9 +103,9 @@ def _session_state_name(session: RandomIPSession) -> str:
 
 def _normalize_quota_state(
     *,
-    remaining_quota: Any = None,
-    total_quota: Any = None,
-    used_quota: Any = None,
+    remaining_quota: object = None,
+    total_quota: object = None,
+    used_quota: object = None,
     default_total_quota: float = 0.0,
 ) -> tuple[float, float, float]:
     has_remaining, has_used = remaining_quota is not None, used_quota is not None
@@ -116,7 +122,9 @@ def _normalize_quota_state(
     return total, total, 0.0
 
 
-def _read_payload_quota_number(data: dict[str, Any], key: str, *, log_context: str) -> float | None:
+def _read_payload_quota_number(
+    data: Mapping[str, object], key: str, *, log_context: str
+) -> float | None:
     if key not in data:
         return None
     parsed = _to_optional_non_negative_quota(data.get(key))
@@ -126,7 +134,7 @@ def _read_payload_quota_number(data: dict[str, Any], key: str, *, log_context: s
 
 
 def _resolve_quota_from_payload(
-    data: dict[str, Any], *, log_context: str
+    data: Mapping[str, object], *, log_context: str
 ) -> tuple[float, float, float]:
     remaining = _read_payload_quota_number(data, "remaining_quota", log_context=log_context)
     total = _read_payload_quota_number(data, "total_quota", log_context=log_context)
@@ -136,7 +144,7 @@ def _resolve_quota_from_payload(
     return _normalize_quota_state(remaining_quota=remaining, total_quota=total, used_quota=used)
 
 
-def _build_quota_snapshot(session: RandomIPSession) -> dict[str, Any]:
+def _build_quota_snapshot(session: RandomIPSession) -> dict[str, float | bool]:
     remaining, total, used = _normalize_quota_state(
         remaining_quota=session.remaining_quota,
         total_quota=session.total_quota,

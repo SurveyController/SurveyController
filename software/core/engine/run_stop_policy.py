@@ -4,7 +4,6 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from typing import Any
 
 from surveycore.core.engine.stop_signal import StopSignalLike
 
@@ -18,7 +17,7 @@ from software.core.engine.runtime_control_port import (
 from software.core.task import ExecutionConfig, ExecutionState
 
 
-def _safe_run(action: Callable[[], Any], error_message: str) -> None:
+def _safe_run(action: Callable[[], object], error_message: str) -> None:
     try:
         action()
     except Exception:

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, cast
 
 import pytest
+from PySide6.QtCore import QThread
+from PySide6.QtGui import QIcon
 
 import software.io.config.store as config_store
 import software.ui.shell.main_window_parts.dialogs as dialogs_mod
@@ -15,13 +16,12 @@ from software.ui.shell.main_window_parts.lifecycle import MainWindowLifecycleMix
 
 class _FakeDialogsWindow(MainWindowDialogsMixin):
     def __init__(self) -> None:
-        self._thread_token: Any = object()
-        self._async_dialog_refs: list[Any] = []
+        self._async_dialog_refs: list[FakeMessageBox] = []
         self.destroyed = FakeSignal()
         self._task_result_tray_icon = None
 
-    def thread(self):
-        return cast(Any, self._thread_token)
+    def thread(self) -> QThread:
+        return QThread.currentThread()
 
     def isVisible(self) -> bool:
         return True
@@ -29,11 +29,11 @@ class _FakeDialogsWindow(MainWindowDialogsMixin):
     def isMinimized(self) -> bool:
         return False
 
-    def window(self):
+    def window(self) -> None:
         return None
 
-    def windowIcon(self):
-        return cast(Any, "icon")
+    def windowIcon(self) -> QIcon:
+        return QIcon()
 
 
 class _FakeLifecycleWindow(MainWindowLifecycleMixin):
@@ -43,7 +43,7 @@ class _FakeLifecycleWindow(MainWindowLifecycleMixin):
         self.close_called = 0
         self.confirm_result = self.saved_via_dialog = True
         self.saved_cfg = None
-        self.cleanup_events: list[Any] = []
+        self.cleanup_events: list[str] = []
         rec = self.cleanup_events.append
         self._random_ip_quota_auto_sync_timer = SimpleNamespace(stop=lambda: rec("quota_timer"))
         self._boot_splash = SimpleNamespace(cleanup=lambda: rec("boot_splash"))
@@ -75,7 +75,7 @@ class _FakeLifecycleWindow(MainWindowLifecycleMixin):
         return self.confirm_result
 
     def _collect_current_config_snapshot(self):
-        self.saved_cfg = cast(Any, "snapshot")
+        self.saved_cfg = "snapshot"
         return self.saved_cfg
 
     def _save_config_via_dialog(self, cfg) -> bool:

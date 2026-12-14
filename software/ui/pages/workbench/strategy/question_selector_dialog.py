@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Mapping, Sequence
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout
@@ -17,11 +16,14 @@ from qfluentwidgets import (
 from software.ui.helpers.qfluent_compat import QFluentCompat
 
 
+_QuestionRow = Mapping[str, str | int]
+
+
 class QuestionSelectorDialog(MessageBoxBase):
     def __init__(
         self,
         title: str,
-        questions: Sequence[dict[str, Any]],
+        questions: Sequence[_QuestionRow],
         parent=None,
     ):
         resolved_parent = QFluentCompat.mask_parent(parent)

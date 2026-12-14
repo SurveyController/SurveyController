@@ -41,6 +41,8 @@ from software.providers.contracts import (
     SubmitProxyLease,
 )
 
+pytestmark = pytest.mark.property
+
 _SAFE_DT = st.datetimes(
     min_value=datetime(2000, 1, 1), max_value=datetime(2035, 12, 31, 23, 59, 59)
 )

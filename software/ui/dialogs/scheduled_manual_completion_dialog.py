@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Callable, Sequence
-from typing import Any
 
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QButtonGroup, QDialog, QVBoxLayout, QWidget
@@ -125,11 +124,12 @@ def _option_combo(card: CardWidget, labels: list[str]) -> ComboBox:
     return combo
 
 
-def _apply_custom_weights(entry: QuestionEntry, weights: Any) -> None:
+def _apply_custom_weights(entry: QuestionEntry, weights: list[float] | list[list[float]]) -> None:
     entry.custom_weights = weights
-    entry.probabilities = (
-        [list(r) for r in weights] if weights and isinstance(weights[0], list) else list(weights)
-    )
+    if weights and isinstance(weights[0], list):
+        entry.probabilities = [list(row) for row in weights if isinstance(row, list)]
+    else:
+        entry.probabilities = [value for value in weights if isinstance(value, float)]
     entry.distribution_mode = "custom"
 
 

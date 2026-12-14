@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import SimpleNamespace
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QWidget
@@ -40,13 +41,13 @@ def init_wizard_host_maps(obj: object) -> None:
 
 class FakeSignal:
     def __init__(self) -> None:
-        self.callbacks: list[Any] = []
+        self.callbacks: list[Callable[..., object]] = []
         self.emitted: list[tuple[object, ...]] = []
 
-    def connect(self, cb) -> None:
+    def connect(self, cb: Callable[..., object]) -> None:
         self.callbacks.append(cb)
 
-    def disconnect(self, cb) -> None:
+    def disconnect(self, cb: Callable[..., object]) -> None:
         self.callbacks.remove(cb)
 
     def emit(self, *args: object) -> None:
@@ -86,7 +87,7 @@ class FakeInfoBar:
 
 
 class FakeMessageBox:
-    next_exec_result: Any = True
+    next_exec_result: bool | int = True
     instances: ClassVar[list[FakeMessageBox]] = []
 
     def __init__(self, title: str, message: str, parent=None) -> None:

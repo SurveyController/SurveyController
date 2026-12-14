@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import QEvent, QSignalBlocker, Qt, Signal, Slot
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import QWidget
+from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.reverse_fill.schema import REVERSE_FILL_FORMAT_AUTO, ReverseFillSpec
 from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_question_metas
 
@@ -44,6 +45,7 @@ from software.ui.pages.workbench.reverse_fill.workspace_panel import ReverseFill
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
 from software.ui.pages.workbench.shared.layout_helpers import vbox
 from software.ui.pages.workbench.shared.run_feedback import (
+    RunFeedbackState,
     get_completion_notified,
     init_run_feedback_state,
     set_completion_notified,
@@ -54,9 +56,15 @@ from software.ui.widgets.slide_stacked_widget import HorizontalSlideStackedWidge
 
 if TYPE_CHECKING:
     from software.ui.controller.run_controller import RunController
+    from software.ui.pages.workbench.session import WorkbenchRunCoordinator
 
 
 class ReverseFillPage(SurveyClipboardMixin, QWidget):
+    _run_feedback: RunFeedbackState | None
+    _progress_infobar: InfoBar | None
+    _completion_notified: bool
+    _last_progress: int
+
     surveyUrlChanged = Signal(str)
     configurationChanged = Signal(dict)
     readinessChanged = Signal(bool, int)
@@ -66,7 +74,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         super().__init__(parent)
         self.controller = controller
         self._questions_info: list[SurveyQuestionMeta] = []
-        self._question_entries: list[Any] = []
+        self._question_entries: list[QuestionEntry] = []
         self._survey_provider = ""
         self._survey_title = ""
         self._parsed_url = ""
@@ -76,7 +84,7 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
         self._last_spec: ReverseFillSpec | None = None
         self._last_error = ""
         self._open_wizard_handler: Callable[[list[int]], None] | None = None
-        self._run_coordinator: Any | None = None
+        self._run_coordinator: WorkbenchRunCoordinator | None = None
         self._issue_question_nums: list[int] = []
         self._clipboard_parse_ticket = 0
         self._preview_generation = 0
@@ -151,13 +159,13 @@ class ReverseFillPage(SurveyClipboardMixin, QWidget):
     def set_open_wizard_handler(self, handler: Callable[[list[int]], None] | None) -> None:
         self._open_wizard_handler = handler
 
-    def set_run_coordinator(self, coordinator: Any) -> None:
+    def set_run_coordinator(self, coordinator: WorkbenchRunCoordinator) -> None:
         self._run_coordinator = coordinator
 
     def set_question_context(
         self,
         questions_info: Sequence[SurveyQuestionMeta],
-        question_entries: Sequence[Any],
+        question_entries: Sequence[QuestionEntry],
         *,
         survey_title: str = "",
         survey_provider: str = "",

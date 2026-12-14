@@ -23,6 +23,7 @@ from software.ui.pages.workbench.dashboard.parts.survey_parse import DashboardSu
 from software.ui.pages.workbench.dashboard.ui_builder import build_dashboard_page_ui
 from software.ui.pages.workbench.session import WorkbenchState
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
+from software.ui.pages.workbench.shared.run_feedback import RunFeedbackOwner
 from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
 from software.ui.widgets.config_drawer import ConfigDrawer
 
@@ -34,6 +35,7 @@ class DashboardPage(
     DashboardRunActionsMixin,
     DashboardEntriesMixin,
     QWidget,
+    RunFeedbackOwner,
 ):
     stepChanged = Signal(str)
     fillModeChanged = Signal(str)

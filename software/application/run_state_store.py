@@ -47,6 +47,16 @@ class RunLifecycleState:
     pause_reason: str = ""
     pause_reason_code: str = ""
 
+    def pause(self, reason: str, reason_code: str) -> None:
+        self.paused = True
+        self.pause_reason = reason
+        self.pause_reason_code = reason_code
+
+    def resume(self) -> None:
+        self.paused = False
+        self.pause_reason = ""
+        self.pause_reason_code = ""
+
 
 class RunStateStore:
     def __init__(

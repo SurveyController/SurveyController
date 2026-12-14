@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
 
 from surveycore.core.engine.stop_signal import StopSignalLike
+from surveycore.core.user_agent import UserAgentProfile
 from surveycore.providers.http_logic import get_http_logic_fallback_reason
 
 from software.core.task import ExecutionConfig, ExecutionState
@@ -13,6 +13,7 @@ from software.providers.common import (
     normalize_survey_provider,
 )
 from software.providers.registry import fill_survey_http
+from software.providers.contracts import SubmitProxyLeaseFactory
 
 HTTP_RUNTIME_PROVIDERS = {
     SURVEY_PROVIDER_WJX,
@@ -46,8 +47,8 @@ class AsyncHttpSubmitter:
         stop_signal: StopSignalLike,
         proxy_address: str | None,
         user_agent: str | None,
-        user_agent_profile: Any = None,
-        submit_proxy_lease_factory: Any = None,
+        user_agent_profile: UserAgentProfile | None = None,
+        submit_proxy_lease_factory: SubmitProxyLeaseFactory | None = None,
     ) -> bool:
         result = await fill_survey_http(
             self.config,

@@ -5,8 +5,8 @@ import concurrent.futures
 import logging
 import threading
 import time
-from collections.abc import Callable, Coroutine
-from typing import Any, TypeVar
+from collections.abc import Callable, Coroutine, Sequence
+from typing import TypeVar
 
 from surveycore.core.engine.async_events import AsyncRunContext
 from surveycore.core.engine.async_scheduler import AsyncScheduler
@@ -27,7 +27,9 @@ _ResultT = TypeVar("_ResultT")
 _PROXY_SOURCE_LABELS = {"default": "默认", "benefit": "限时福利", "custom": "自定义"}
 
 
-def _format_seconds_range(value: Any) -> str:
+def _format_seconds_range(value: object) -> str:
+    if not isinstance(value, Sequence) or isinstance(value, str) or len(value) != 2:
+        return "未知"
     try:
         start, end = value
         return f"{int(start)}-{int(end)}秒"
@@ -35,7 +37,7 @@ def _format_seconds_range(value: Any) -> str:
         return "未知"
 
 
-def _format_proxy_source(source: Any) -> str:
+def _format_proxy_source(source: object) -> str:
     normalized = str(source or "default").strip().lower()
     return _PROXY_SOURCE_LABELS.get(normalized, normalized or "默认")
 
@@ -50,7 +52,7 @@ class AsyncRuntimeEngine:
         self._start_lock = threading.Lock()
         self._lifecycle_lock = threading.Lock()
         self._run_lock = threading.Lock()
-        self._run_future: concurrent.futures.Future[Any] | None = None
+        self._run_future: concurrent.futures.Future[None] | None = None
         self._stop_event: asyncio.Event | None = None
         self._pause_event: asyncio.Event | None = None
         self._pause_requested = False
@@ -71,7 +73,7 @@ class AsyncRuntimeEngine:
     def _set_engine_state_locked(self, target: EngineState) -> None:
         self._engine_state = validate_engine_state_transition(self._engine_state, target)
 
-    def _signal_loop(self, callback: Callable[[], Any], label: str) -> None:
+    def _signal_loop(self, callback: Callable[[], None], label: str) -> None:
         loop = self._loop
         if loop is not None and not loop.is_closed():
             try:
@@ -176,7 +178,7 @@ class AsyncRuntimeEngine:
                 self._thread = None
                 self._set_engine_state_locked(EngineState.CLOSED)
 
-    def _submit(self, coro: Coroutine[Any, Any, _ResultT]) -> concurrent.futures.Future[_ResultT]:
+    def _submit(self, coro: Coroutine[object, object, _ResultT]) -> concurrent.futures.Future[_ResultT]:
         try:
             self.start()
             with self._lifecycle_lock:
@@ -199,7 +201,7 @@ class AsyncRuntimeEngine:
         config: ExecutionConfig,
         state: ExecutionState,
         runtime_bridge: RuntimeControlPort | None = None,
-    ) -> concurrent.futures.Future[Any]:
+    ) -> concurrent.futures.Future[None]:
         with self._run_lock:
             if self._run_future is not None and not self._run_future.done():
                 raise RuntimeError("任务已在运行中")
@@ -333,7 +335,7 @@ class AsyncRuntimeEngine:
         return self._submit(parse_survey(url))
 
     def submit_ui_task[T](
-        self, task_name: str, coro_factory: Callable[[], Coroutine[Any, Any, T]]
+        self, task_name: str, coro_factory: Callable[[], Coroutine[object, object, T]]
     ) -> concurrent.futures.Future[T]:
         async def _run_task() -> T:
             logging.debug("AsyncUiTaskService 执行任务：%s", task_name)
@@ -398,7 +400,7 @@ class AsyncEngineClient:
         state: ExecutionState,
         *,
         runtime_bridge: RuntimeControlPort | None = None,
-    ) -> concurrent.futures.Future[Any]:
+    ) -> concurrent.futures.Future[None]:
         return self._engine.start_run(config=config, state=state, runtime_bridge=runtime_bridge)
 
     def stop_run(self) -> None:
@@ -414,7 +416,7 @@ class AsyncEngineClient:
         return self._engine.parse_survey(url)
 
     def submit_ui_task[T](
-        self, task_name: str, coro_factory: Callable[[], Coroutine[Any, Any, T]]
+        self, task_name: str, coro_factory: Callable[[], Coroutine[object, object, T]]
     ) -> concurrent.futures.Future[T]:
         return self._engine.submit_ui_task(task_name, coro_factory)
 

@@ -5,7 +5,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import wraps
-from typing import Any
 
 
 class ApplicationEventType(StrEnum):
@@ -19,15 +18,15 @@ class ApplicationEventType(StrEnum):
 @dataclass(frozen=True)
 class ApplicationEvent:
     type: ApplicationEventType
-    payload: Mapping[str, Any] = field(default_factory=dict)
+    payload: Mapping[str, object] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         return {"type": str(self.type), **dict(self.payload)}
 
 
 def event_payload(
     event_type: ApplicationEventType | str,
-    **payload: Any,
+    **payload: object,
 ) -> ApplicationEvent:
     return ApplicationEvent(type=ApplicationEventType(event_type), payload=payload)
 

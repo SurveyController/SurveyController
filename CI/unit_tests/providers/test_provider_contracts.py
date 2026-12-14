@@ -31,6 +31,8 @@ from software.providers.contracts import (
     ProviderSubmissionResult,
 )
 
+pytestmark = pytest.mark.contract
+
 _PROVIDER_SAMPLE_URLS = [
     (SURVEY_PROVIDER_WJX, "https://www.wjx.cn/vm/demo.aspx", "https://www.wjx.cn/vm/demo.aspx"),
     (SURVEY_PROVIDER_QQ, "https://wj.qq.com/s2/123/demo", "https://wj.qq.com/s2/123/demo"),
