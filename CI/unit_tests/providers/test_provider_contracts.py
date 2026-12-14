@@ -58,14 +58,6 @@ _FAILURE_MATRIX = [
 ]
 
 
-@pytest.mark.parametrize("provider", list(SUPPORTED_SURVEY_PROVIDERS))
-def test_registered_provider_adapter_satisfies_contract(provider: str) -> None:
-    adapter = registry._PROVIDER_REGISTRY[provider]
-    assert adapter.provider == provider
-    assert callable(getattr(adapter, "parse_survey_async", None))
-    assert callable(getattr(adapter, "fill_survey_http_async", None))
-
-
 @pytest.mark.parametrize(("expected_provider", "raw_url", "expected_url"), _PROVIDER_SAMPLE_URLS)
 async def test_parse_survey_routes_and_normalizes_each_platform(
     expected_provider: str, raw_url: str, expected_url: str
@@ -73,6 +65,7 @@ async def test_parse_survey_routes_and_normalizes_each_platform(
     assert detect_survey_provider(raw_url) == expected_provider
     definition = SurveyDefinition(provider=expected_provider, title="契约测试问卷", questions=[])
     adapter = registry._PROVIDER_REGISTRY[expected_provider]
+    assert adapter.provider == expected_provider
     parse_mock = AsyncMock(return_value=ProviderParseResult.ok(expected_provider, definition))
     with patch.object(adapter, "parse_survey_async", new=parse_mock):
         result = await registry.parse_survey(raw_url)

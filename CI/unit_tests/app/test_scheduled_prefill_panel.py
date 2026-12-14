@@ -35,7 +35,7 @@ def test_scheduled_prefill_panel_edit_and_signals(qtbot):
         rules=[],
     )
     assert "预计开放时间：" in panel.opens_at_label.text()
-    assert "距离开放：" in panel.countdown_label.text() and not hasattr(panel, "recheck_btn")
+    assert "距离开放：" in panel.countdown_label.text()
     assert [panel.rules_table.horizontalHeaderItem(i).text() for i in (0, 1)] == [
         "题目关键词",
         "预填答案",

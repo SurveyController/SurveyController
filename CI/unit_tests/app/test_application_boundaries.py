@@ -1,49 +1,10 @@
 from __future__ import annotations
 
-import ast
 import subprocess
 import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-FRAMEWORK_IMPORTS = ("PySide6", "qfluentwidgets", "software.ui")
-NON_UI_ROOTS = (
-    "software/application",
-    "software/core",
-    "software/network",
-    "software/providers",
-    "software/integrations",
-    "software/io",
-    "wjx/provider",
-    "tencent/provider",
-    "credamo/provider",
-)
-
-
-def _import_names(source: str) -> list[str]:
-    names: list[str] = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            names.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names.append(node.module)
-            names.extend(f"{node.module}.{alias.name}" for alias in node.names)
-    return names
-
-
-def _is_forbidden(name: str) -> bool:
-    return any(name == p or name.startswith(f"{p}.") for p in FRAMEWORK_IMPORTS)
-
-
-def test_non_ui_layers_have_no_ui_or_qt_imports() -> None:
-    violations = [
-        f"{path.relative_to(PROJECT_ROOT)}: {name}"
-        for rel in NON_UI_ROOTS
-        for path in (PROJECT_ROOT / rel).rglob("*.py")
-        for name in _import_names(path.read_text(encoding="utf-8"))
-        if _is_forbidden(name)
-    ]
-    assert violations == []
 
 
 def test_application_services_import_without_qt_application() -> None:

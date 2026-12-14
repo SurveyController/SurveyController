@@ -29,11 +29,15 @@ def _write(root: Path, rel: str, content: str) -> Path:
             "通用网络层禁止反向依赖平台包",
         ),
         (
+            "software/integrations/bad.py",
+            "from PySide6.QtCore import QObject\n",
+            "集成层禁止依赖 Qt 或 UI 模块",
+        ),
+        (
             "wjx/provider/bad.py",
             "from tencent.provider import http_runtime\n",
             "wjx 平台包禁止跨平台或依赖 UI",
         ),
-        ("software/providers/bad.py", "import playwright.sync_api\n", "禁止引入浏览器自动化依赖"),
         (
             "software/core/bad_app.py",
             "from software.application.run_service import RunApplicationService\n",

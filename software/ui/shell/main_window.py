@@ -4,12 +4,10 @@ import logging
 import os
 import sys
 from concurrent.futures import Future
-from types import SimpleNamespace
-from typing import cast
 
 from PySide6.QtCore import QEvent, QTimer, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import QApplication, QDialog, QStackedWidget, QWidget
+from PySide6.QtWidgets import QApplication, QDialog
 from qfluentwidgets import Theme, qconfig, setTheme, setThemeColor
 from shiboken6 import isValid
 
@@ -31,21 +29,6 @@ from software.ui.shell.main_window_parts.update import MainWindowUpdateMixin
 from software.ui.shell.top_fluent_window import TopFluentWindow
 
 
-class _ImportCheckWindow(QWidget):
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle(f"SurveyController v{APP_VERSION}")
-        self.stackedWidget = QStackedWidget(self)
-        self.workbench = SimpleNamespace()
-        self.controller = SimpleNamespace(
-            request_shutdown_for_close=lambda timeout_seconds=5.0: None
-        )
-        for index in range(2):
-            page = QWidget(self)
-            page.setObjectName(f"import_check_page_{index}")
-            self.stackedWidget.addWidget(page)
-
-
 class MainWindow(
     MainWindowDialogsMixin,
     MainWindowLifecycleMixin,
@@ -55,7 +38,11 @@ class MainWindow(
 ):
     _IMPORT_CHECK_ENV = "WJX_IMPORT_CHECK"
 
+    def eventFilter(self, obj, e):
+        return super().eventFilter(obj, e)
+
     def __init__(self, parent=None):
+        self._boot_splash = None
         self._import_check_mode = (
             str(os.environ.get(self._IMPORT_CHECK_ENV, "") or "").strip() == "1"
         )
@@ -331,9 +318,4 @@ class MainWindow(
 
 
 def create_window() -> MainWindow:
-    if (
-        sys.platform == "win32"
-        and str(os.environ.get(MainWindow._IMPORT_CHECK_ENV, "") or "").strip() == "1"
-    ):
-        return cast(MainWindow, _ImportCheckWindow())
     return MainWindow()

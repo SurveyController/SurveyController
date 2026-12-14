@@ -35,10 +35,13 @@ os.environ.setdefault("WJX_IMPORT_CHECK", "1")
 def _emit(p, c):
     print("__WJX_CHECK__" + json.dumps(p, ensure_ascii=False))
     sys.stdout.flush(); sys.stderr.flush(); os._exit(c)
+def _fail(exc_type, exc, tb):
+    _emit({{"ok": False, "kind": {kind!r}, {extra}"error_type": exc_type.__name__, "message": str(exc), "traceback": "".join(traceback.format_exception(exc_type, exc, tb))}}, 1)
+sys.excepthook = _fail
 try:
 {body}
 except BaseException as exc:
-    _emit({{"ok": False, "kind": {kind!r}, {extra}"error_type": type(exc).__name__, "message": str(exc), "traceback": traceback.format_exc()}}, 1)
+    _fail(type(exc), exc, exc.__traceback__)
 _emit({{"ok": True, "kind": {kind!r}{ok_extra}}}, 0)
 """
 
@@ -63,7 +66,11 @@ WINDOW_SMOKE_CODE = _SMOKE_TEMPLATE.format(
         "    from PySide6.QtWidgets import QApplication\n"
         "    from software.ui.shell.main_window import create_window\n"
         "    app = QApplication.instance() or QApplication([])\n"
-        "    create_window()"
+        "    window = create_window()\n"
+        "    window.show()\n"
+        "    app.processEvents()\n"
+        "    assert window.stackedWidget.currentWidget() is window._workbench_widget\n"
+        "    assert window.workbench.dashboard is window.dashboard"
     ),
 )
 

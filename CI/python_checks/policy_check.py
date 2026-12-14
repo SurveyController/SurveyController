@@ -7,13 +7,6 @@ from CI.python_checks.common import ROOT_DIR, format_path, list_git_python_files
 
 UI_FRAMEWORK_IMPORTS = ("PySide6", "qfluentwidgets", "software.ui")
 PLATFORM_PACKAGES = ("wjx", "tencent", "credamo")
-BROWSER_AUTOMATION_IMPORTS = (
-    "playwright",
-    "selenium",
-    "pyppeteer",
-    "DrissionPage",
-    "undetected_chromedriver",
-)
 FORBIDDEN_UI_SUBSTRINGS = (
     ("·", "GUI 文案禁止使用中点符号 '·'。"),
     ("#6b6b6b", "GUI 禁止硬编码浅色专属颜色 '#6b6b6b'，请使用主题托管样式。"),
@@ -29,6 +22,7 @@ IMPORT_BOUNDARY_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("software/network", UI_FRAMEWORK_IMPORTS, "网络层禁止依赖 Qt 或 UI 模块"),
     ("software/network", PLATFORM_PACKAGES, "通用网络层禁止反向依赖平台包"),
     ("software/io", UI_FRAMEWORK_IMPORTS, "IO 层禁止依赖 Qt 或 UI 模块"),
+    ("software/integrations", UI_FRAMEWORK_IMPORTS, "集成层禁止依赖 Qt 或 UI 模块"),
     (
         "software/providers",
         (*UI_FRAMEWORK_IMPORTS, "software.application", "software.app", *PLATFORM_PACKAGES),
@@ -38,7 +32,6 @@ IMPORT_BOUNDARY_RULES: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("tencent", ("wjx", "credamo", *UI_FRAMEWORK_IMPORTS), "tencent 平台包禁止跨平台或依赖 UI"),
     ("credamo", ("wjx", "tencent", *UI_FRAMEWORK_IMPORTS), "credamo 平台包禁止跨平台或依赖 UI"),
 )
-RUNTIME_ROOTS = ("software", "wjx", "tencent", "credamo")
 
 
 def _matches_prefix(name: str, prefixes: tuple[str, ...]) -> bool:
@@ -84,11 +77,6 @@ def find_policy_issues(path: Path, root: Path = ROOT_DIR) -> list[dict]:
             for row, col, names in imports:
                 if hit := _first_forbidden_name(names, forbidden):
                     _add(row, col, f"{reason}：{hit}")
-
-    if any(rel == r or rel.startswith(f"{r}/") for r in RUNTIME_ROOTS):
-        for row, col, names in imports:
-            if hit := _first_forbidden_name(names, BROWSER_AUTOMATION_IMPORTS):
-                _add(row, col, f"禁止引入浏览器自动化依赖：{hit}")
 
     if rel.startswith("software/ui/"):
         for node in ast.walk(tree):

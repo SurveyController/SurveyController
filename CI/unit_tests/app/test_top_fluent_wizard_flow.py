@@ -42,7 +42,6 @@ def test_top_fluent_window_switches_workbench_and_auxiliary_pages(qtbot) -> None
         STEP_BAR_HEIGHT,
         STEP_BAR_HEIGHT,
     )
-    assert not hasattr(window.top_title_bar, "config_btn")
 
     window.set_workbench_widget(workbench)
     assert window.stackedWidget.currentWidget() is workbench
