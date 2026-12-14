@@ -8,6 +8,7 @@ from software.app.config import (
     AUTO_SAVE_LOG_RETENTION_COUNT_SETTING_KEY,
     AUTO_SAVE_LOGS_SETTING_KEY,
     CONFIG_DIRECTORY_SETTING_KEY,
+    SHORTCUTS_SETTING_KEY,
     TASK_RESULT_SYSTEM_NOTIFICATION_SETTING_KEY,
 )
 from software.ui.pages.settings.settings import SettingsPage
@@ -32,6 +33,15 @@ def _make_settings_page(qtbot, monkeypatch) -> tuple[SettingsPage, FakeSettings]
 def test_settings_page_toggles_and_reset(qtbot, monkeypatch) -> None:
     page, fake_settings = _make_settings_page(qtbot, monkeypatch)
     qtbot.waitUntil(lambda: page.ask_save_card.isChecked() is True)
+    card = page.shortcuts_card
+    assert not card.isChecked() and not card.isExpand
+    card.card.expandButton.click()
+    assert not card.isExpand
+    card.setChecked(True)
+    assert card.isExpand and fake_settings.data[SHORTCUTS_SETTING_KEY] is True
+    card.setChecked(False)
+    assert not card.isExpand and fake_settings.data[SHORTCUTS_SETTING_KEY] is False
+    card.setChecked(True)
 
     page.auto_save_logs_combo.setCurrentIndex(page.auto_save_logs_combo.findData(3))
     page._on_auto_save_logs_toggled(True)
@@ -43,6 +53,7 @@ def test_settings_page_toggles_and_reset(qtbot, monkeypatch) -> None:
     page._on_reset_ui_settings = lambda: None
     page._reset_all_settings()
     assert fake_settings.cleared is True and fake_settings.synced is True
+    assert not card.isChecked() and not card.isExpand
     assert page.auto_save_logs_card.isChecked() is page._defaults[AUTO_SAVE_LOGS_SETTING_KEY]
     assert (
         page.task_result_notification_card.isChecked()

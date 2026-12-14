@@ -36,12 +36,18 @@ from software.ui.helpers.layout_helpers import setup_centered_scroll_page
 from software.ui.helpers.message_bar import show_message_bar
 from software.ui.pages.settings.definitions import (
     BEHAVIOR_SWITCHES,
+    SHORTCUT_STEPS,
+    SHORTCUT_SWITCH,
     UPDATE_SWITCHES,
     SwitchCardDefinition,
 )
-from software.ui.widgets.setting_cards import ExpandComboSwitchSettingCard, SwitchSettingCard
+from software.ui.widgets.setting_cards import (
+    ExpandComboSwitchSettingCard,
+    ShortcutSettingCard,
+    SwitchSettingCard,
+)
 
-_ALL_SWITCHES = BEHAVIOR_SWITCHES + UPDATE_SWITCHES
+_ALL_SWITCHES = (*BEHAVIOR_SWITCHES, SHORTCUT_SWITCH, *UPDATE_SWITCHES)
 
 
 class SettingsPage(ScrollArea):
@@ -74,6 +80,17 @@ class SettingsPage(ScrollArea):
         self._build_auto_save_logs_card()
         self.behavior_group.addSettingCard(self.auto_save_logs_card)
         layout.addWidget(self.behavior_group)
+
+        self.shortcut_group = SettingCardGroup("快捷键设置", container)
+        shortcut = SHORTCUT_SWITCH
+        self.shortcuts_card = ShortcutSettingCard(
+            shortcut.icon, shortcut.title, shortcut.content, SHORTCUT_STEPS, self.shortcut_group
+        )
+        self.shortcuts_card.setChecked(
+            self._read_bool_setting(shortcut.setting_key, shortcut.default)
+        )
+        self.shortcut_group.addSettingCard(self.shortcuts_card)
+        layout.addWidget(self.shortcut_group)
 
         self.update_group = self._build_switch_group("软件更新", UPDATE_SWITCHES, container)
         layout.addWidget(self.update_group)
@@ -138,7 +155,7 @@ class SettingsPage(ScrollArea):
             return {"enabled": bool(checked)}
 
         for d in _ALL_SWITCHES:
-            card = cast(SwitchSettingCard, getattr(self, d.attr_name))
+            card = cast(SwitchSettingCard | ShortcutSettingCard, getattr(self, d.attr_name))
             self._bind_config_action(
                 card.switchButton.checkedChanged,
                 lambda checked, definition=d: self._persist_bool_setting(

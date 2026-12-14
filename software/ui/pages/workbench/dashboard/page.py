@@ -2,6 +2,7 @@ import contextlib
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QKeyEvent, QShowEvent
 from PySide6.QtWidgets import QBoxLayout, QStackedWidget, QWidget
 from qfluentwidgets import Action, CommandBar, PrimaryPushButton, PushButton, SegmentedWidget
 
@@ -22,6 +23,7 @@ from software.ui.pages.workbench.dashboard.parts.config_io import DashboardConfi
 from software.ui.pages.workbench.dashboard.parts.entries import DashboardEntriesMixin
 from software.ui.pages.workbench.dashboard.parts.run_actions import DashboardRunActionsMixin
 from software.ui.pages.workbench.dashboard.parts.survey_parse import DashboardSurveyParseMixin
+from software.ui.pages.workbench.dashboard.shortcuts import WizardShortcuts
 from software.ui.pages.workbench.dashboard.ui_builder import build_dashboard_page_ui
 from software.ui.pages.workbench.session import WorkbenchState
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
@@ -106,6 +108,17 @@ class DashboardPage(
         build_dashboard_page_ui(self)
         self.config_drawer = ConfigDrawer(self, self._load_config_from_path)
         bind_dashboard_events(self)
+        self.shortcuts = WizardShortcuts(self)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self.shortcuts.focus_step()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self.shortcuts.handle(event):
+            event.accept()
+        else:
+            super().keyPressEvent(event)
 
     def attach_reverse_fill_page(self, page: ReverseFillPage | None) -> None:
         self.reverse_fill_page = page
