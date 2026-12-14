@@ -20,6 +20,7 @@ async def test_parse_wjx_survey_propagates_status_page_error(patch_attrs) -> Non
     patch_attrs((wjx_parser.http_client, "aget", AsyncMock(return_value=_FakeResponse(text=html))))
     with pytest.raises(SurveyNotOpenError, match="预计开放时间") as exc:
         await wjx_parser.parse_wjx_survey_definition(_WJX_URL)
+    assert exc.value.opens_at is not None
     assert exc.value.opens_at.isoformat() == "2026-12-08T09:01:30+08:00"
 
 
@@ -45,6 +46,7 @@ async def test_parse_wjx_not_open_computes_server_offset(patch_attrs, html: str)
     )
     with pytest.raises(SurveyNotOpenError) as exc:
         await wjx_parser.parse_wjx_survey_definition(_WJX_URL)
+    assert isinstance(exc.value, wjx_parser._ScheduledSurveyError)
     assert exc.value.server_time_offset_seconds == pytest.approx(5.0)
 
 
@@ -63,8 +65,10 @@ async def test_parse_wjx_survey_returns_http_parse_result(patch_attrs) -> None:
     result = await parse_survey(_WJX_URL)
     assert result.succeeded
     d = result.definition
+    assert d is not None
     assert [(item.num, item.title, item.type_code) for item in d.questions] == [(1, "Q1", "3")]
     assert d.title == "标题" and d.allow_weixin is True
+    assert aget.await_args is not None
     assert aget.await_args.kwargs.get("proxies") == {}
 
 

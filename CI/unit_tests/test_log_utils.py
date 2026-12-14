@@ -33,6 +33,7 @@ def test_export_full_log_to_file_prefers_session_file_and_falls_back_to_buffer(
 ) -> None:
     source, target = tmp_path / "session.log", tmp_path / "exported.log"
     handler = logging.FileHandler(source, mode="a", encoding="utf-8")
+    assert handler.stream is not None
     handler.stream.write("第一行\n第二行\n")
     handler.flush()
     log_utils._SESSION_LOG_HANDLER, log_utils._SESSION_LOG_PATH = handler, str(source)
@@ -77,6 +78,7 @@ def test_finalize_session_log_persistence_enabled_and_disabled(tmp_path: Path) -
     logs_dir.mkdir()
     source = logs_dir / "session_20250101_000003.log"
     handler = logging.FileHandler(source, mode="a", encoding="utf-8")
+    assert handler.stream is not None
     handler.stream.write("本次日志\n")
     handler.flush()
     log_utils._SESSION_LOG_HANDLER, log_utils._SESSION_LOG_PATH = handler, str(source)

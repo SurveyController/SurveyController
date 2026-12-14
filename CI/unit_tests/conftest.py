@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -53,7 +53,7 @@ class _InMemoryClipboard(QObject):
 
 
 @pytest.fixture(autouse=True)
-def isolate_qsettings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+def isolate_qsettings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
     settings_file = tmp_path / "qsettings.ini"
     monkeypatch.setenv("SURVEYCONTROLLER_QSETTINGS_FILE", os.fspath(settings_file))
 
@@ -80,7 +80,7 @@ def isolate_qsettings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
 
 
 @pytest.fixture(autouse=True)
-def isolate_system_clipboard(monkeypatch: pytest.MonkeyPatch) -> None:
+def isolate_system_clipboard(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     fake_clipboard = _InMemoryClipboard()
     monkeypatch.setattr(
         QApplication, "clipboard", staticmethod(lambda *_args, **_kwargs: fake_clipboard)

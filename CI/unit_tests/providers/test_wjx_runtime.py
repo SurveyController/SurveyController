@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from surveycore.providers.answering import AnswerAction
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from CI.unit_tests.providers.http_runtime_fakes import setup_wjx_runtime_harness
+from software.core.config.codec import UserAgentProfile
 from software.core.task import ExecutionConfig, ExecutionState
 from wjx.provider import http_runtime as wjx_http
 
@@ -28,7 +27,9 @@ async def test_wjx_http_runtime_uses_proxy_and_posts_submitdata(monkeypatch) -> 
     )
     assert load_kwargs["proxies"] == {} and captured["proxies"] == "http://1.1.1.1:80"
     assert captured["data"] == {"submitdata": "1$1", "sceneId": "q0hcfsca"}
-    assert captured["params"]["starttime"] == wjx_http._format_wjx_starttime(1710000000 - 90)
+    params = captured["params"]
+    assert isinstance(params, dict)
+    assert params["starttime"] == wjx_http._format_wjx_starttime(1710000000 - 90)
 
 
 @pytest.mark.asyncio
@@ -40,11 +41,12 @@ async def test_wjx_http_runtime_uses_wechat_channel_params_for_wechat_profile(mo
             config,
             state,
             user_agent=ua,
-            user_agent_profile=SimpleNamespace(category="wechat", ua=ua),
+            user_agent_profile=UserAgentProfile("wechat", "wechat", ua, "微信"),
         )
         is True
     )
     params = captured["params"]
+    assert isinstance(params, dict)
     assert (params["source"], params["iwx"], params["wxfs"], params["wxappid"]) == (
         "微信",
         "1",
@@ -72,14 +74,19 @@ async def test_wjx_http_runtime_channel_profiles(
     monkeypatch, ua, category, expected_source, check_default_pc_ua
 ) -> None:
     config, state, captured, _ = setup_wjx_runtime_harness(monkeypatch)
-    kwargs: dict[str, object] = {"user_agent": ua}
-    if category is not None:
-        kwargs["user_agent_profile"] = SimpleNamespace(category=category, ua=ua)
-    assert await wjx_http.brush_wjx_http(config, state, **kwargs) is True
-    assert captured["params"]["source"] == expected_source
-    assert "iwx" not in captured["params"] and "wxfs" not in captured["params"]
+    profile = UserAgentProfile(category, category, ua, category) if category is not None else None
+    assert (
+        await wjx_http.brush_wjx_http(config, state, user_agent=ua, user_agent_profile=profile)
+        is True
+    )
+    params = captured["params"]
+    assert isinstance(params, dict)
+    assert params["source"] == expected_source
+    assert "iwx" not in params and "wxfs" not in params
     if check_default_pc_ua:
-        header_ua = str(captured["headers"]["User-Agent"])
+        headers = captured["headers"]
+        assert isinstance(headers, dict)
+        header_ua = str(headers["User-Agent"])
         assert "MicroMessenger" not in header_ua and "Windows NT" in header_ua
 
 

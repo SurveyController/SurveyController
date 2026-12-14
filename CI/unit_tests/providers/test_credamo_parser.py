@@ -72,6 +72,7 @@ class CredamoParserTests:
         with patch.object(parser._CredamoHttpSession, "get", new=AsyncMock(return_value=response)):
             result = await parse_survey("https://www.credamo.com/answer.html#/s/demo_")
 
+        assert result.failure is not None
         assert result.failure.category == ProviderErrorCategory.UNAVAILABLE
         assert isinstance(result.failure.exception, SurveyPausedError)
         assert result.failure.message == "见数问卷已暂停"

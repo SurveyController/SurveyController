@@ -20,6 +20,7 @@ from software.core.config.codec import (
     normalize_runtime_config_payload,
     serialize_question_entry,
     serialize_runtime_config,
+    set_question_id,
 )
 from software.core.config.schema import RuntimeConfig
 
@@ -32,7 +33,7 @@ def test_default_user_agent_and_roundtrip_fields() -> None:
     assert USER_AGENT_PRESETS["pc_web"]["ua"] == DEFAULT_USER_AGENT
     assert "Windows NT" in DEFAULT_USER_AGENT
     window = ("2026-02-10 09:00:00", "2026-02-10 10:00:00")
-    expected = dict(
+    original = RuntimeConfig(
         reverse_fill_enabled=True,
         reverse_fill_source_path="D:/demo.xlsx",
         reverse_fill_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
@@ -42,9 +43,20 @@ def test_default_user_agent_and_roundtrip_fields() -> None:
         ai_config_mode="override",
         ai_model="model-a",
     )
-    payload = serialize_runtime_config(RuntimeConfig(**expected))
+    payload = serialize_runtime_config(original)
     assert payload["answer_datetime_window"] == window
-    assert_attrs(deserialize_runtime_config(payload), expected)
+    restored = deserialize_runtime_config(payload)
+    for name in (
+        "reverse_fill_enabled",
+        "reverse_fill_source_path",
+        "reverse_fill_format",
+        "reverse_fill_start_row",
+        "reverse_fill_threads",
+        "answer_datetime_window",
+        "ai_config_mode",
+        "ai_model",
+    ):
+        assert getattr(restored, name) == getattr(original, name)
 
 
 def test_runtime_config_roundtrip_keeps_questions_info_provider_metadata() -> None:
@@ -55,7 +67,12 @@ def test_runtime_config_roundtrip_keeps_questions_info_provider_metadata() -> No
         source_url="https://example.com/q3.png",
         label="题干图",
     )
-    meta_fields = dict(
+    question = SurveyQuestionMeta(
+        num=3,
+        title="联系方式",
+        type_code="1",
+        option_texts=["姓名", "电话"],
+        question_media=[media],
         provider="qq",
         provider_question_id="question-3",
         provider_page_id="page-2",
@@ -65,29 +82,34 @@ def test_runtime_config_roundtrip_keeps_questions_info_provider_metadata() -> No
     )
     cfg = RuntimeConfig(
         survey_provider="qq",
-        questions_info=[
-            SurveyQuestionMeta(
-                num=3,
-                title="联系方式",
-                type_code="1",
-                option_texts=["姓名", "电话"],
-                question_media=[media],
-                **meta_fields,
-            )
-        ],
+        questions_info=[question],
     )
     payload = serialize_runtime_config(cfg)
     restored = deserialize_runtime_config(payload)
-    p_info = payload["questions_info"][0]
+    questions = payload["questions_info"]
+    assert isinstance(questions, list)
+    p_info = questions[0]
+    meta_fields = {
+        key: getattr(question, key)
+        for key in (
+            "provider",
+            "provider_question_id",
+            "provider_page_id",
+            "provider_type",
+            "required",
+            "logic_parse_status",
+        )
+    }
     for k, v in meta_fields.items():
         if k != "provider":
             assert p_info[k] == v
     assert p_info["question_media"][0]["source_url"] == "https://example.com/q3.png"
-    assert len(restored.questions_info or []) == 1
+    assert restored.questions_info is not None and len(restored.questions_info) == 1
     info = restored.questions_info[0]
-    info.question_id = "local-question-id"
+    set_question_id(info, "local-question-id")
     reloaded = deserialize_runtime_config(serialize_runtime_config(restored))
-    assert reloaded.questions_info[0].question_id == "local-question-id"
+    assert reloaded.questions_info
+    assert_attrs(reloaded.questions_info[0], {"question_id": "local-question-id"})
     assert_attrs(info, meta_fields)
     assert info.question_media[0]["label"] == "题干图"
 
@@ -112,6 +134,8 @@ def test_build_runtime_config_snapshot_returns_detached_copies() -> None:
     )
     snap = build_runtime_config_snapshot(cfg)
     assert snap is not cfg and snap.question_entries is not cfg.question_entries
+    assert snap.questions_info and cfg.questions_info
+    assert snap.question_entries[0].texts and cfg.question_entries[0].texts
     assert snap.questions_info is not cfg.questions_info
     assert snap.question_entries[0] is not cfg.question_entries[0]
     assert snap.questions_info[0] is not cfg.questions_info[0]
@@ -134,7 +158,7 @@ def test_unknown_fields_schema_version_and_secret_export() -> None:
         )
     )
     assert cfg.url == "https://example.test" and cfg.question_entries[0].question_type == "single"
-    assert cfg.questions_info[0].title == "Q1"
+    assert cfg.questions_info and cfg.questions_info[0].title == "Q1"
 
     legacy = deserialize_runtime_config({"url": "https://example.test"})
     assert legacy.schema_version == 2 and legacy.ai_config_mode == "inherit"

@@ -79,6 +79,7 @@ async def test_inflight_successes_are_committed_after_stop(monkeypatch) -> None:
         await asyncio.wait_for(all_started.wait(), timeout=1.0)
         state.mark_terminal_stop("user_stopped")
         state.stop_event.set()
+        assert engine._stop_event is not None
         engine._stop_event.set()
         release_responses.set()
         await asyncio.wait_for(run, timeout=2.0)

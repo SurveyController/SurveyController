@@ -54,6 +54,7 @@ async def test_qq_meta_rule_reaches_client_logic_plan(monkeypatch, selected, exp
     monkeypatch.setattr(qq_parser, "_request_qq_api", fetch)
     result = await parse_survey(_QQ_URL)
     assert result.succeeded
+    assert result.definition is not None
     plan = await build_http_logic_plan(result.definition.questions, build_action=answer)
     assert [a.question_num for a in plan.actions] == expected
 
@@ -70,12 +71,14 @@ async def test_qq_survey_status_is_terminal(monkeypatch, stopped) -> None:
     )
     monkeypatch.setattr(qq_parser, "_request_qq_api", request)
     result = await parse_survey(_QQ_URL)
+    assert result.failure is not None
     assert result.failure.category == ProviderErrorCategory.UNAVAILABLE
     err = result.failure.exception
     if stopped:
         assert isinstance(err, SurveyStoppedError) and request.await_count == 2
     else:
         assert isinstance(err, SurveyNotOpenError)
+        assert err.opens_at is not None
         assert err.opens_at.isoformat() == "2026-12-08T09:00:00+08:00"
         assert request.await_count == 3
 
@@ -99,6 +102,7 @@ async def test_request_qq_api_raises_on_invalid_payload(
     patch_attrs((qq_parser.http_client, "aget", aget))
     with pytest.raises(RuntimeError, match=pattern):
         await qq_parser._request_qq_api("123", endpoint, hash_value="hash", headers={})
+    assert aget.await_args is not None
     assert aget.await_args.kwargs.get("proxies") == {}
 
 

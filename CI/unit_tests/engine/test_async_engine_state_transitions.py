@@ -39,6 +39,7 @@ def test_pending_run_preserves_controls(monkeypatch, control: str) -> None:
     monkeypatch.setattr(async_engine, "AsyncSlotRunner", Runner)
     try:
         engine.start()
+        assert engine._loop is not None
         engine._loop.call_soon_threadsafe(block_loop)
         assert loop_blocked.wait(1.0)
         future = engine.start_run(config=config, state=state)

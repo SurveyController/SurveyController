@@ -66,6 +66,7 @@ def test_library_parser_output_survives_application_config_and_reverse_fill(tmp_
         (1, "使用频率"),
         (2, "职业"),
     ]
+    assert restored.questions_info is not None
     assert restored.questions_info[0].option_texts == ["每天", "每周"]
     assert [e.question_type for e in restored.question_entries] == ["single", "text"]
     assert restored.question_entries[1].ai_enabled and restored.random_ip_enabled

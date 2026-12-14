@@ -214,7 +214,7 @@ def test_build_enabled_reverse_fill_spec_raises_human_readable_blocking_message(
         reverse_fill_start_row=1,
     )
     with pytest.raises(ValueError, match="反填配置校验失败") as ctx:
-        build_enabled_reverse_fill_spec(cfg, questions_info=_SINGLE_Q, question_entries=[])
+        build_enabled_reverse_fill_spec(cfg, questions_info=[*_SINGLE_Q], question_entries=[])
     assert "第 1 题" in str(ctx.value) and "无法匹配选项" in str(ctx.value)
 
 
@@ -239,6 +239,7 @@ def test_build_enabled_reverse_fill_spec_allows_warn_only_fallback_plan(tmp_path
             )
         ],
     )
+    assert spec is not None
     assert spec.blocking_issue_count == 0
     assert spec.question_plans[0].status == REVERSE_FILL_STATUS_FALLBACK
     assert spec.question_plans[0].fallback_ready
@@ -259,7 +260,7 @@ def test_build_enabled_reverse_fill_spec_enabled_flag_and_target(
             reverse_fill_start_row=1,
             target=2,
         ),
-        questions_info=_SINGLE_Q,
+        questions_info=[*_SINGLE_Q],
         question_entries=[],
     )
     if enabled:

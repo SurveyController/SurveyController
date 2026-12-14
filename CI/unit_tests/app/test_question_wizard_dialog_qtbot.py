@@ -4,7 +4,7 @@ from concurrent.futures import Future
 
 import pytest
 from PySide6.QtCore import QBuffer, QIODevice, Qt
-from PySide6.QtGui import QImage, QIntValidator
+from PySide6.QtGui import QImage, QImageWriter, QIntValidator
 from PySide6.QtWidgets import QTreeWidgetItem
 from qfluentwidgets import BodyLabel, InfoBadge, LineEdit
 from surveycore.core.questions.config import QuestionEntry
@@ -76,15 +76,21 @@ def test_question_wizard_dialog_logic_view_numbering_and_search(qtbot) -> None:
     dlg = _open_dialog(qtbot, _entries(), info, lambda d: d._tree_widget.topLevelItemCount())
     assert dlg._current_view_mode == "logic"
 
-    page_item = dlg._tree_widget.topLevelItem(0)
-    rows = [dlg._tree_widget.itemWidget(page_item.child(i), 0) for i in (0, 1)]
-    assert all(r is not None for r in rows)
-    assert [next(lb.text() for lb in r.findChildren(BodyLabel)) for r in rows] == ["1.", "2."]
+    tree = dlg._tree_widget
+    assert tree is not None
+    page_item = tree.topLevelItem(0)
+    assert page_item is not None
+    first, second = page_item.child(0), page_item.child(1)
+    assert first is not None and second is not None
+    for item, label in ((first, "1."), (second, "2.")):
+        row = tree.itemWidget(item, 0)
+        assert row is not None
+        assert next(lb.text() for lb in row.findChildren(BodyLabel)) == label
 
-    dlg._on_tree_item_clicked(page_item.child(1), 0)
+    dlg._on_tree_item_clicked(second, 0)
     assert dlg._current_question_idx == 1
-    rel = page_item.child(0).child(0)
-    assert isinstance(rel, QTreeWidgetItem) and page_item.child(0).isExpanded()
+    rel = first.child(0)
+    assert isinstance(rel, QTreeWidgetItem) and first.isExpanded()
     dlg._on_tree_item_clicked(rel, 0)
     assert dlg._current_question_idx == 1
 
@@ -105,7 +111,7 @@ def test_question_wizard_panel_syncs_weight_after_edit(
     qtbot, text: str, press_return: bool, expected: int, expected_ratio: str
 ) -> None:
     entry = _entries()[0]
-    entry.option_count, entry.custom_weights = 3, [7, 6, 25]
+    entry.option_count, entry.custom_weights = 3, [7.0, 6.0, 25.0]
     panel = QuestionWizardPanel(
         [entry], [SurveyQuestionMeta(num=1, title="第一题", option_texts=["A", "B", "C"])]
     )
@@ -163,8 +169,8 @@ def test_question_wizard_dialog_validation_error_and_media_thumbnail(qtbot) -> N
     image = QImage(2, 2, QImage.Format.Format_RGBA8888)
     image.fill(Qt.GlobalColor.red)
     buf = QBuffer()
-    assert buf.open(QIODevice.OpenModeFlag.WriteOnly) and image.save(buf, "PNG")
-    future.set_result(bytes(buf.data()))
+    assert buf.open(QIODevice.OpenModeFlag.WriteOnly) and QImageWriter(buf, b"PNG").write(image)
+    future.set_result(buf.data().data())
     qtbot.waitUntil(lambda: w2.image_label.text() == "")
     assert calls == ["https://example.com/a.png"] and w2.image_label.text() == ""
 
@@ -200,7 +206,9 @@ def test_question_wizard_dialog_text_and_multi_text_fill_modes(qtbot) -> None:
         [_meta(1, "多项填空", text_inputs=2, is_multi_text=True)],
         lambda d: d._entry_card_widgets,
     )
-    for edit in mdlg.text_edit_map[0][0]:
+    edits = mdlg.text_edit_map[0][0]
+    assert isinstance(edits, list)
+    for edit in edits:
         edit.setText("")
     assert mdlg.get_text_results()[0] == [DEFAULT_FILL_TEXT]
 
@@ -211,7 +219,7 @@ def test_question_wizard_dialog_text_and_multi_text_fill_modes(qtbot) -> None:
     sels[1].min_edit.setText("1")
     sels[1].max_edit.setText("9")
     assert mdlg.text_container_map[0].isVisibleTo(mcard) and sels[1].range_widget.isVisibleTo(mcard)
-    assert mdlg.text_edit_map[0][0][0].isEnabled() and not mdlg.text_edit_map[0][0][1].isEnabled()
+    assert edits[0].isEnabled() and not edits[1].isEnabled()
     assert mdlg.get_multi_text_blank_modes()[0] == ["none", "integer"]
     assert mdlg.get_multi_text_blank_int_ranges()[0] == [[], [1, 9]]
 

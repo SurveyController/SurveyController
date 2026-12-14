@@ -325,9 +325,29 @@ def run_ty_check(target_dirs: Iterable[Path]) -> tuple[list[dict], str | None]:
         return [], "No target paths found for ty diagnostics."
     if not (ty_cmd := shutil.which("ty")):
         return [], "ty is not installed or not available on PATH."
+    baseline = ROOT_DIR / "CI" / "ty-tests.json"
+    try:
+        files = json.loads(baseline.read_text(encoding="utf-8"))["files"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return [], f"无法读取测试类型基线 {baseline}: {exc}"
+    if not isinstance(files, dict) or any(
+        not (ROOT_DIR / path).resolve().is_relative_to(ROOT_DIR / "CI" / "unit_tests")
+        for path in files
+    ):
+        return [], "类型基线只允许包含 CI/unit_tests 下的文件。"
     try:
         res = _run_cmd(
-            [ty_cmd, "check", "--output-format", "gitlab", "--python", sys.executable, *args],
+            [
+                ty_cmd,
+                "check",
+                "--baseline",
+                str(baseline),
+                "--output-format",
+                "gitlab",
+                "--python",
+                sys.executable,
+                *args,
+            ],
             env=make_child_env(),
             timeout=TY_TIMEOUT_SECONDS,
         )

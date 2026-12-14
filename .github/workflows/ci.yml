@@ -23,7 +23,7 @@ env:
 jobs:
   python:
     name: Python CI
-    runs-on: ubuntu-slim
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - name: Checkout repository

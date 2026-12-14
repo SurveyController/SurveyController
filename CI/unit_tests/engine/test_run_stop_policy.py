@@ -58,6 +58,7 @@ def test_record_failure_stops_after_reaching_threshold(make_callable_mock) -> No
 )
 def test_record_failure_requeues_reverse_fill_row(reason, consume_attempt) -> None:
     state = _build_reverse_fill_state()
+    assert isinstance(state.config, ExecutionConfig)
     state.acquire_reverse_fill_sample("Worker-1")
     stop_signal = threading.Event()
     stopped = RunStopPolicy(state.config, state).record_failure(
@@ -67,6 +68,7 @@ def test_record_failure_requeues_reverse_fill_row(reason, consume_attempt) -> No
         consume_reverse_fill_attempt=consume_attempt,
     )
     assert not stopped and not stop_signal.is_set()
+    assert state.reverse_fill_runtime is not None
     assert list(state.reverse_fill_runtime.queued_row_numbers) == [1]
     if not consume_attempt:
         assert state.reverse_fill_runtime.failure_count_by_row == {}
@@ -137,16 +139,19 @@ def test_record_success_commits_progress_and_triggers_target_stop(make_gui_mock)
 
 def test_record_success_commits_reverse_fill_row(make_gui_mock) -> None:
     state = _build_reverse_fill_state()
+    assert isinstance(state.config, ExecutionConfig)
     state.acquire_reverse_fill_sample("Worker-1")
     gui = make_gui_mock("on_random_ip_submission")
     assert RunStopPolicy(state.config, state, gui).record_success(
         threading.Event(), thread_name="Worker-1"
     )
+    assert state.reverse_fill_runtime is not None
     assert 1 in state.reverse_fill_runtime.committed_row_numbers
 
 
 def test_record_failure_stops_when_reverse_fill_sample_is_exhausted() -> None:
     state = _build_reverse_fill_state(count=2, cur_num=1)
+    assert isinstance(state.config, ExecutionConfig)
     state.acquire_reverse_fill_sample("Worker-9")
     state.commit_reverse_fill_sample("Worker-9")
     state.acquire_reverse_fill_sample("Worker-1")
@@ -159,5 +164,6 @@ def test_record_failure_stops_when_reverse_fill_sample_is_exhausted() -> None:
     assert policy.record_failure(
         stop_signal, thread_name="Worker-1", failure_reason=FailureReason.FILL_FAILED
     )
+    assert state.reverse_fill_runtime is not None
     assert stop_signal.is_set() and 2 in state.reverse_fill_runtime.discarded_row_numbers
     assert state.get_terminal_stop_snapshot()[0] == "reverse_fill_exhausted"

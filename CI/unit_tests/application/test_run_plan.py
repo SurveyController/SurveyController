@@ -5,6 +5,7 @@ from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from software.application.run_plan import prepare_run_config, question_id
+from software.core.config.codec import set_question_id
 from software.core.config.schema import RuntimeConfig
 
 
@@ -31,8 +32,10 @@ def test_run_plan_compiles_detached_config_and_question_ids() -> None:
     )
 
     prepared = prepare_run_config(config)
-    assert prepared.question_entries[0].question_id == "wjx:1:q1"
-    prepared.question_entries[0].probabilities[0] = 0
+    assert vars(prepared.question_entries[0])["question_id"] == "wjx:1:q1"
+    probabilities = prepared.question_entries[0].probabilities
+    assert isinstance(probabilities, list)
+    probabilities.clear()
 
     assert config.question_entries[0].probabilities == [1]
     assert prepare_run_config(config).question_entries[0].probabilities == [1]
@@ -46,13 +49,15 @@ def test_run_plan_keeps_metadata_identity_when_entries_are_a_subset() -> None:
             SurveyQuestionMeta(num=8, title="目标题"),
         ],
     )
-    config.questions_info[0].question_id = "question-2"
-    config.questions_info[1].question_id = "question-8"
+    assert config.questions_info
+    set_question_id(config.questions_info[0], "question-2")
+    set_question_id(config.questions_info[1], "question-8")
 
     prepared = prepare_run_config(config)
 
-    assert prepared.question_entries[0].question_id == "question-8"
-    assert [question.question_id for question in prepared.questions_info] == [
+    assert vars(prepared.question_entries[0])["question_id"] == "question-8"
+    assert prepared.questions_info
+    assert [vars(question)["question_id"] for question in prepared.questions_info] == [
         "question-2",
         "question-8",
     ]
