@@ -14,6 +14,7 @@ from software.providers.common import (
     normalize_survey_provider,
 )
 from software.ui.controller.run_controller import RunController
+from software.ui.helpers.message_bar import InfoBar
 from software.ui.pages.workbench.dashboard.event_binding import bind_dashboard_events
 from software.ui.pages.workbench.dashboard.feedback import dashboard_toast
 from software.ui.pages.workbench.dashboard.parts.config_io import DashboardConfigIOMixin
@@ -23,7 +24,10 @@ from software.ui.pages.workbench.dashboard.parts.survey_parse import DashboardSu
 from software.ui.pages.workbench.dashboard.ui_builder import build_dashboard_page_ui
 from software.ui.pages.workbench.session import WorkbenchState
 from software.ui.pages.workbench.shared.clipboard import SurveyClipboardMixin
-from software.ui.pages.workbench.shared.run_feedback import RunFeedbackOwner
+from software.ui.pages.workbench.shared.run_feedback import (
+    RunFeedbackState,
+    init_run_feedback_state,
+)
 from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
 from software.ui.widgets.config_drawer import ConfigDrawer
 
@@ -35,8 +39,12 @@ class DashboardPage(
     DashboardRunActionsMixin,
     DashboardEntriesMixin,
     QWidget,
-    RunFeedbackOwner,
 ):
+    _run_feedback: RunFeedbackState | None
+    _progress_infobar: InfoBar | None
+    _completion_notified: bool
+    _last_progress: int
+
     stepChanged = Signal(str)
     fillModeChanged = Signal(str)
 
@@ -72,7 +80,7 @@ class DashboardPage(
         self.run_coordinator = None
         self._open_wizard_after_parse = False
         self._apply_scheduled_prefill_on_parse = False
-        self._progress_infobar = None
+        init_run_feedback_state(self)
         self._survey_title = ""
         self._pending_restart = False
         self._is_closing = False
