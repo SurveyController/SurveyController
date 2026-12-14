@@ -26,25 +26,13 @@ from software.core.config.schema import RuntimeConfig
 from software.providers.registry import parse_survey
 from software.ui.controller.run_controller import RunController
 from software.ui.helpers.message_bar import InfoBar
-from software.ui.pages.workbench.dashboard.page import DashboardPage
 from software.ui.pages.workbench.presenter import WorkbenchPresenter
-from software.ui.pages.workbench.session import WorkbenchState
-from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
 from software.ui.shell.wizard_step_bar import WizardStepBar
 from wjx.provider import parser as wjx_parser
 
 
-def _make_dashboard(monkeypatch, qtbot, controller=None, state=None):
-    patch_workbench_dependencies(monkeypatch)
-    ctrl, wb_state, strategy = (
-        controller or FakeWorkbenchController(),
-        state or WorkbenchState(),
-        QuestionStrategyPage(),
-    )
-    page = DashboardPage(ctrl, wb_state, strategy)
-    qtbot.addWidget(strategy)
-    qtbot.addWidget(page)
-    return page, ctrl, wb_state
+class _WorkbenchHost(QWidget):
+    step_bar: WizardStepBar
 
 
 @contextmanager
@@ -76,7 +64,8 @@ def test_dashboard_run_setup_and_ai_preferences(monkeypatch, qtbot) -> None:
         model="test-model",
         system_prompt="用户提示词",
     )
-    page, _, _ = _make_dashboard(monkeypatch, qtbot, controller=controller)
+    presenter, _, _ = make_workbench_presenter(monkeypatch, qtbot, controller)
+    page = presenter.dashboard
     cfg = RuntimeConfig(target=7, threads=99, random_ip_enabled=True)
     page.apply_config(cfg)
     assert page.run_setup_panel.target_spin.value() == 7
@@ -112,11 +101,11 @@ def test_workbench_shows_weixin_only_and_applies_ua_after_parsing(monkeypatch, q
 
     monkeypatch.setattr(wjx_parser.http_client, "aget", get_page)
     result = asyncio.run(parse_survey(url))
-    assert result.definition.allow_weixin is True
+    assert result.definition is not None and result.definition.allow_weixin is True
 
     engine = FakeEngine()
     with _run_controller(engine=engine) as controller:
-        host = QWidget()
+        host = _WorkbenchHost()
         qtbot.addWidget(host)
         host.step_bar = WizardStepBar(parent=host)
         presenter = WorkbenchPresenter(controller=controller, host=host)
@@ -131,7 +120,8 @@ def test_workbench_shows_weixin_only_and_applies_ua_after_parsing(monkeypatch, q
 
         sb, badge = host.step_bar, host.step_bar.weixin_only_badge
         assert badge.text() == "仅微信可作答" and not badge.isHidden()
-        assert sb.layout().indexOf(badge) + 1 == sb.layout().indexOf(sb.context_label)
+        layout = sb.layout()
+        assert layout is not None and layout.indexOf(badge) + 1 == layout.indexOf(sb.context_label)
         assert not any("微信" in b.content for b in host.findChildren(InfoBar))
         assert (
             panel.ua_switch.isChecked()
@@ -182,14 +172,14 @@ def test_workbench_shows_weixin_only_and_applies_ua_after_parsing(monkeypatch, q
 def test_question_step_selects_excel_reverse_fill_by_provider(
     monkeypatch, qtbot, provider, warning
 ) -> None:
-    state = WorkbenchState()
-    state.update_settings(survey_provider=provider)
-    page, _, _ = _make_dashboard(monkeypatch, qtbot, state=state)
+    presenter, _, host = make_workbench_presenter(monkeypatch, qtbot)
+    presenter.state.update_settings(survey_provider=provider)
+    page = presenter.dashboard
     page.open_inline_question_wizard(
         [QuestionEntry("single", [1, 1], question_num=1)],
         [SurveyQuestionMeta(num=1, title="题目", type_code="3", option_texts=["甲", "乙"])],
     )
-    page.show()
+    host.show()
     opt = page.mode_segmented.widget("reverse_fill")
     qtbot.waitUntil(opt.isVisible)
     qtbot.mouseClick(opt, Qt.MouseButton.LeftButton)
@@ -198,7 +188,7 @@ def test_question_step_selects_excel_reverse_fill_by_provider(
     host_w = page.reverse_fill_host if warning is None else page.wizard_host
     assert page.current_fill_mode() == mode and page.mode_segmented.currentRouteKey() == mode
     assert page.question_mode_stack.currentWidget() is host_w
-    assert [b.content for b in page.findChildren(InfoBar)] == ([] if warning is None else [warning])
+    assert [b.content for b in host.findChildren(InfoBar)] == ([] if warning is None else [warning])
 
 
 def test_strategy_page_and_workbench_dimensions_wizard_snapshot(monkeypatch, qtbot) -> None:
@@ -285,7 +275,7 @@ def test_workbench_syncs_random_ip_state_and_user_edits(monkeypatch, qtbot, tmp_
     presenter.reverse_fill_page._apply_excel_source_path(str(source))
     _commit_edit(panel.ai_section.ai_model_edit, "draft-model")
 
-    expected = dict(
+    expected: dict[str, object] = dict(
         url="https://www.wjx.cn/vm/draft.aspx",
         target=8,
         threads=3,

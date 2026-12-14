@@ -4,13 +4,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from CI.unit_tests.app._helpers import FakeWorkbenchController, patch_workbench_dependencies
+from CI.unit_tests.app._helpers import make_workbench_presenter, patch_workbench_dependencies
 from software.core.config.schema import RuntimeConfig
 from software.network.proxy.api import provider
 from software.network.proxy.policy import source
-from software.ui.pages.workbench.dashboard.page import DashboardPage
-from software.ui.pages.workbench.state import WorkbenchState
-from software.ui.pages.workbench.strategy.page import QuestionStrategyPage
 
 
 @pytest.fixture
@@ -25,12 +22,10 @@ def area_page(monkeypatch, qtbot):
     monkeypatch.setattr(module, "apply_proxy_source_settings", source.apply_proxy_source_settings)
     monkeypatch.setattr(module, "get_proxy_settings", source.get_proxy_settings)
     areas = [{"code": "110000", "name": "北京", "cities": [{"code": "110100", "name": "北京"}]}]
-    monkeypatch.setattr(module, "load_benefit_supported_areas", lambda: areas)
-    strategy = QuestionStrategyPage()
-    page = DashboardPage(FakeWorkbenchController(), WorkbenchState(), strategy)
-    qtbot.addWidget(strategy)
-    qtbot.addWidget(page)
-    return page
+    monkeypatch.setattr(module, "load_benefit_supported_areas", lambda force_refresh=False: areas)
+    presenter, _, host = make_workbench_presenter(monkeypatch, qtbot, patch=False)
+    host.show()
+    yield presenter.dashboard
 
 
 @pytest.mark.parametrize("visible", [False, True])
@@ -60,7 +55,7 @@ async def test_loaded_area_reaches_proxy_request(area_page, monkeypatch, qtbot, 
     )
     monkeypatch.setattr(provider, "extract_proxy_async", extract)
     assert len(await provider.fetch_proxy_batch_async()) == 1
-    assert extract.await_args.kwargs["area"] == "110100"
+    assert extract.await_args is not None and extract.await_args.kwargs["area"] == "110100"
 
 
 @pytest.mark.parametrize("success", [False, True])
