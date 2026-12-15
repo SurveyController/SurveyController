@@ -11,9 +11,7 @@ from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.core.modes.duration_control import sample_answer_duration_seconds
 from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
 from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
-from surveycore.providers.answering import AnswerAction
-from surveycore.providers.contracts import SurveyQuestionMeta
-from surveycore.providers.http_logic import build_http_logic_plan
+from surveycore.providers.http_logic import plan_submission_actions
 from surveycore.providers.http_progress import update_http_submit_step
 from surveycore.tencent.provider.http_runtime import (
     QqSubmitResult,
@@ -30,12 +28,6 @@ from surveycore.tencent.provider.http_runtime import (
 )
 
 import software.network.http as http_client
-from software.core.ai.batch_runtime import (
-    assert_no_ai_placeholders_in_actions,
-    prefill_ai_answers_for_questions,
-    prefill_and_record_changes,
-    record_ai_aware_answer_action,
-)
 from software.core.config.codec import UserAgentProfile
 from software.core.config.user_agents import DEFAULT_USER_AGENT
 from software.core.task import ExecutionConfig, ExecutionState
@@ -48,7 +40,6 @@ from software.providers.http_runtime_base import (
     is_stopped,
     raise_submission_rejected,
     resolve_submit_proxy,
-    validate_supported_questions,
 )
 from tencent.provider.answering_builders import build_answer_action
 from tencent.provider.parser import (
@@ -163,29 +154,18 @@ async def brush_qq_http(
         questions = _normalize_submit_questions(config, raw_questions)
 
         await update_http_submit_step(ctx, thread_name, "生成答案")
-        if not validate_supported_questions(questions, "腾讯问卷", stop_signal):
-            return False
-
-        async def _build_action(question: SurveyQuestionMeta) -> AnswerAction | None:
-            if is_stopped(stop_signal):
-                return None
-            action = await build_answer_action(
-                None,
-                question,
-                ctx,
-                psycho_plan=psycho_plan,
-                thread_name=thread_name,
-                allow_ai_placeholder=True,
-            )
-            if action is not None:
-                record_ai_aware_answer_action(ctx, action, thread_name)
-            return action
-
-        actions = list((await build_http_logic_plan(questions, build_action=_build_action)).actions)
-        await prefill_and_record_changes(
-            questions, actions, ctx, thread_name, prefill_ai_answers_for_questions
+        plan = await plan_submission_actions(
+            questions,
+            ctx,
+            build_answer=build_answer_action,
+            provider_label="腾讯问卷",
+            psycho_plan=psycho_plan,
+            stop_signal=stop_signal,
+            thread_name=thread_name,
         )
-        assert_no_ai_placeholders_in_actions(actions, provider_label="腾讯问卷")
+        if plan is None or is_stopped(stop_signal):
+            return False
+        actions = plan.actions
         action_by_question_id = {
             qid: action for action in actions if (qid := str(action.question_id or "").strip())
         }

@@ -3,10 +3,11 @@ from __future__ import annotations
 import pytest
 from surveycore.core.persona.context import get_answered, reset_context
 from surveycore.core.questions import consistency
+from surveycore.providers.answering import builders as core_builders
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from CI.unit_tests.providers.http_runtime_fakes import _async_result
-from software.core.ai import batch_runtime
+from software.core.ai import runtime as ai_runtime
 from software.core.task import ExecutionConfig, ExecutionState
 from wjx.provider import answering_builders as wjx_builders
 from wjx.provider import http_runtime as wjx_http
@@ -36,8 +37,8 @@ async def test_wjx_builder_allows_logic_question_for_http(monkeypatch) -> None:
         option_texts=["A", "B"],
         options=2,
     )
-    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _p: 1)
-    monkeypatch.setattr(wjx_builders, "resolve_option_fill_text_from_config", _async_result(None))
+    monkeypatch.setattr(core_builders, "weighted_index", lambda _p: 1)
+    monkeypatch.setattr(core_builders, "resolve_option_fill_text_from_config", _async_result(None))
     action = await wjx_builders.build_answer_action(None, q, state, psycho_plan=None)
     assert action is not None and action.selected_indices == (1,)
 
@@ -70,7 +71,7 @@ async def test_wjx_action_plan_records_previous_choice_before_consistency_rule(m
             ),
         },
     )
-    monkeypatch.setattr(wjx_builders, "weighted_index", lambda probs: probs.index(max(probs)))
+    monkeypatch.setattr(core_builders, "weighted_index", lambda probs: probs.index(max(probs)))
     plan = await wjx_http._build_action_plan(
         config, state, psycho_plan=None, stop_signal=None, thread_name="worker-1"
     )
@@ -94,9 +95,8 @@ async def test_wjx_action_plan_records_prefilled_ai_text_and_pending_once(monkey
             2: SurveyQuestionMeta(num=2, title="职业", type_code="1", text_inputs=1),
         },
     )
-    monkeypatch.setattr(wjx_builders, "_resolve_runtime_option_texts", _async_result(["A", "B"]))
-    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _p: 0)
-    monkeypatch.setattr(batch_runtime, "agenerate_answer", _async_result("真实职业"))
+    monkeypatch.setattr(core_builders, "weighted_index", lambda _p: 0)
+    monkeypatch.setattr(ai_runtime, "agenerate_answer", _async_result("真实职业"))
     plan = await wjx_http._build_action_plan(
         config, state, psycho_plan=None, stop_signal=None, thread_name="worker-ai"
     )
@@ -135,8 +135,8 @@ async def test_wjx_builder_uses_prefilled_ai_text_and_option_fill(monkeypatch) -
     async def fail_ai(*_a, **_kw):
         raise AssertionError("命中预取答案后不该再调用单题 AI")
 
-    monkeypatch.setattr(wjx_builders, "agenerate_ai_answer", fail_ai)
-    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _p: 0)
+    monkeypatch.setattr(core_builders, "agenerate_ai_answer", fail_ai)
+    monkeypatch.setattr(core_builders, "weighted_index", lambda _p: 0)
 
     _, state_text = _make_state(question_config_index_map={1: ("text", 0)}, text_ai_flags=[True])
     state_text.set_ai_prefill_answers("slot-1", {1: ("预填答案",)})
@@ -161,3 +161,34 @@ async def test_wjx_builder_uses_prefilled_ai_text_and_option_fill(monkeypatch) -
         None, q_opt, state_opt, psycho_plan=None, thread_name="slot-opt-1"
     )
     assert act_opt is not None and act_opt.option_fill_texts == ((0, "补充说明"),)
+
+
+async def test_wjx_action_plan_uses_locked_psychometric_sample() -> None:
+    from surveycore.core.psychometrics.joint_optimizer import (
+        CombinedPsychometricPlan,
+        JointPsychometricSamplePlan,
+    )
+
+    config, state = _make_state(
+        question_config_index_map={1: ("single", 0), 2: ("matrix", 0)},
+        single_prob=[[1.0, 1.0]],
+        matrix_prob=[[1.0, 1.0], [1.0, 1.0]],
+        question_dimension_map={1: "体验", 2: "体验"},
+        questions_metadata={
+            1: SurveyQuestionMeta(
+                num=1, title="选择", type_code="3", options=2, option_texts=["差", "好"]
+            ),
+            2: SurveyQuestionMeta(num=2, title="矩阵", type_code="6", options=2, rows=2),
+        },
+    )
+    sample = JointPsychometricSamplePlan(0, {"q:1": 1, "q:2:row:0": 0, "q:2:row:1": 1}, {})
+    plan = await wjx_http._build_action_plan(
+        config,
+        state,
+        psycho_plan=CombinedPsychometricPlan(primary=sample),
+        stop_signal=None,
+        thread_name="locked",
+    )
+    assert plan.actions[0].selected_indices == (1,)
+    assert plan.actions[1].matrix_indices == (0, 1)
+    assert len(state.distribution_pending_by_thread["locked"]) == 3

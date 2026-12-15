@@ -12,6 +12,7 @@ from surveycore.core.engine.stop_signal import StopSignalLike
 from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
 from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
 from surveycore.providers.answering import AnswerAction
+from surveycore.providers.answering.recording import record_submission_action
 from surveycore.providers.contracts import SurveyQuestionMeta
 from surveycore.providers.errors import (
     SurveyProviderStatusError,
@@ -45,12 +46,6 @@ from surveycore.wjx.provider.http_runtime import (
 )
 
 import software.network.http as http_client
-from software.core.ai.batch_runtime import (
-    assert_no_ai_placeholders_in_actions,
-    prefill_ai_answers_for_questions,
-    prefill_and_record_changes,
-    record_ai_aware_answer_action,
-)
 from software.core.config.codec import UserAgentProfile
 from software.core.task import ExecutionConfig, ExecutionState
 from software.network.http.client_policy import Proxies, RequestOptions
@@ -75,7 +70,6 @@ _DEFAULT_WJX_SCENE_ID = _extract_wjx_scene_id("")
 _DEFAULT_RAISE_PAGE_STATE_ERRORS = _raise_wjx_page_state_errors
 _DEFAULT_EXTRACT_EMPTY_GAPFILL = _extract_empty_gapfill_question_numbers
 _DEFAULT_EXTRACT_SCENE_ID = _extract_wjx_scene_id
-_DEFAULT_PREFILL_AI_ANSWERS = prefill_ai_answers_for_questions
 _WJX_PAGE_LOAD_TIMEOUT_SECONDS = 20
 
 
@@ -95,17 +89,6 @@ def _get_cached_wjx_questions(config: ExecutionConfig) -> tuple[list[SurveyQuest
     fallback_reason = str(get_http_logic_fallback_reason(ordered) or "")
     config._wjx_questions_cache = cache_key, ordered, False, fallback_reason, 0
     return ordered, fallback_reason
-
-
-def _config_may_need_ai_prefill(config: ExecutionConfig) -> bool:
-    return any(config.text_ai_flags or ()) or any(
-        bool(table) and any(table)
-        for table in (
-            config.single_option_fill_texts,
-            config.droplist_option_fill_texts,
-            config.multiple_option_fill_texts,
-        )
-    )
 
 
 @lru_cache(maxsize=16)
@@ -196,29 +179,17 @@ async def _build_action_plan(
             ctx,
             psycho_plan=psycho_plan,
             thread_name=thread_name,
-            allow_ai_placeholder=True,
+            allow_ai_placeholder=False,
         )
         if action is None:
             raise RuntimeError(f"第{int(question.num or 0)}题暂不支持纯 HTTP 提交")
-        record_ai_aware_answer_action(ctx, action, thread_name)
+        record_submission_action(ctx, action, thread_name)
         return action
 
     plan = await build_http_logic_plan(questions, build_action=_build_action)
     if stopped:
         return HttpLogicPlan(actions=())
-    actions = list(plan.actions)
-    if (
-        prefill_ai_answers_for_questions is not _DEFAULT_PREFILL_AI_ANSWERS
-        or _config_may_need_ai_prefill(config)
-    ):
-        await prefill_and_record_changes(
-            questions, actions, ctx, thread_name, prefill_ai_answers_for_questions
-        )
-    return HttpLogicPlan(
-        actions=tuple(actions),
-        skipped_question_nums=plan.skipped_question_nums,
-        terminated_early=plan.terminated_early,
-    )
+    return plan
 
 
 async def brush_wjx_http(
@@ -248,7 +219,7 @@ async def brush_wjx_http(
         actions = list(plan.actions)
         if not actions:
             return False
-        assert_no_ai_placeholders_in_actions(actions, provider_label="问卷星")
+
         empty_gapfill = (
             _extract_empty_gapfill_cached(page_html)
             if _extract_empty_gapfill_question_numbers is _DEFAULT_EXTRACT_EMPTY_GAPFILL

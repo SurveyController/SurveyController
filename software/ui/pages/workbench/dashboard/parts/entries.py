@@ -114,7 +114,7 @@ class DashboardEntriesMixin:
         for entry, value in pairs(dlg.get_text_random_int_ranges()):
             entry.text_random_int_range = value if entry.question_type == "text" else []
         for entry, value in pairs(dlg.get_ai_flags()):
-            entry.ai_enabled = value if entry.question_type in ("text", "multi_text") else False
+            entry.ai_enabled = value
         for entry, value in pairs(dlg.get_attached_select_results()):
             entry.attached_option_selects = [dict(item) for item in value]
         for entry, value in pairs(dlg.get_multi_text_blank_modes()):

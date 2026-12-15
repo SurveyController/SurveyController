@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.core.reverse_fill.schema import ReverseFillSpec
+from surveycore.providers.answering import builders as core_builders
 from surveycore.wjx.provider.http_runtime import _submitdata_answer
 
 from software.core.config.codec import deserialize_runtime_config, serialize_runtime_config
@@ -136,11 +137,7 @@ async def test_prepare_execution_artifacts_maps_multilevel_dropdown_runtime(monk
     rc.questions_metadata[1].provider_type = "multilevel_dropdown"
     rc.questions_metadata[1].forced_option_index = 0
 
-    async def resolve_texts(*_args):
-        return vals
-
-    monkeypatch.setattr(wjx_builders, "_resolve_runtime_option_texts", resolve_texts)
-    monkeypatch.setattr(wjx_builders, "weighted_index", lambda _p: 0)
+    monkeypatch.setattr(core_builders, "weighted_index", lambda _p: 0)
     action = await wjx_builders.build_answer_action(
         None, rc.questions_metadata[1], ExecutionState(config=rc), psycho_plan=None
     )

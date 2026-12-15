@@ -32,6 +32,8 @@ from .wizard_sections_common import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from qfluentwidgets import CheckBox
+
     from ..shared.layout_helpers import LayoutItem
     from .editor_types import TextEditsValue
     from .fill_mode_selector import _AiFlagProxy, _ModeGroupProxy
@@ -60,7 +62,7 @@ class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else ob
         text_random_mode_map: dict[int, str]
         text_random_int_min_edit_map: dict[int, LineEdit]
         text_random_int_max_edit_map: dict[int, LineEdit]
-        ai_check_map: dict[int, _AiFlagProxy]
+        ai_check_map: dict[int, _AiFlagProxy | CheckBox]
         text_edit_map: dict[int, TextEditsValue]
         multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
         multi_text_blank_radio_groups: dict[int, list[_ModeGroupProxy]]

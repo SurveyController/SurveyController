@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QDialog, QSizePolicy, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
     CardWidget,
+    CheckBox,
     HorizontalSeparator,
     InfoBadge,
     LineEdit,
@@ -237,6 +238,21 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
             for badge in self._build_header_badges(idx, entry, info_entry, card)
         )
         title_items.append(None)
+        if entry.question_type in {
+            "single",
+            "multiple",
+            "dropdown",
+            "multilevel_dropdown",
+            "scale",
+            "score",
+            "matrix",
+            "order",
+            "slider",
+        }:
+            ai_check = CheckBox("AI 作答", card)
+            ai_check.setChecked(entry.ai_enabled)
+            self.ai_check_map[idx] = ai_check
+            title_items.append(ai_check)
         card_layout.addLayout(hbox(margins=0, spacing=10, items=title_items))
 
         if title_text:

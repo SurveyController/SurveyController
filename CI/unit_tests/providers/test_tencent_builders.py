@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from surveycore.providers.answering import builders as core_builders
 from surveycore.providers.contracts import SurveyQuestionMeta
 
 from CI.unit_tests.providers.http_runtime_fakes import _async_result
@@ -46,9 +47,9 @@ async def test_qq_builder_supports_dropdown_and_matrix_star_for_http(monkeypatch
         rows=1,
         options=3,
     )
-    monkeypatch.setattr(qq_builders, "weighted_index", lambda _p: 1)
-    monkeypatch.setattr(qq_builders, "get_tendency_index", lambda *_a, **_kw: 2)
-    monkeypatch.setattr(qq_builders, "resolve_option_fill_text_from_config", _async_result(None))
+    monkeypatch.setattr(core_builders, "weighted_index", lambda _p: 1)
+    monkeypatch.setattr(core_builders, "get_tendency_index", lambda *_a, **_kw: 2)
+    monkeypatch.setattr(core_builders, "resolve_option_fill_text_from_config", _async_result(None))
 
     a1 = await qq_builders.build_answer_action(None, q1, state, psycho_plan=None)
     a2 = await qq_builders.build_answer_action(None, q2, state, psycho_plan=None)
@@ -61,8 +62,8 @@ async def test_qq_builder_uses_prefilled_ai_text_and_option_fill(monkeypatch) ->
     async def fail_ai(*_a, **_kw):
         raise AssertionError("命中预取答案后不该再调用单题 AI")
 
-    monkeypatch.setattr(qq_builders, "agenerate_ai_answer", fail_ai)
-    monkeypatch.setattr(qq_builders, "weighted_index", lambda _p: 0)
+    monkeypatch.setattr(core_builders, "agenerate_ai_answer", fail_ai)
+    monkeypatch.setattr(core_builders, "weighted_index", lambda _p: 0)
 
     state_text = _make_state(question_config_index_map={1: ("text", 0)}, text_ai_flags=[True])
     state_text.set_ai_prefill_answers("slot-2", {1: ("上海", "羽毛球")})

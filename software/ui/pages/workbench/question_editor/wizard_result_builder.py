@@ -29,6 +29,8 @@ from .wizard_sections import (
 )
 
 if TYPE_CHECKING:
+    from qfluentwidgets import CheckBox
+
     from .editor_types import (
         AttachedSelectConfig,
         AttachedSelectResult,
@@ -64,7 +66,7 @@ class WizardResultSource(Protocol):
     option_fill_state_map: dict[int, dict[int, OptionFillState]]
     attached_select_slider_map: dict[int, list[AttachedSelectConfig]]
     bias_preset_map: dict[int, SegmentedWidget | list[SegmentedWidget]]
-    ai_check_map: dict[int, _AiFlagProxy]
+    ai_check_map: dict[int, _AiFlagProxy | CheckBox]
     entries: list[QuestionEntry]
 
     def _format_question_label(self, idx: int) -> str: ...

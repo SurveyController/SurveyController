@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage, QImageWriter, QIntValidator
 from PySide6.QtWidgets import QTreeWidgetItem
-from qfluentwidgets import BodyLabel, InfoBadge, LineEdit
+from qfluentwidgets import BodyLabel, CheckBox, InfoBadge, LineEdit
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import LOGIC_PARSE_STATUS_COMPLETE, SurveyQuestionMeta
 
@@ -280,3 +280,19 @@ def test_question_wizard_dialog_option_fill_mode_selector_updates_fill_result(qt
     sel.min_edit.setText("10")
     sel.max_edit.setText("20")
     assert dlg.get_option_fill_results()[0] == ["__RANDOM_INT__:10:20", None]
+
+
+def test_wizard_retains_ai_switch_for_choice(qtbot) -> None:
+    entries = _entries()[:1]
+    entries[0].ai_enabled = True
+    dlg = _open_dialog(
+        qtbot,
+        entries,
+        [_meta(1, "选择", option_texts=["甲", "乙"])],
+        lambda dialog: 0 in dialog.ai_check_map,
+    )
+    assert dlg.get_ai_flags() == {0: True}
+    check = dlg.ai_check_map[0]
+    assert isinstance(check, CheckBox)
+    check.setChecked(False)
+    assert dlg.get_ai_flags() == {0: False}

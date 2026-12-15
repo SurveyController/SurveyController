@@ -27,15 +27,16 @@ class ExecutionConfig(CoreExecutionConfig):
     proxy_ip_pool: deque[ProxyLease] = field(default_factory=deque)
     reverse_fill_intent_by_question: dict[int, str] = field(default_factory=dict)
     max_submit_attempts: int = 0
-    _normalized_single_prob_cache: dict[
-        tuple[bool, int, int, int], tuple[tuple[float, ...], bool]
-    ] = field(default_factory=dict, init=False, repr=False, compare=False)
     _wjx_questions_cache: (
         tuple[tuple[int, int], list[SurveyQuestionMeta], bool, str, int] | None
     ) = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        from software.core.ai.runtime import generate_ai_answer_with_retry
+
         self.ai_mode = "provider"
+        if self.answer_generator is None:
+            self.answer_generator = generate_ai_answer_with_retry
 
 
 @dataclass

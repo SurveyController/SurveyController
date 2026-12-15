@@ -42,7 +42,7 @@ from .wizard_tree import _VIEW_LOGIC, _VIEW_SEQUENTIAL, WizardTreeMixin
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QTreeWidgetItem
-    from qfluentwidgets import ComboBox, ListWidget, SegmentedWidget
+    from qfluentwidgets import CheckBox, ComboBox, ListWidget, SegmentedWidget
 
     from .editor_types import AttachedSelectConfig, AttachedSelectResult, OptionFillState, Weights
     from .fill_mode_selector import _AiFlagProxy, _ModeGroupProxy
@@ -107,7 +107,7 @@ class QuestionWizardBase(
         self.multilevel_map: dict[int, MultilevelDropdownEditor] = {}
         self.matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]] = {}
         self.text_edit_map: dict[int, wizard_result_builder.TextEditsValue] = {}
-        self.ai_check_map: dict[int, _AiFlagProxy] = {}
+        self.ai_check_map: dict[int, _AiFlagProxy | CheckBox] = {}
         self.text_container_map: dict[int, QWidget] = {}
         self.text_add_btn_map: dict[int, PushButton] = {}
         self.location_combo_map: dict[int, list[ComboBox]] = {}

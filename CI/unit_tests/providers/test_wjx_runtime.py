@@ -130,13 +130,11 @@ async def test_wjx_http_runtime_clears_prefill_cache_on_error(monkeypatch) -> No
     config.question_config_index_map = {1: ("text", 0)}
     config.text_ai_flags = [True]
 
-    async def fake_prefill(_qs, ctx, *, thread_name=""):
-        ctx.set_ai_prefill_answers(thread_name, {1: ("缓存答案",)})
+    state.set_ai_prefill_answers("slot-3", {1: ("缓存答案",)})
 
     async def boom(*_a, **_kw):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(wjx_http, "prefill_ai_answers_for_questions", fake_prefill)
     monkeypatch.setattr(wjx_http, "build_answer_action", boom)
     with pytest.raises(RuntimeError, match="boom"):
         await wjx_http.brush_wjx_http(config, state, thread_name="slot-3")

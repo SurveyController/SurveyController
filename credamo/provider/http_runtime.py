@@ -5,39 +5,34 @@ import json
 import logging
 import time
 from collections.abc import Mapping
-from dataclasses import replace
 from types import TracebackType
 from typing import NotRequired, TypedDict, Unpack
 
 import httpx
 from surveycore.core.engine.stop_signal import StopSignalLike
-from surveycore.core.persona.context import record_answer
 from surveycore.core.psychometrics.joint_optimizer import CombinedPsychometricPlan
 from surveycore.core.psychometrics.psychometric import DimensionPsychometricPlan
-from surveycore.core.questions.distribution import record_pending_distribution_choice
-from surveycore.credamo.provider.answering_builders import build_answer_action
 from surveycore.credamo.provider.http_runtime import (
     _RESOLUTION,
     CredamoSubmitResult,
     _answer_page_url,
-    _as_mapping_list,
     _build_signature_headers,
     _build_submit_body,
-    _config_entry_for_question,
     _CredamoAnswerInit,
     _ensure_api_ok,
-    _forced_index_from_config,
     _iter_raw_questions,
     _new_time_code,
     _noauth_short_url,
     _origin_from_url,
-    _question_items,
     _raw_questions_for_submission,
     _resolve_httpx_proxy,
     _sample_answer_start_time_ms,
     _sample_duration_seconds,
     _short_url_from_url,
     classify_credamo_api_payload,
+)
+from surveycore.credamo.provider.http_runtime import (
+    _build_actions as build_core_actions,
 )
 from surveycore.credamo.provider.http_runtime import (
     _numbered_raw_questions as _numbered_raw_questions,
@@ -47,10 +42,8 @@ from surveycore.credamo.provider.http_runtime import (
 )
 from surveycore.credamo.provider.parser import _CREDAMO_SURVEY_STATUS_PAUSED
 from surveycore.providers.answering import AnswerAction
-from surveycore.providers.answering.recording import record_answer_action
-from surveycore.providers.contracts import SurveyQuestionMeta
+from surveycore.providers.answering.recording import record_submission_action
 from surveycore.providers.errors import SurveyPausedError, SurveyProviderUnavailableAtRuntimeError
-from surveycore.providers.http_logic import build_http_logic_plan
 from surveycore.providers.http_progress import update_http_submit_step
 
 from software.core.config.codec import UserAgentProfile
@@ -65,7 +58,6 @@ from software.providers.contracts import ProviderSubmissionRejectedError, Submit
 from software.providers.http_runtime_base import (
     is_stopped,
     resolve_submit_proxy,
-    validate_supported_questions,
 )
 
 _CREDAMO_REQUEST_TIMEOUT_SECONDS = 30
@@ -221,49 +213,12 @@ async def _build_actions(
     stop_signal: StopSignalLike | None,
     thread_name: str = "",
 ) -> list[AnswerAction]:
-    questions = _question_items(config, raw_by_num)
-    if not validate_supported_questions(questions, "见数", stop_signal):
-        return []
-
-    async def _build_action(question: SurveyQuestionMeta) -> AnswerAction | None:
-        if is_stopped(stop_signal):
-            return None
-        entry = _config_entry_for_question(config, question)
-        if entry is None:
-            return None
-        entry_type, config_index = entry
-        if entry_type in {"single", "dropdown", "scale", "score"}:
-            choices = _as_mapping_list(raw_by_num[question.num].get("choices"))
-            question = replace(
-                question,
-                forced_option_index=_forced_index_from_config(config, question.num, choices),
-            )
-        q_num = int(getattr(question, "num", 0) or 0)
-        action = build_answer_action(
-            root_index=q_num - 1,
-            question_num=q_num,
-            entry_type=str(entry_type or ""),
-            config_index=int(config_index or 0),
-            config=config,
-            question_meta=question,
-            psycho_plan=psycho_plan,
-        )
-        if action is not None:
-            _record_action(ctx, action, thread_name)
-        return action
-
-    return list((await build_http_logic_plan(questions, build_action=_build_action)).actions)
-
-
-def _record_action(ctx: ExecutionState, action: AnswerAction, thread_name: str = "") -> None:
-    record_answer_action(
-        ctx,
-        action,
-        record_answer_fn=record_answer,
-        record_pending_distribution_choice_fn=record_pending_distribution_choice,
-        default_fill_text="",
-        thread_name=thread_name,
+    actions = await build_core_actions(
+        config, ctx, raw_by_num=raw_by_num, psycho_plan=psycho_plan, stop_signal=stop_signal
     )
+    for action in actions:
+        record_submission_action(ctx, action, thread_name)
+    return actions
 
 
 async def _save_answers(

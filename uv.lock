@@ -3456,7 +3456,7 @@ requires-dist = [
     { name = "packaging" },
     { name = "pyside6", specifier = "==6.12.1" },
     { name = "pyside6-fluent-widgets", specifier = "==1.11.3" },
-    { name = "surveycore-py", specifier = "==0.4.1" },
+    { name = "surveycore-py", specifier = "==0.5.0" },
     { name = "zxing-cpp" },
 ]
 
@@ -3474,15 +3474,15 @@ dev = [
 
 [[package]]
 name = "surveycore-py"
-version = "0.4.1"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "selectolax" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/49/35/f6ff76fd7104d68d09f3f5a39be1f8fd4bb240c3e6752a9d68da3e26adde/surveycore_py-0.4.1.tar.gz", hash = "sha256:a9e435202d9e9072e3cf19acbf3f5ced7fcf1fe58f79641c215bda51d1a4895e", size = 176321, upload-time = "2026-12-09T14:13:10.005Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ff/bf/eececb1f06dd7bd6c1269aafbd28a34b78a9839021677ab4fb44b705eea3/surveycore_py-0.5.0.tar.gz", hash = "sha256:2d7992387167622dc0f390996f84c96c9947866a7fe0062138969ce7896ced55", size = 178595, upload-time = "2026-12-15T11:54:50.021Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/fc/e2a45849786a60a380b6be9da73f45b66a6af4148320661406a9cf859b16/surveycore_py-0.4.1-py3-none-any.whl", hash = "sha256:5a4deddd36524cffee0cc787adc196025a2b4a29530035a5d405677a8d7c5ce5", size = 217165, upload-time = "2026-12-09T14:13:09.041Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/ce/f81382d35149bf30d357f97f6f8a20d0242c86f6c22c7b39cf431155f778/surveycore_py-0.5.0-py3-none-any.whl", hash = "sha256:0ef2b6cc6409d6a642110f04adcc624e008c2762095d01aaf633efd880b62e6c", size = 219847, upload-time = "2026-12-15T11:54:48.967Z" },
 ]
 
 [[package]]
