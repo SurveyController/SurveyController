@@ -668,7 +668,9 @@ def normalize_runtime_config_payload(raw: dict[str, object]) -> RuntimeConfig:
         config.max_submit_attempts = max(0, int(max_attempts))
     except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError("max_submit_attempts 必须为整数") from exc
-    config.psycho_target_alpha = normalize_target_alpha(raw.get("psycho_target_alpha"))
+    config.psycho_target_alpha = normalize_target_alpha(
+        raw.get("psycho_target_alpha"), default=config.psycho_target_alpha
+    )
     fmt = str(raw.get("reverse_fill_format") or REVERSE_FILL_FORMAT_AUTO).strip().lower()
     config.reverse_fill_format = fmt if fmt in _REVERSE_FILL_FORMATS else REVERSE_FILL_FORMAT_AUTO
     config.scheduled_wait_manual_completion = (

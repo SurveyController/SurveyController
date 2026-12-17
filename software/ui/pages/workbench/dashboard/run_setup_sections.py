@@ -19,7 +19,9 @@ from qfluentwidgets import (
     TransparentToolButton,
 )
 from qfluentwidgets.components.widgets.switch_button import IndicatorPosition
+from surveycore.core.psychometrics.psychometric import MAX_TARGET_ALPHA, MIN_TARGET_ALPHA
 
+from software.core.config.schema import DEFAULT_TARGET_ALPHA
 from software.core.engine.constants import HTTP_MAX_THREADS
 from software.ui.helpers.theme_style import (
     apply_transparent_scroll_area,
@@ -243,9 +245,9 @@ def _build_quality_group(
     panel.reliability_card.addWidget(panel.reliability_switch)
     panel.reliability_container = QWidget(panel.reliability_card)
     panel.alpha_edit = make_line_edit(
-        panel.reliability_container, placeholder="0.85", fixed_width=100
+        panel.reliability_container, placeholder=f"{DEFAULT_TARGET_ALPHA:.2f}", fixed_width=100
     )
-    validator = QDoubleValidator(0.50, 0.99, 2, panel.alpha_edit)
+    validator = QDoubleValidator(MIN_TARGET_ALPHA, MAX_TARGET_ALPHA, 2, panel.alpha_edit)
     validator.setNotation(QDoubleValidator.Notation.StandardNotation)
     panel.alpha_edit.setValidator(validator)
     hbox(

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from software.core.config.schema import RuntimeConfig
+from surveycore.core.psychometrics.psychometric import normalize_target_alpha
+
+from software.core.config.schema import DEFAULT_TARGET_ALPHA, RuntimeConfig
 from software.core.engine.constants import HTTP_MAX_THREADS
 from software.core.questions.text_values import has_ai_fill_entries
 from software.network.proxy.policy.source import normalize_proxy_source
@@ -86,7 +88,9 @@ def apply_config_to_panel(panel: DashboardRunSetupPanel, cfg: RuntimeConfig) -> 
         panel.thread_card.slider.setValue(max(1, min(HTTP_MAX_THREADS, int(cfg.threads or 1))))
         panel.random_ip_switch.setChecked(bool(cfg.random_ip_enabled))
         panel.reliability_switch.setChecked(bool(cfg.reliability_mode_enabled))
-        panel.alpha_edit.setText(f"{float(cfg.psycho_target_alpha or 0.85):.2f}")
+        panel.alpha_edit.setText(
+            f"{normalize_target_alpha(cfg.psycho_target_alpha, default=DEFAULT_TARGET_ALPHA):.2f}"
+        )
         panel.answer_datetime_card.setDateTimeWindow(tuple(cfg.answer_datetime_window or ("", "")))
 
     apply_user_agent_config(panel, cfg)

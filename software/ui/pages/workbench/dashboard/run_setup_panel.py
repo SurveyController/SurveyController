@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import QSignalBlocker, QTime, QUrl, Signal
 from PySide6.QtWidgets import QLineEdit, QWidget
+from surveycore.core.psychometrics.psychometric import normalize_target_alpha
 
-from software.core.config.schema import RuntimeConfig
+from software.core.config.schema import DEFAULT_TARGET_ALPHA, RuntimeConfig
 from software.network.config import PROXY_SOURCE_CUSTOM
 from software.network.proxy.policy.source import normalize_proxy_source
 from software.ui.helpers.theme_style import apply_transparent_surface
@@ -374,11 +375,7 @@ class DashboardRunSetupPanel(QWidget):
         self.dashboard.workbench_state.update_settings(reliability_mode_enabled=bool(checked))
 
     def _on_alpha_finished(self) -> None:
-        try:
-            val = float(self.alpha_edit.text().strip() or "0.85")
-        except ValueError:
-            val = 0.85
-        alpha = max(0.50, min(0.99, val))
+        alpha = normalize_target_alpha(self.alpha_edit.text(), default=DEFAULT_TARGET_ALPHA)
         self.alpha_edit.setText(f"{alpha:.2f}")
         self.dashboard.workbench_state.update_settings(psycho_target_alpha=alpha)
 

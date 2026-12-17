@@ -19,7 +19,7 @@ from software.core.config.answer_datetime_window import (
     parse_answer_datetime_string,
 )
 from software.core.config.codec import clone_questions_info
-from software.core.config.schema import RuntimeConfig
+from software.core.config.schema import DEFAULT_TARGET_ALPHA, RuntimeConfig
 from software.core.engine.constants import HTTP_MAX_THREADS
 from software.core.engine.execution_artifacts import (
     PreparedExecutionArtifacts,
@@ -156,7 +156,9 @@ def _build_execution_config_template(
         stop_on_fail_enabled=bool(config.fail_stop_enabled),
         answer_rules=copy.deepcopy(list(config.answer_rules or [])),
         reverse_fill_spec=copy.deepcopy(reverse_fill_spec),
-        psycho_target_alpha=normalize_target_alpha(config.psycho_target_alpha),
+        psycho_target_alpha=normalize_target_alpha(
+            config.psycho_target_alpha, default=DEFAULT_TARGET_ALPHA
+        ),
         ai_mode="provider",
         ai_system_prompt=str(config.ai_system_prompt or "").strip(),
     )

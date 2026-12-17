@@ -111,7 +111,9 @@ class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else ob
     def _bind_text_ai(self, idx: int, selectors: list[FillModeSelector]) -> None:
         check = self.ai_check_map[idx]
         previous = [selector.random_mode() for selector in selectors]
-        enabled = check.isChecked() or all(selector.ai_proxy().isChecked() for selector in selectors)
+        enabled = check.isChecked() or all(
+            selector.ai_proxy().isChecked() for selector in selectors
+        )
         for selector in selectors:
             if enabled or selector.current_mode() != FILL_MODE_AI:
                 selector.combo.removeItem(selector.combo.findData(FILL_MODE_AI))

@@ -25,6 +25,14 @@ from software.core.config.codec import (
 from software.core.config.schema import RuntimeConfig
 
 
+def test_target_alpha_defaults_and_bounds() -> None:
+    assert RuntimeConfig().psycho_target_alpha == 0.75
+    assert normalize_runtime_config_payload({}).psycho_target_alpha == 0.75
+    for value, expected in [("invalid", 0.75), (0.50, 0.60), (0.85, 0.85), (0.99, 0.95)]:
+        cfg = normalize_runtime_config_payload({"psycho_target_alpha": value})
+        assert cfg.psycho_target_alpha == expected
+
+
 def _ua(w: int, m: int, p: int) -> dict[str, int]:
     return {"wechat": w, "mobile": m, "pc": p}
 

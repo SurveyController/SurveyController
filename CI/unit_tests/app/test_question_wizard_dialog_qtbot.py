@@ -5,7 +5,7 @@ from concurrent.futures import Future
 import pytest
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage, QImageWriter, QIntValidator
-from PySide6.QtWidgets import QTreeWidgetItem
+from PySide6.QtWidgets import QGraphicsOpacityEffect, QTreeWidgetItem
 from qfluentwidgets import BodyLabel, CheckBox, InfoBadge, LineEdit
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import LOGIC_PARSE_STATUS_COMPLETE, SurveyQuestionMeta
@@ -300,14 +300,20 @@ def test_wizard_retains_ai_switch_for_choice(qtbot) -> None:
     assert isinstance(check, CheckBox)
     slider = dlg.slider_map[0][0]
     controls = slider.parentWidget()
+    assert controls is not None
     edit = controls.findChild(LineEdit)
+    assert edit is not None
     original = slider.value()
     assert not slider.isEnabled() and not edit.isEnabled()
-    assert controls.graphicsEffect().opacity() == pytest.approx(0.4)
+    effect = controls.graphicsEffect()
+    assert isinstance(effect, QGraphicsOpacityEffect)
+    assert effect.opacity() == pytest.approx(0.4)
     check.click()
     assert dlg.get_ai_flags() == {0: False}
     assert slider.isEnabled() and edit.isEnabled()
-    assert controls.graphicsEffect().opacity() == 1
+    effect = controls.graphicsEffect()
+    assert isinstance(effect, QGraphicsOpacityEffect)
+    assert effect.opacity() == 1
     slider.setValue(original - 1)
     check.click()
     qtbot.keyClick(slider, Qt.Key.Key_Right)
@@ -340,7 +346,9 @@ def test_matrix_ai_locks_all_rows(qtbot):
     )
     sliders = [slider for row in dlg.matrix_row_slider_map[0] for slider in row]
     assert len(sliders) == 4
+    presets = dlg.bias_preset_map[0]
+    assert isinstance(presets, list) and presets
     for enabled in (False, True):
         dlg.ai_check_map[0].click()
         assert all(slider.isEnabled() == enabled for slider in sliders)
-        assert all(preset.isEnabled() == enabled for preset in dlg.bias_preset_map[0])
+        assert all(preset.isEnabled() == enabled for preset in presets)

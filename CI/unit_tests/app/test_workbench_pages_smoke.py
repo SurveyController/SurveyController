@@ -68,6 +68,14 @@ def test_dashboard_run_setup_and_ai_preferences(monkeypatch, qtbot) -> None:
     page = presenter.dashboard
     cfg = RuntimeConfig(target=7, threads=99, random_ip_enabled=True)
     page.apply_config(cfg)
+    alpha = page.run_setup_panel.alpha_edit
+    assert alpha.text() == alpha.placeholderText() == "0.75"
+    for value, valid in [("0.59", False), ("0.60", True), ("0.95", True), ("0.96", False)]:
+        alpha.setText(value)
+        assert alpha.hasAcceptableInput() is valid
+    alpha.clear()
+    alpha.editingFinished.emit()
+    assert alpha.text() == "0.75"
     assert page.run_setup_panel.target_spin.value() == 7
     assert page.run_setup_panel.thread_card.slider.value() == HTTP_MAX_THREADS
     assert_attrs(

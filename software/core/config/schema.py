@@ -9,6 +9,7 @@ from software.core.config.user_agents import WECHAT_ONLY_USER_AGENT_RATIOS
 from software.providers.common import SURVEY_PROVIDER_WJX
 
 CONFIG_SCHEMA_VERSION = 2
+DEFAULT_TARGET_ALPHA = 0.75
 if TYPE_CHECKING:
     from surveycore.core.questions.config import QuestionEntry
 
@@ -41,7 +42,7 @@ class RuntimeConfig:
     fail_stop_enabled: bool = True
     pause_on_aliyun_captcha: bool = True
     reliability_mode_enabled: bool = True
-    psycho_target_alpha: float = 0.85
+    psycho_target_alpha: float = DEFAULT_TARGET_ALPHA
     ai_mode: str = "provider"
     ai_provider: str = "custom"
     ai_api_key: str = ""

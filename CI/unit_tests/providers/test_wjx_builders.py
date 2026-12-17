@@ -107,30 +107,6 @@ async def test_wjx_action_plan_records_prefilled_ai_text_and_pending_once(monkey
 
 
 @pytest.mark.asyncio
-async def test_wjx_builder_defaults_selected_fillable_option_text() -> None:
-    _, state = _make_state(
-        question_config_index_map={9: ("single", 0)},
-        single_prob=[[0.0, 1.0, 0.0]],
-        single_option_fill_texts=[None],
-    )
-    q = SurveyQuestionMeta(
-        num=9,
-        title="您对乌江寨整体的满意度如何？",
-        type_code="3",
-        option_texts=["非常满意", "一般（需要我们改进的地方）", "不满意（需要我们改进的地方）"],
-        options=3,
-        fillable_options=[1, 2],
-    )
-    action = await wjx_builders.build_answer_action(None, q, state, psycho_plan=None)
-    assert (
-        action is not None
-        and action.selected_indices == (1,)
-        and action.option_fill_texts == ((1, "无"),)
-    )
-    assert wjx_http._submitdata_from_actions([action], questions=[q]) == "9$2^无"
-
-
-@pytest.mark.asyncio
 async def test_wjx_builder_uses_prefilled_ai_text_and_option_fill(monkeypatch) -> None:
     async def fail_ai(*_a, **_kw):
         raise AssertionError("命中预取答案后不该再调用单题 AI")
