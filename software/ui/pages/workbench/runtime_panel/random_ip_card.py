@@ -7,19 +7,18 @@ from PySide6.QtCore import QSignalBlocker, QThread, QTimer, Signal
 from PySide6.QtWidgets import QLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
-    CaptionLabel,
-    ExpandSettingCard,
     FluentIcon,
-    HorizontalSeparator,
     IconInfoBadge,
     IndeterminateProgressRing,
     IndicatorPosition,
     InfoBarPosition,
     InfoLevel,
     SegmentedWidget,
+    SimpleExpandGroupSettingCard,
     SwitchButton,
     setCustomStyleSheet,
 )
+from qfluentwidgets.components.settings.expand_setting_card import GroupSeparator
 
 from software.core.config.proxy_address import looks_like_ai_key, safe_proxy_address
 from software.ui.dialogs.proxy_key_warning import ProxyKeyWarning
@@ -34,11 +33,12 @@ from software.ui.helpers.proxy_access import (
     test_custom_proxy_api,
 )
 from software.ui.helpers.qfluent_compat import QFluentCompat
-from software.ui.helpers.theme_style import apply_muted_text_color
 from software.ui.pages.workbench.runtime_panel.paid_proxy_options import (
     CONTROL_HEIGHT,
     CONTROL_WIDTH,
+    ROW_MARGINS,
     PaidProxyOptions,
+    make_group_row,
 )
 from software.ui.pages.workbench.runtime_panel.random_ip_workers import (
     _BenefitAreaPrefetchWorker,
@@ -61,7 +61,7 @@ _PROXY_SOURCE_CUSTOM = "custom"
 _VALID_PROXY_SOURCES = {_PROXY_SOURCE_DEFAULT, _PROXY_SOURCE_BENEFIT, _PROXY_SOURCE_CUSTOM}
 
 
-class RandomIPSettingCard(ExpandSettingCard):
+class RandomIPSettingCard(SimpleExpandGroupSettingCard):
     areaOptionsUpdated = Signal()
     sourceChanged = Signal()
     addressChanged = Signal(str)
@@ -114,18 +114,28 @@ class RandomIPSettingCard(ExpandSettingCard):
         self._groupContainer = QWidget(self)
         c = self._groupContainer
 
-        self.modeSelector = SegmentedWidget(c)
-        self.modeSelector.setIndicatorColor("transparent", "transparent")
+        self.sourceRow = make_group_row(c)
+        self.modeSelector = SegmentedWidget(self.sourceRow)
         self.modeSelector.hBoxLayout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.modeSelector.setFixedSize(CONTROL_WIDTH, CONTROL_HEIGHT)
         self._add_modes()
+        hbox(
+            self.sourceRow,
+            margins=ROW_MARGINS,
+            spacing=16,
+            items=(BodyLabel("代理来源", self.sourceRow), None, self.modeSelector),
+        )
+
         self.paid = PaidProxyOptions(c)
         self.proxyCombo = self.paid.lineCombo
+
         self.areaRow = QWidget(c)
-        self.provinceCombo = SearchableComboBox(self.areaRow)
-        self.cityCombo = SearchableComboBox(self.areaRow)
+        area_content = make_group_row(self.areaRow)
+        self.provinceCombo = SearchableComboBox(area_content)
+        self.cityCombo = SearchableComboBox(area_content)
+        self.provinceCombo.setFixedSize(CONTROL_WIDTH, CONTROL_HEIGHT)
+        self.cityCombo.setFixedSize(148, CONTROL_HEIGHT)
         for combo in (self.provinceCombo, self.cityCombo):
-            combo.setFixedSize(CONTROL_WIDTH, CONTROL_HEIGHT)
             setCustomStyleSheet(
                 combo,
                 "SearchableComboBox:enabled:!focus { border: 1px solid rgba(0,0,0,0.073);"
@@ -135,26 +145,37 @@ class RandomIPSettingCard(ExpandSettingCard):
             )
         self.provinceCombo.setAccessibleName("省份或直辖市")
         self.cityCombo.setAccessibleName("城市")
+        self.cityCombo.hide()
         hbox(
+            area_content,
+            margins=ROW_MARGINS,
+            spacing=8,
+            items=(
+                BodyLabel("指定地区", area_content),
+                None,
+                self.provinceCombo,
+                self.cityCombo,
+            ),
+        )
+        vbox(
             self.areaRow,
             margins=0,
-            spacing=8,
-            items=(BodyLabel("指定地区", self.areaRow), None, self.provinceCombo, self.cityCombo),
+            spacing=0,
+            items=(GroupSeparator(self.areaRow), area_content),
         )
 
         self.customApiRow = QWidget(c)
-        api_hint = CaptionLabel(
-            "不消耗本软件额度，仅支持返回 JSON 的代理提取 API", self.customApiRow
-        )
-        apply_muted_text_color(api_hint)
+        api_content = make_group_row(self.customApiRow)
         self.customApiEdit = make_line_edit(
-            self.customApiRow,
-            placeholder="请输入代理服务商提供的 https:// 或 http:// 地址",
-            min_width=180,
+            api_content,
+            placeholder="请输入返回 JSON 的代理提取 API（http:// 或 https://）",
+            min_width=200,
         )
+        self.customApiEdit.setFixedHeight(CONTROL_HEIGHT)
         self.customApiEdit.setAccessibleName("代理提取 API 地址")
-        self.testBtnContainer = QWidget(self.customApiRow)
-        self.testApiBtn = make_button("检测", self.testBtnContainer, fixed_width=60)
+        self.testBtnContainer = QWidget(api_content)
+        self.testApiBtn = make_button("检测", self.testBtnContainer, fixed_width=64)
+        self.testApiBtn.setFixedHeight(CONTROL_HEIGHT)
         self.testApiSpinner = IndeterminateProgressRing(self.testBtnContainer)
         self.testApiSpinner.setFixedSize(20, 20)
         self.testApiSpinner.setStrokeWidth(2)
@@ -169,39 +190,36 @@ class RandomIPSettingCard(ExpandSettingCard):
             spacing=4,
             items=(self.testApiBtn, self.testApiSpinner, self.testApiStatus),
         )
+        hbox(
+            api_content,
+            margins=ROW_MARGINS,
+            spacing=12,
+            items=(
+                BodyLabel("API 地址", api_content),
+                (self.customApiEdit, 1),
+                self.testBtnContainer,
+            ),
+        )
         vbox(
             self.customApiRow,
             margins=0,
-            spacing=8,
-            items=(
-                HorizontalSeparator(self.customApiRow),
-                hbox(
-                    margins=0,
-                    spacing=8,
-                    items=(BodyLabel("API 地址", self.customApiRow), (api_hint, 1)),
-                ),
-                hbox(
-                    margins=0,
-                    spacing=8,
-                    items=((self.customApiEdit, 1), self.testBtnContainer),
-                ),
-            ),
+            spacing=0,
+            items=(GroupSeparator(self.customApiRow), api_content),
         )
         self.customApiRow.hide()
 
         vbox(
             c,
-            margins=(48, 12, 48, 12),
-            spacing=12,
+            margins=0,
+            spacing=0,
             items=(
-                hbox(items=(BodyLabel("代理来源", c), None, self.modeSelector)),
+                self.sourceRow,
                 self.paid,
                 self.areaRow,
                 self.customApiRow,
             ),
         )
-        self.viewLayout.setContentsMargins(0, 0, 0, 0)
-        self.viewLayout.addWidget(c)
+        self.addGroupWidget(c)
 
     def _add_modes(self) -> None:
         for key, label in (("paid", "付费"), ("custom", "自备")):
@@ -349,6 +367,7 @@ class RandomIPSettingCard(ExpandSettingCard):
             self.provinceCombo.addItem("正在加载可用城市...", userData="")
             self.cityCombo.clear()
             self.cityCombo.setEnabled(False)
+            self.cityCombo.hide()
             self._apply_area_override("")
         else:
             self._load_area_options(source)
@@ -432,6 +451,7 @@ class RandomIPSettingCard(ExpandSettingCard):
             self._province_index_by_code[code] = self.provinceCombo.count() - 1
         self.cityCombo.clear()
         self.cityCombo.setEnabled(False)
+        self.cityCombo.hide()
 
     def _populate_cities(self, province_code: str, preferred_city_code: str | None = None) -> None:
         self.cityCombo.clear()
@@ -452,7 +472,9 @@ class RandomIPSettingCard(ExpandSettingCard):
             name = str(city.get("name") or "")
             if code and name:
                 self.cityCombo.addItem(name, userData=code)
-        self.cityCombo.setEnabled(bool(cities))
+        has_cities = bool(cities)
+        self.cityCombo.setEnabled(has_cities)
+        self.cityCombo.setVisible(has_cities)
         if preferred_city_code:
             index = self.cityCombo.findData(preferred_city_code)
             if index >= 0:
@@ -464,6 +486,7 @@ class RandomIPSettingCard(ExpandSettingCard):
         self.provinceCombo.setCurrentIndex(0)
         self.cityCombo.clear()
         self.cityCombo.setEnabled(False)
+        self.cityCombo.hide()
         self._area_updating = False
         self._apply_area_override("")
 
@@ -475,6 +498,7 @@ class RandomIPSettingCard(ExpandSettingCard):
         if not province_code:
             self.cityCombo.clear()
             self.cityCombo.setEnabled(False)
+            self.cityCombo.hide()
             self._area_updating = False
             self._apply_area_override("")
             return

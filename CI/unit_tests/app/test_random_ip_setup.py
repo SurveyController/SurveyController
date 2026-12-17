@@ -189,7 +189,7 @@ def test_switching_from_custom_without_an_account_waits_for_disable(setup, monke
 
 def test_paid_controls_stay_aligned_while_switching_lines_and_quota(setup, monkeypatch, qtbot):
     from PySide6.QtCore import QAbstractAnimation, QPoint, QRect
-    from PySide6.QtWidgets import QApplication, QStyle, QStyleOptionButton
+    from PySide6.QtWidgets import QApplication
     from qfluentwidgets import CaptionLabel
 
     panel, card, controller, quota = setup
@@ -207,7 +207,6 @@ def test_paid_controls_stay_aligned_while_switching_lines_and_quota(setup, monke
         paid.redeemButton,
         paid.lineCombo,
         card.provinceCombo,
-        card.cityCombo,
     )
 
     def geometry():
@@ -217,22 +216,11 @@ def test_paid_controls_stay_aligned_while_switching_lines_and_quota(setup, monke
         ]
 
     initial = geometry()
-    captions = sorted(paid.findChildren(CaptionLabel), key=lambda w: w.y())
-    assert len(captions) == 3
-    assert all(caption.x() == paid.progress.x() for caption in captions)
-    assert len({caption.font().pixelSize() for caption in captions}) == 1
-    assert captions[1].y() - captions[0].y() == captions[2].y() - captions[1].y()
+    assert not paid.findChildren(CaptionLabel)
+    assert not card.cityCombo.isVisible()
     assert len({w.height() for w in controls}) == 1
-    for control in (paid.buyButton, paid.redeemButton, paid.lineCombo):
-        option = QStyleOptionButton()
-        control.initStyleOption(option)
-        contents = control.style().subElementRect(
-            QStyle.SubElement.SE_PushButtonContents, option, control
-        )
-        assert contents.center().x() == control.rect().center().x()
     assert card.modeSelector.currentItem().height() == card.modeSelector.height()
-    assert initial[4].bottom() == initial[5].bottom()
-    assert len({initial[i].right() for i in (0, 1, 2, 3, 5)}) == 1
+    assert len({initial[i].right() for i in (0, 2, 3, 4)}) == 1
     for line, remaining in (("benefit", 650), ("default", 0), ("benefit", 180), ("default", 650)):
         paid.lineCombo.setCurrentIndex(paid.lineCombo.findData(line))
         qtbot.waitUntil(lambda: card._benefit_prefetch_thread is None)
@@ -240,4 +228,3 @@ def test_paid_controls_stay_aligned_while_switching_lines_and_quota(setup, monke
         panel.apply_runtime_snapshot(controller.get_runtime_snapshot())
         QApplication.processEvents()
         assert geometry() == initial
-        assert all(caption.isVisible() for caption in captions)

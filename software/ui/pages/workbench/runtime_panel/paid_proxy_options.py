@@ -5,20 +5,14 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import (
     BodyLabel,
-    CaptionLabel,
     ComboBox,
-    HorizontalSeparator,
     ProgressBar,
-    setCustomStyleSheet,
     themeColor,
 )
+from qfluentwidgets.components.settings.expand_setting_card import GroupSeparator
 
 from software.network.config import PROXY_SOURCE_DEFAULT
-from software.ui.dialogs.quota_redeem import (
-    SHOP_HINT,
-    SHOP_TITLE,
-    configure_shop_button,
-)
+from software.ui.dialogs.quota_redeem import configure_shop_button
 from software.ui.helpers.proxy_access import (
     PROXY_SOURCE_BENEFIT,
     format_quota_value,
@@ -37,12 +31,17 @@ from software.ui.pages.workbench.shared.layout_helpers import (
     vbox,
 )
 
-CONTROL_WIDTH = 168
+CONTROL_WIDTH = 180
 CONTROL_HEIGHT = 32
-_CENTERED_TEXT = (
-    "PushButton[hasIcon=true], ComboBox {"
-    " text-align: center; padding-left: 36px; padding-right: 36px; }"
-)
+ACTION_BUTTON_WIDTH = 112
+ROW_MIN_HEIGHT = 56
+ROW_MARGINS = (48, 12, 48, 12)
+
+
+def make_group_row(parent: QWidget, *, min_height: int = ROW_MIN_HEIGHT) -> QWidget:
+    row = QWidget(parent)
+    row.setMinimumHeight(min_height)
+    return row
 
 
 class PaidProxyOptions(QWidget):
@@ -52,53 +51,60 @@ class PaidProxyOptions(QWidget):
         super().__init__(parent)
         self.needs_account = False
         self.exhausted = False
-        self.balanceLabel = BodyLabel("", self)
+
+        self.quotaRow = make_group_row(self, min_height=64)
+        self.balanceLabel = BodyLabel("", self.quotaRow)
         self.balanceLabel.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.totalLabel = BodyLabel("", self)
+        self.totalLabel = BodyLabel("", self.quotaRow)
         apply_muted_text_color(self.totalLabel)
-        self.progress = ProgressBar(self)
+        self.progress = ProgressBar(self.quotaRow)
         self.progress.setRange(0, 100)
-        self.buyButton = make_button("前往购买", self, fixed_width=CONTROL_WIDTH)
+        self.progress.setFixedWidth(220)
+
+        self.buyButton = make_button("购买卡密", self.quotaRow, fixed_width=ACTION_BUTTON_WIDTH)
+        self.buyButton.setFixedHeight(CONTROL_HEIGHT)
         configure_shop_button(self.buyButton)
-        self.redeemButton = make_button("输入卡密", self, fixed_width=CONTROL_WIDTH)
+        self.redeemButton = make_button("兑换卡密", self.quotaRow, fixed_width=ACTION_BUTTON_WIDTH)
+        self.redeemButton.setFixedHeight(CONTROL_HEIGHT)
+
+        ratio = hbox(spacing=4, items=(self.balanceLabel, self.totalLabel))
+        quota_header = hbox(spacing=10, items=(BodyLabel("剩余额度", self.quotaRow), ratio, None))
+        quota_info = vbox(spacing=6, items=(quota_header, self.progress))
+        quota_actions = hbox(spacing=8, items=(self.buyButton, self.redeemButton))
+        hbox(
+            self.quotaRow,
+            margins=ROW_MARGINS,
+            spacing=16,
+            items=(quota_info, None, quota_actions),
+        )
+
+        self.lineRow = make_group_row(self)
         self.lineCombo = populate_combo(
-            ComboBox(self),
+            ComboBox(self.lineRow),
             (("默认", PROXY_SOURCE_DEFAULT), ("限时福利", PROXY_SOURCE_BENEFIT)),
             fixed_width=CONTROL_WIDTH,
         )
-        for control in (self.lineCombo, self.buyButton, self.redeemButton):
-            control.setFixedHeight(CONTROL_HEIGHT)
-            setCustomStyleSheet(control, _CENTERED_TEXT, _CENTERED_TEXT)
+        self.lineCombo.setFixedHeight(CONTROL_HEIGHT)
         self.lineCombo.setAccessibleName("代理线路")
+        self.lineCombo.setToolTip("默认与限时福利共用额度")
+        hbox(
+            self.lineRow,
+            margins=ROW_MARGINS,
+            spacing=16,
+            items=(BodyLabel("代理线路", self.lineRow), None, self.lineCombo),
+        )
 
-        ratio = hbox(spacing=4, items=(self.balanceLabel, self.totalLabel))
-        numbers = hbox(spacing=8, items=(BodyLabel("剩余额度", self), ratio, None))
-        balance = vbox(spacing=6, items=(numbers, self.progress))
-        purchase = self._option_row(SHOP_TITLE, SHOP_HINT, self.buyButton)
-        redeem = self._option_row("卡密兑换", "已有卡密可直接兑换", self.redeemButton)
-        line = self._option_row("代理线路", "默认与限时福利共用额度", self.lineCombo)
         vbox(
             self,
             margins=0,
-            spacing=10,
+            spacing=0,
             items=(
-                HorizontalSeparator(self),
-                balance,
-                HorizontalSeparator(self),
-                purchase,
-                HorizontalSeparator(self),
-                redeem,
-                HorizontalSeparator(self),
-                line,
-                HorizontalSeparator(self),
+                GroupSeparator(self),
+                self.quotaRow,
+                GroupSeparator(self),
+                self.lineRow,
             ),
         )
-
-    def _option_row(self, title: str, hint: str, control: QWidget):
-        caption = CaptionLabel(hint, self)
-        apply_muted_text_color(caption)
-        labels = vbox(spacing=2, items=(BodyLabel(title, self), caption))
-        return hbox(spacing=12, items=(labels, None, control))
 
     def refresh(self, snapshot: dict[str, float | bool]) -> None:
         self.needs_account = snapshot.get("has_valid_user_id") is False
