@@ -153,3 +153,65 @@ def test_reverse_fill_workspace_states_filtering_blocking_and_running(qtbot, tmp
     page._on_preview_ready(page._preview_generation, None, "文件损坏", False)
     assert ws.hero_metric_label.text() == "无法导入" and not ws.retry_file_btn.isHidden()
     assert not page.start_btn.isEnabled()
+
+
+def test_reverse_fill_mapping_table_preserves_detail_column_and_wraps_long_text(
+    qtbot, tmp_path
+) -> None:
+    from PySide6.QtCore import Qt
+
+    page = _ready_page(qtbot)
+    page.resize(1100, 760)
+    xlsx = tmp_path / "long_text.xlsx"
+    xlsx.write_text("placeholder", encoding="utf-8")
+    page._source_path = str(xlsx)
+    page.open_workspace_step()
+    qtbot.waitUntil(lambda: page.main_stack.currentWidget() is page.workspace_panel)
+
+    long_title = (
+        "请问您对当前品牌线上线下整合营销活动以及会员积分体系后续迭代还有哪些具体改进建议与期望？*"
+    )
+    long_reason = (
+        "Excel 中没有找到这道题对应的列，可能是导出表格时勾选了过滤或题干被修改；"
+        "当前已自动回退到常规配置，如需精准反填请检查原表表头并重新导出。"
+    )
+    spec = make_rf_spec(
+        str(xlsx),
+        samples=12,
+        detected_format=REVERSE_FILL_FORMAT_WJX_SEQUENCE,
+        question_plans=[
+            make_rf_plan(1, "性别", "single", column_headers=["1、性别"]),
+            make_rf_plan(
+                2,
+                long_title,
+                "multi_text",
+                status=REVERSE_FILL_STATUS_FALLBACK,
+                fallback_ready=True,
+            ),
+        ],
+        issues=[
+            ReverseFillIssue(
+                2,
+                long_title,
+                "warn",
+                "mapping_missing",
+                long_reason,
+                "可在题目设置中检查常规配置，或补齐 Excel 对应列后重试",
+            )
+        ],
+    )
+    page._preview_in_flight = False
+    page._on_preview_ready(page._preview_generation, spec, "", False)
+    qtbot.wait(50)
+
+    table = page.workspace_panel.mapping_table
+    assert table.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert table.textElideMode() == Qt.TextElideMode.ElideNone
+    assert table.wordWrap() is True
+    assert table.columnWidth(4) >= 240
+    assert table.columnWidth(4) > table.columnWidth(0)
+    assert table.rowHeight(1) > table.rowHeight(0)
+    assert table.rowHeight(1) >= 60
+    detail_item = table.item(1, 4)
+    assert detail_item is not None
+    assert long_reason in detail_item.toolTip()

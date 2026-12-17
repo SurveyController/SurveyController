@@ -260,6 +260,7 @@ class DimensionGroupingPanel(QWidget):
             active_row = 0
             for idx, (key, label) in enumerate(list_items):
                 item = QListWidgetItem(label)
+                item.setToolTip(label)
                 item.setData(Qt.ItemDataRole.UserRole, key)
                 item.setSizeHint(QSize(0, 36))
                 self.group_list.addItem(item)

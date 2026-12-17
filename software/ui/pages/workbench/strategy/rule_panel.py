@@ -5,7 +5,8 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from PySide6.QtCore import QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtCore import QRect, QSignalBlocker, QSize, Qt, Signal
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QListWidgetItem, QSizePolicy, QStackedWidget, QWidget
 from qfluentwidgets import (
     CaptionLabel,
@@ -371,13 +372,20 @@ class ConditionRulePanel(QWidget):
 
     def _refresh_rule_list(self) -> None:
         prev_index = self._editing_index
+        fm = QFontMetrics(self.rule_list.font())
+        wrap_width = max(180, self.list_card.width() - 56)
+        wrap_flags = int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft)
         with QSignalBlocker(self.rule_list):
             self.rule_list.clear()
             for rule in self._rules:
                 line1, line2 = format_rule_summary(rule, self._question_map)
-                item = QListWidgetItem(f"{line1}\n{line2}")
-                item.setToolTip(f"{line1}\n{line2}")
-                item.setSizeHint(QSize(0, 54))
+                full_text = f"{line1}\n{line2}"
+                item = QListWidgetItem(full_text)
+                item.setToolTip(full_text)
+                text_height = fm.boundingRect(
+                    QRect(0, 0, wrap_width, 10000), wrap_flags, full_text
+                ).height()
+                item.setSizeHint(QSize(0, max(54, text_height + 20)))
                 self.rule_list.addItem(item)
             if prev_index is not None and 0 <= prev_index < len(self._rules):
                 self.rule_list.setCurrentRow(prev_index)

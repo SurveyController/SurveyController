@@ -12,7 +12,6 @@ from qfluentwidgets import (
     ExpandGroupSettingCard,
     FluentIcon,
     HorizontalSeparator,
-    IconInfoBadge,
     IconWidget,
     IndeterminateProgressRing,
     LargeTitleLabel,
@@ -23,7 +22,6 @@ from qfluentwidgets import (
     SettingCardGroup,
     StrongBodyLabel,
     SubtitleLabel,
-    TableWidget,
     VerticalSeparator,
 )
 
@@ -32,6 +30,10 @@ from software.ui.helpers.theme_style import (
     apply_transparent_surface,
 )
 from software.ui.pages.workbench.reverse_fill.logic import FORMAT_CHOICES
+from software.ui.pages.workbench.reverse_fill.workspace_table import ReverseFillMappingTable
+from software.ui.pages.workbench.reverse_fill.workspace_table import (
+    make_status_badge as make_status_badge,
+)
 from software.ui.pages.workbench.shared.layout_helpers import (
     hbox,
     make_button,
@@ -42,17 +44,6 @@ from software.ui.widgets.no_wheel import NoWheelSpinBox
 
 if TYPE_CHECKING:
     from .workspace_panel import ReverseFillWorkspacePanel
-
-
-def make_status_badge(level: str, parent: QWidget) -> IconInfoBadge:
-    norm = str(level or "").strip().lower()
-    if norm == "success":
-        return IconInfoBadge.success(FluentIcon.ACCEPT_MEDIUM, parent=parent)
-    if norm == "warning":
-        return IconInfoBadge.warning(FluentIcon.INFO, parent=parent)
-    if norm == "error":
-        return IconInfoBadge.error(FluentIcon.CANCEL_MEDIUM, parent=parent)
-    return IconInfoBadge.info(FluentIcon.INFO, parent=parent)
 
 
 def _centered_view(parent: QWidget, content: QWidget) -> QWidget:
@@ -140,15 +131,14 @@ def build_result_view(panel: ReverseFillWorkspacePanel) -> None:
 
     container = QWidget(content_host)
     apply_transparent_surface(container)
-    container.setMaximumWidth(860)
-    container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    container.setMaximumWidth(1160)
+    container.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
     container_layout = vbox(container, margins=0, spacing=20)
 
     _build_result_hero(panel, container, container_layout)
     _build_result_settings(panel, container, container_layout)
     _build_result_mapping(panel, container, container_layout)
 
-    container_layout.addStretch(1)
     hbox(content_host, margins=(0, 4, 0, 16), items=(None, (container, 1000), None))
 
 
@@ -268,26 +258,7 @@ def _build_result_mapping(
     panel.filter_segmented.setCurrentItem("all")
     panel.filter_segmented.hide()
 
-    panel.mapping_table = TableWidget(panel.mapping_section)
-    panel.mapping_table.setColumnCount(5)
-    panel.mapping_table.setHorizontalHeaderLabels(["题目", "题型", "状态", "对应列", "说明与建议"])
-    panel.mapping_table.verticalHeader().setVisible(False)
-    panel.mapping_table.setSelectionBehavior(TableWidget.SelectionBehavior.SelectRows)
-    panel.mapping_table.setEditTriggers(TableWidget.EditTrigger.NoEditTriggers)
-    panel.mapping_table.setAlternatingRowColors(True)
-    panel.mapping_table.setWordWrap(True)
-    panel.mapping_table.setMinimumHeight(280)
-    header = panel.mapping_table.horizontalHeader()
-    for col, mode in enumerate(
-        (
-            header.ResizeMode.ResizeToContents,
-            header.ResizeMode.ResizeToContents,
-            header.ResizeMode.ResizeToContents,
-            header.ResizeMode.Stretch,
-            header.ResizeMode.Stretch,
-        )
-    ):
-        header.setSectionResizeMode(col, mode)
+    panel.mapping_table = ReverseFillMappingTable(panel.mapping_section)
 
     vbox(
         panel.mapping_section,
@@ -304,7 +275,7 @@ def _build_result_mapping(
                     panel.filter_segmented,
                 ),
             ),
-            panel.mapping_table,
+            (panel.mapping_table, 1),
         ),
     )
-    container_layout.addWidget(panel.mapping_section)
+    container_layout.addWidget(panel.mapping_section, 1)

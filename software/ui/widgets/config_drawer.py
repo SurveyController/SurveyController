@@ -132,6 +132,7 @@ class ConfigDrawer(QWidget):
         for mtime, name, path, size in files:
             time_str = datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
             item = QListWidgetItem(f"{name}    |    {time_str}    |    {size / 1024:.1f} KB")
+            item.setToolTip(f"{name}\n{path}\n{time_str}  |  {size / 1024:.1f} KB")
             item.setData(Qt.ItemDataRole.UserRole, path)
             self.list_widget.addItem(item)
         self._update_empty_state()

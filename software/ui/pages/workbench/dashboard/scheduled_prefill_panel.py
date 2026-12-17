@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import TypedDict
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidgetItem, QWidget
 from qfluentwidgets import (
     BodyLabel,
@@ -82,6 +82,9 @@ class ScheduledPrefillPanel(QWidget):
         self.rules_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.rules_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.rules_table.verticalHeader().setVisible(False)
+        self.rules_table.setWordWrap(True)
+        self.rules_table.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.rules_table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         header = self.rules_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -221,8 +224,14 @@ class ScheduledPrefillPanel(QWidget):
     def _append_row(self, keyword: str = "", answer: str = "") -> int:
         row_idx = self.rules_table.rowCount()
         self.rules_table.insertRow(row_idx)
-        self.rules_table.setItem(row_idx, 0, QTableWidgetItem(str(keyword or "")))
-        self.rules_table.setItem(row_idx, 1, QTableWidgetItem(str(answer or "")))
+        kw_text = str(keyword or "")
+        ans_text = str(answer or "")
+        kw_item = QTableWidgetItem(kw_text)
+        kw_item.setToolTip(kw_text)
+        ans_item = QTableWidgetItem(ans_text)
+        ans_item.setToolTip(ans_text)
+        self.rules_table.setItem(row_idx, 0, kw_item)
+        self.rules_table.setItem(row_idx, 1, ans_item)
         return row_idx
 
     def _on_add_row(self) -> None:
@@ -243,7 +252,8 @@ class ScheduledPrefillPanel(QWidget):
         self._mutate_table(lambda: self.rules_table.setRowCount(0))
         self.rulesChanged.emit([])
 
-    def _on_table_item_changed(self, _item: QTableWidgetItem) -> None:
+    def _on_table_item_changed(self, item: QTableWidgetItem) -> None:
+        item.setToolTip(item.text())
         if not self._syncing_table:
             self.rulesChanged.emit(self.get_rules())
 

@@ -64,6 +64,9 @@ class WizardTreeMixin:
         )
         title_lbl = BodyLabel(_shorten_text(title, 12), row)
         apply_font(title_lbl, px=13)
+        full_tip = f"{qnum}. [{_get_entry_type_label(self.entries[idx])}] {title}"
+        row.setToolTip(full_tip)
+        title_lbl.setToolTip(full_tip)
         align_l = Qt.AlignmentFlag.AlignLeft
         hbox(
             row,
@@ -79,8 +82,12 @@ class WizardTreeMixin:
         kind = str(getattr(relation, "kind", "") or "").strip().lower()
         if spec := _REL_BADGE_MAP.get(kind):
             items.append((self._make_badge(*spec, row), 0, Qt.AlignmentFlag.AlignLeft))
-        label = BodyLabel(_shorten_text(str(getattr(relation, "label", "") or ""), 24), row)
+        full_rel_text = str(getattr(relation, "label", "") or "")
+        label = BodyLabel(_shorten_text(full_rel_text, 24), row)
         apply_font(label, px=12)
+        if full_rel_text:
+            row.setToolTip(full_rel_text)
+            label.setToolTip(full_rel_text)
         items.append((label, 1))
         hbox(row, margins=0, spacing=6, items=items)
         return row
@@ -130,17 +137,17 @@ class WizardTreeMixin:
 
                 for idx in page_indices:
                     mount_now = mounted_count < _TREE_IMMEDIATE_WIDGET_LIMIT
+                    info = self._get_entry_info(idx)
+                    qnum = resolve_config_question_num(info, idx + 1) or idx + 1
+                    title = str(info.title or "").strip() or "未命名题目"
+                    type_label = _get_entry_type_label(self.entries[idx])
                     if mount_now:
                         item = QTreeWidgetItem([""])
                     else:
-                        info = self._get_entry_info(idx)
-                        qnum = resolve_config_question_num(info, idx + 1) or idx + 1
-                        title = str(info.title or "").strip() or "未命名题目"
                         item = QTreeWidgetItem(
-                            [
-                                f"{qnum}. [{_get_entry_type_label(self.entries[idx])}] {_shorten_text(title, 14)}"
-                            ]
+                            [f"{qnum}. [{type_label}] {_shorten_text(title, 14)}"]
                         )
+                    item.setToolTip(0, f"{qnum}. [{type_label}] {title}")
                     item.setSizeHint(0, question_size)
                     item.setData(0, _TREE_INDEX_ROLE, idx)
                     page_item.addChild(item)
@@ -154,17 +161,18 @@ class WizardTreeMixin:
                     if show_logic and (relations := self._logic_tree_state.relations.get(idx)):
                         deferred_rels: list[tuple[QTreeWidgetItem, LogicRelation]] = []
                         for relation in relations:
+                            full_rel_label = str(getattr(relation, "label", "") or "")
                             if mount_now:
                                 rel_item = QTreeWidgetItem([""])
                             else:
                                 kind = str(getattr(relation, "kind", "") or "").strip().lower()
                                 prefix = _REL_BADGE_MAP[kind][0] if kind in _REL_BADGE_MAP else ""
-                                rel_text = _shorten_text(
-                                    str(getattr(relation, "label", "") or ""), 24
-                                )
+                                rel_text = _shorten_text(full_rel_label, 24)
                                 rel_item = QTreeWidgetItem(
                                     [f"[{prefix}] {rel_text}" if prefix else rel_text]
                                 )
+                            if full_rel_label:
+                                rel_item.setToolTip(0, full_rel_label)
                             rel_item.setSizeHint(0, relation_size)
                             rel_item.setData(0, _TREE_INDEX_ROLE, idx)
                             rel_item.setData(
