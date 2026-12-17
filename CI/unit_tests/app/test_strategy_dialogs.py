@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication
+from qfluentwidgets import CheckBox
+from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
-from software.ui.pages.workbench.strategy.question_selector_dialog import QuestionSelectorDialog
-from software.ui.pages.workbench.strategy.rule_dialog import (
-    ConditionRuleDialog,
+from software.ui.pages.workbench.strategy.dimension_panel import DimensionGroupingPanel
+from software.ui.pages.workbench.strategy.rule_panel import ConditionRulePanel
+from software.ui.pages.workbench.strategy.utils import (
     build_question_label,
     normalize_question_type_code,
     to_int,
@@ -34,14 +36,7 @@ def _select(combo, value: int) -> None:
     combo.setCurrentIndex(idx)
 
 
-def _dialog_parent(qtbot) -> QWidget:
-    parent = QWidget()
-    parent.resize(960, 720)
-    qtbot.addWidget(parent)
-    return parent
-
-
-def test_rule_helpers_and_question_selector(qtbot) -> None:
+def test_rule_helpers() -> None:
     assert (to_int("12"), to_int("bad", 5), to_int_list(["2", -1, "x", 2, 0])) == (12, 5, [0, 2])
     assert normalize_question_type_code(None) == ""
     assert (
@@ -49,85 +44,114 @@ def test_rule_helpers_and_question_selector(qtbot) -> None:
         == "第1题 [评价题]"
     )
 
-    parent = _dialog_parent(qtbot)
-    dialog = QuestionSelectorDialog(
-        "添加题目",
-        [
-            {
-                "question_num": 1,
-                "title": "年龄",
-                "type_label": "填空",
-                "group_name": "人口",
-                "entry_index": 3,
-            },
-            {"question_num": 2, "title": "满意度", "type_label": "单选", "entry_index": 1},
-            {"question_num": 3, "title": "满意度复核", "type_label": "单选", "entry_index": 1},
-        ],
-        parent=parent,
-    )
-    qtbot.addWidget(dialog)
-    dialog._on_search("满意")
-    assert dialog.table.rowCount() == 2
-    dialog.table.selectRow(0)
-    dialog.table.selectRow(1)
-    assert dialog.validate() is True and dialog.get_selected_indices() == [1]
-    dialog._on_search("年龄")
-    assert dialog.table.rowCount() == 1 and dialog.table.item(0, 3).text() == "人口"
-    dialog.close()
-    dialog.deleteLater()
-    qtbot.wait(0)
 
+def test_condition_rule_panel_inline_editor_and_preview(monkeypatch, qtbot) -> None:
+    panel = ConditionRulePanel()
+    qtbot.addWidget(panel)
+    panel.set_questions_info(_questions())
 
-def test_condition_rule_dialog_builds_valid_rule_and_validation_failures(
-    monkeypatch, qtbot
-) -> None:
-    parent = _dialog_parent(qtbot)
+    warnings: list[str] = []
+    monkeypatch.setattr(panel, "_toast", lambda msg, _level="warning": warnings.append(msg))
+
+    assert "第 1 步" in panel.preview_label.text()
+    assert panel._build_rule_from_editor() is None and warnings[-1] == "请先选择前置题目"
+
+    _select(panel.condition_question_combo, 1)
+    target_nums = [
+        panel.target_question_combo.itemData(i)
+        for i in range(1, panel.target_question_combo.count())
+    ]
+    assert target_nums == [2, 3]
+    assert panel.target_question_combo.currentData() == 2
+
+    _select(panel.target_question_combo, 3)
+    assert not panel.target_row_host.isHidden() and panel.target_row_combo.count() == 3
+    assert panel._build_rule_from_editor() is None and warnings[-1] == "请先选择后续矩阵行"
+
+    _select(panel.target_row_combo, 0)
+    assert panel._build_rule_from_editor() is None and warnings[-1] == "请至少点选一个前置选项"
+
+    panel._condition_pills[0].setChecked(True)
+    assert panel._build_rule_from_editor() is None and warnings[-1] == "请至少点选一个后续选项"
+
+    panel.condition_mode_seg.setCurrentItem("not_selected")
+    panel.action_mode_seg.setCurrentItem("must_not_select")
+    panel._target_pills[1].setChecked(True)
+    assert "→" in panel.preview_label.text()
+    panel._on_save_rule()
+
+    rules = panel.get_rules()
+    assert len(rules) == 1
+    assert panel.rule_list.count() == 1
+    assert "第1题" in panel.rule_list.item(0).text()
     expected = {
-        "id": "rule-1",
         "condition_question_num": 1,
         "condition_mode": "not_selected",
-        "target_question_num": 2,
+        "condition_option_indices": [0],
+        "target_question_num": 3,
+        "target_row_index": 0,
         "action_mode": "must_not_select",
         "target_option_indices": [1],
     }
-    edit_dlg = ConditionRuleDialog(
-        _questions(), parent=parent, rule_data={**expected, "condition_option_indices": [0]}
+    assert {k: rules[0][k] for k in expected} == expected
+
+
+def test_dimension_grouping_panel_direct_check_and_no_top_level_flash(monkeypatch, qtbot) -> None:
+    panel = DimensionGroupingPanel()
+    qtbot.addWidget(panel)
+    panel.show()
+    info = [
+        SurveyQuestionMeta(num=1, title="服务体验", type_code="5", option_texts=["1", "2", "3"]),
+        SurveyQuestionMeta(num=2, title="价格感知", type_code="5", option_texts=["1", "2", "3"]),
+    ]
+    entries = [
+        QuestionEntry("scale", [1, 1, 1], question_num=1, question_title="服务体验"),
+        QuestionEntry("scale", [1, 1, 1], question_num=2, question_title="价格感知"),
+    ]
+    panel.set_entries(entries, info)
+    assert panel.group_list.count() == 2
+    assert panel.group_list.item(0).text() == "全部题目 (2)"
+    assert panel.group_list.item(1).text() == "未分组 (2)"
+
+    before_visible_windows = {w for w in QApplication.topLevelWidgets() if w.isVisible()}
+    panel.name_edit.setText("体验")
+    panel._on_add_dimension()
+    after_visible_windows = {w for w in QApplication.topLevelWidgets() if w.isVisible()}
+    assert after_visible_windows == before_visible_windows
+
+    assert panel.get_dimension_groups() == ["体验"]
+    assert panel.group_list.count() == 3
+    checks = panel.question_container.findChildren(CheckBox)
+    assert len(checks) == 2
+
+    checks[0].setChecked(True)
+    assert panel._entries[0].dimension == "体验"
+    assert panel.group_list.item(1).text() == "未分组 (1)"
+    assert panel.group_list.item(2).text() == "体验 (1)"
+
+    shown_actions: list[list[str]] = []
+    monkeypatch.setattr(
+        "software.ui.pages.workbench.strategy.dimension_panel.RoundMenu.exec",
+        lambda self_menu, *_args, **_kwargs: shown_actions.append(
+            [a.text() for a in self_menu.actions()]
+        ),
     )
-    rule = edit_dlg._build_rule()
-    assert rule is not None and {k: rule[k] for k in expected} == expected
+    panel.group_list.setCurrentRow(0)
+    all_rect = panel.group_list.visualItemRect(panel.group_list.item(0))
+    panel._on_group_context_menu(all_rect.center())
+    assert shown_actions == []
 
-    warnings: list[str] = []
-    monkeypatch.setattr(ConditionRuleDialog, "_warn", lambda _self, msg: warnings.append(msg))
-    dialog = ConditionRuleDialog(_questions(), parent=parent)
-    assert dialog._build_rule() is None and warnings[-1] == "请先选择条件题目"
+    custom_rect = panel.group_list.visualItemRect(panel.group_list.item(2))
+    panel._on_group_context_menu(custom_rect.center())
+    assert panel.group_list.currentRow() == 2
+    assert shown_actions == [["重命名维度", "删除维度"]]
 
-    _select(dialog.condition_question_combo, 3)
-    assert not dialog._condition_row_widget.isHidden() and dialog.condition_row_combo.count() == 3
-    assert dialog._build_rule() is None and warnings[-1] == "请先选择目标题目"
-
-    _select(dialog.target_question_combo, 2)
-    assert (
-        dialog._build_rule() is None and warnings[-1] == "仅支持前置条件：条件题号必须小于目标题号"
+    monkeypatch.setattr(
+        "software.ui.pages.workbench.strategy.dimension_panel.MessageBox.exec",
+        lambda _self: True,
     )
-
-    _select(dialog.condition_question_combo, 1)
-    _select(dialog.target_question_combo, 3)
-    assert dialog._build_rule() is None and warnings[-1] == "请先选择目标行"
-
-    _select(dialog.target_row_combo, 0)
-    assert dialog._build_rule() is None and warnings[-1] == "请至少勾选一个条件选项"
-
-    dialog._condition_checks[0].setChecked(True)
-    assert dialog._build_rule() is None and warnings[-1] == "请至少勾选一个目标选项"
-
-    dialog._target_checks[1].setChecked(True)
-    built = dialog._build_rule()
-    assert built is not None
-    expected2 = {
-        "condition_question_num": 1,
-        "target_question_num": 3,
-        "target_row_index": 0,
-        "condition_option_indices": [0],
-        "target_option_indices": [1],
-    }
-    assert {k: built[k] for k in expected2} == expected2
+    panel._on_delete_dimension()
+    after_delete_windows = {w for w in QApplication.topLevelWidgets() if w.isVisible()}
+    assert after_delete_windows == before_visible_windows
+    assert panel.get_dimension_groups() == []
+    assert panel._entries[0].dimension is None

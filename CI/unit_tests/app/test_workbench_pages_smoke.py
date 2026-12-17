@@ -214,8 +214,8 @@ def test_strategy_page_and_workbench_dimensions_wizard_snapshot(monkeypatch, qtb
     sp.set_entries([QuestionEntry("single", [1, 1], question_num=1, dimension="体验")], info)
     sp.set_dimension_groups(["体验", "未分组", "体验"])
     sp._on_segment_changed("dimensions")
-    assert sp.rule_panel.table.rowCount() == 1 and sp.rule_panel.table.item(0, 0).text().startswith(
-        "第1题"
+    assert (
+        sp.rule_panel.rule_list.count() == 1 and "第1题" in sp.rule_panel.rule_list.item(0).text()
     )
     assert sp.get_dimension_groups() == ["体验"] and sp.stack.currentWidget() is sp.dimension_panel
 

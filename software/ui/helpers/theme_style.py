@@ -3,7 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QWidget
-from qfluentwidgets import ScrollArea, isDarkTheme
+from qfluentwidgets import ScrollArea, SmoothScrollArea, isDarkTheme
 
 from software.ui.helpers.qfluent_compat import install_qfluent_stylesheet_cache
 
@@ -17,7 +17,7 @@ def apply_transparent_surface(widget: QWidget, *, borderless: bool = False) -> N
         widget.setStyleSheet("background: transparent; border: none;")
 
 
-def apply_transparent_scroll_area(scroll: ScrollArea) -> None:
+def apply_transparent_scroll_area(scroll: ScrollArea | SmoothScrollArea) -> None:
     scroll.enableTransparentBackground()
     if (viewport := scroll.viewport()) is not None:
         viewport.setAutoFillBackground(False)
@@ -132,20 +132,6 @@ def apply_config_drawer_style(drawer: QWidget, card: QWidget, *, dark: bool) -> 
     card.setStyleSheet(
         f"#configDrawerCard {{ background-color: {card_bg};"
         f" border: 1px solid {border}; border-radius: 8px; }}"
-    )
-
-
-def apply_dimension_section_style(widget: QWidget) -> None:
-    bg, border = (
-        ("rgba(255, 255, 255, 0.06)", "rgba(255, 255, 255, 0.08)")
-        if isDarkTheme()
-        else ("rgba(0, 0, 0, 0.05)", "rgba(0, 0, 0, 0.08)")
-    )
-    widget.setStyleSheet(
-        "QWidget#dimensionSectionHeader { background: transparent; }"
-        f" QWidget#dimensionSectionHeader QLabel#countLabel {{"
-        f" background-color: {bg}; border: 1px solid {border};"
-        " border-radius: 10px; padding: 2px 10px; }"
     )
 
 

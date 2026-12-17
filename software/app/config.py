@@ -43,7 +43,6 @@ __all__ = [
     "LOG_BUFFER_CAPACITY",
     "LOG_FORMAT",
     "LOG_REFRESH_INTERVAL_MS",
-    "PRESET_DIMENSIONS",
     "PROXY_MAX_PROXIES",
     "PROXY_MINUTE_OPTIONS",
     "PROXY_POOL_ORDINARY",
@@ -73,5 +72,4 @@ LOG_FORMAT = "%(asctime)s [%(levelname)s] %(message)s"
 LOG_BUFFER_CAPACITY = 2000
 LOG_REFRESH_INTERVAL_MS = 500
 APP_ICON_RELATIVE_PATH = "icon.ico"
-PRESET_DIMENSIONS = ["满意度", "信任感", "使用意愿", "感知价值", "服务质量", "产品质量"]
 DIMENSION_UNGROUPED = "未分组"
