@@ -6,7 +6,6 @@ from qfluentwidgets import FluentIcon
 from qfluentwidgets.common.icon import FluentIconBase
 
 from software.app.config import (
-    SHORTCUTS_SETTING_KEY,
     TASK_RESULT_SYSTEM_NOTIFICATION_SETTING_KEY,
 )
 
@@ -44,31 +43,6 @@ BEHAVIOR_SWITCHES = (
         "task_result_notification_switch",
     ),
 )
-
-SHORTCUT_SWITCH = SwitchCardDefinition(
-    "shortcuts_card",
-    FluentIcon.COMMAND_PROMPT,
-    "启用快捷键",
-    "自动聚焦当前步骤，使用键盘配置问卷和完成定时补题",
-    SHORTCUTS_SETTING_KEY,
-    False,
-    "toggle_shortcuts",
-    "shortcuts_switch",
-)
-
-SHORTCUT_STEPS = (
-    ("导入问卷", (("Enter", "解析链接"),)),
-    ("题目配置", (("↑  ↓", "切换题目"), ("Enter", "在题目列表中保存配置并继续"))),
-    ("策略设置", (("Enter", "进入运行设置"),)),
-    ("运行设置", (("Alt + ←", "返回上一步，回车不会启动任务"),)),
-    ("定时预填", (("↑  ↓", "切换规则"), ("Enter", "编辑时保存单元格，选中行时继续"))),
-    (
-        "定时补题",
-        (("↑  ↓  ←  →", "切换选项"), ("Space", "勾选或取消多选项"), ("Ctrl + Enter", "确认并提交")),
-    ),
-    ("通用操作", (("Tab / Shift + Tab", "向后或向前切换焦点"), ("Alt + ←", "返回上一步"))),
-)
-
 
 UPDATE_SWITCHES = (
     SwitchCardDefinition(

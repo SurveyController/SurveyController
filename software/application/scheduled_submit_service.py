@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import TypedDict
 
@@ -509,32 +509,26 @@ class ScheduledSubmitService:
                     rules=rules,
                     base_config=base_config,
                 )
-            except Exception as exc:
-                logging.exception("定时预约 AI 预填与复核失败")
-                self._fail(generation, f"AI 预填与复核失败，已中止自动提交：{exc}")
-                return
+            except Exception:
+                logging.exception("定时预约 AI 预填与复核失败，转手动补全")
+                review = ScheduledAIReviewResult(approved=False, summary="AI 复核失败")
             if stop_event.is_set():
                 return
             report = apply_ai_review_to_entries_and_report(questions_info, entries, report, review)
-            if not review.approved:
-                logging.warning(
-                    "定时预约 AI 复核未通过 | summary=%s | issues=%s",
-                    review.summary,
-                    [(i.question_num, i.reason) for i in review.issues],
+            if not review.approved and not report.pending_items:
+                report = ScheduledPrefillMatchReport.from_items(
+                    [
+                        replace(item, matched=False, error_detail=review.summary or "请手动确认")
+                        for item in report.items
+                    ]
                 )
-                detail = review.summary or "；".join(
-                    f"第{i.question_num}题（{i.reason}）" for i in review.issues
-                )
-                self._fail(
-                    generation, f"AI 复核未通过，已中止自动提交：{detail or '请检查预填结果'}"
-                )
-                return
-            logging.info(
-                "定时预约 AI 预填与复核通过 | summary=%s | answers=%s",
-                review.summary or "全部复核通过",
-                len(review.answers),
-            )
-        elif report.pending_items and base_config.scheduled_wait_manual_completion:
+            if report.pending_items:
+                logging.warning("定时预约 AI 转手动补全 | summary=%s", review.summary)
+            else:
+                logging.info("定时预约 AI 复核通过 | summary=%s", review.summary)
+        if report.pending_items and (
+            base_config.scheduled_ai_review_enabled or base_config.scheduled_wait_manual_completion
+        ):
             self._request_completion(
                 _PendingCompletion(
                     generation=generation,

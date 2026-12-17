@@ -4,7 +4,6 @@ from qfluentwidgets import CheckBox, ComboBox, LineEdit, RadioButton
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
-from software.app.config import SHORTCUTS_SETTING_KEY, app_settings
 from software.core.scheduled_prefill import ScheduledPrefillMatchItem, ScheduledPrefillMatchReport
 from software.ui.dialogs.scheduled_manual_completion_dialog import ScheduledManualCompletionDialog
 
@@ -32,39 +31,17 @@ def _accepted(dialog):
     return entry
 
 
-def test_submit_shortcut_defaults_off(qtbot, monkeypatch, tmp_path):
-    monkeypatch.setenv("SURVEYCONTROLLER_QSETTINGS_FILE", str(tmp_path / "settings.ini"))
-    for enabled in (False, True):
-        if enabled:
-            app_settings().setValue(SHORTCUTS_SETTING_KEY, True)
+def test_enter_submits_valid_answers(qtbot):
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
         dialog = _dialog(qtbot, "text")
         dialog.show()
         edit = dialog.findChild(LineEdit)
-        edit.setText("答案")
-        qtbot.waitUntil(dialog.isActiveWindow)
-        assert ("Ctrl + Enter" in dialog.summary_label.text()) == enabled
-        qtbot.keyClick(edit, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
-        assert (dialog.result() == QDialog.DialogCode.Accepted) == enabled
-        dialog.close()
-
-
-def test_keyboard_choices(qtbot, monkeypatch, tmp_path):
-    monkeypatch.setenv("SURVEYCONTROLLER_QSETTINGS_FILE", str(tmp_path / "settings.ini"))
-    app_settings().setValue(SHORTCUTS_SETTING_KEY, True)
-    for kind, cls in (("single", RadioButton), ("multiple", CheckBox)):
-        dialog = _dialog(qtbot, kind, options=3)
-        dialog.show()
-        first, second, _ = dialog.findChildren(cls)[:3]
-        qtbot.waitUntil(first.hasFocus)
-        qtbot.keyClick(first, Qt.Key.Key_Down)
-        assert second.hasFocus()
-        if kind == "multiple":
-            assert not second.isChecked()
-            qtbot.keyClick(second, Qt.Key.Key_Space)
-        assert second.isChecked()
-        qtbot.keyClick(second, Qt.Key.Key_Return)
+        qtbot.keyClick(edit, key)
         assert dialog.isVisible()
-        assert _accepted(dialog).custom_weights == [0.0, 100.0, 0.0]
+        edit.setText("答案")
+        qtbot.keyClick(edit, key)
+        assert dialog.result() == QDialog.DialogCode.Accepted
+        assert dialog.build_updated_entries()[0].texts == ["答案"]
 
 
 def test_location_answer(qtbot):

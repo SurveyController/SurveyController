@@ -6,9 +6,7 @@ from qfluentwidgets import (
     ExpandGroupSettingCard,
     IndicatorPosition,
     SettingCard,
-    StrongBodyLabel,
     SwitchButton,
-    setCustomStyleSheet,
 )
 
 from software.ui.helpers.layout_helpers import make_hbox, make_vbox
@@ -68,46 +66,6 @@ class SwitchSettingCard(SettingCard):
 
     def blockSignals(self, b):
         return self.switchButton.blockSignals(b)
-
-
-class ShortcutSettingCard(ExpandGroupSettingCard):
-    def __init__(self, icon, title, content, steps, parent=None):
-        super().__init__(icon, title, content, parent)
-        self.switchButton = _make_zh_switch(self)
-        self.addWidget(self.switchButton)
-        for step, bindings in steps:
-            group = QWidget(self)
-            rows = make_vbox(group, margins=(48, 10, 24, 10), spacing=6)
-            for index, (keys, action) in enumerate(bindings):
-                row = make_hbox(spacing=16)
-                label = StrongBodyLabel(step if index == 0 else "", group)
-                label.setFixedWidth(90)
-                row.addWidget(label)
-                row.addWidget(BodyLabel(action, group), 1)
-                key = BodyLabel(keys, group)
-                key.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                key.setMinimumWidth(62)
-                style = (
-                    "BodyLabel {background:rgba(128,128,128,0.12);"
-                    "border:1px solid rgba(128,128,128,0.35);border-radius:5px;padding:3px 9px;}"
-                )
-                setCustomStyleSheet(key, style, style)
-                row.addWidget(key)
-                rows.addLayout(row)
-            self.addGroupWidget(group)
-        self.switchButton.checkedChanged.connect(self._sync_expand)
-        self._sync_expand(False)
-
-    def _sync_expand(self, enabled: bool) -> None:
-        self.card.expandButton.setEnabled(enabled)
-        self.setExpand(enabled)
-
-    def isChecked(self) -> bool:
-        return self.switchButton.isChecked()
-
-    def setChecked(self, checked: bool) -> None:
-        self.switchButton.setChecked(checked)
-        self._sync_expand(checked)
 
 
 class ExpandComboSwitchSettingCard(ExpandGroupSettingCard):

@@ -459,16 +459,16 @@ def test_scheduled_submit_ai_review_fills_unmatched_and_submits_without_manual_p
     assert not any(ev.get("type") == "scheduled_manual_completion_required" for ev in events)
 
 
-def test_scheduled_submit_ai_review_reject_fails_without_opening_manual_dialog():
+def test_scheduled_submit_ai_review_reject_requests_manual_completion():
     opens_at = datetime.now(_BEIJING_TIME) - timedelta(seconds=1)
     reject_result = ScheduledAIReviewResult(
         approved=False,
         summary="存在明显错配",
         issues=(ScheduledAIReviewIssue(question_num=2, reason="与预期选项不符"),),
     )
-    service, _, _, started_configs, events, _, failed_ev = _setup_scheduled(
+    service, _, _, started_configs, _, _, manual_ev = _setup_scheduled(
         [make_parse_ok(_make_definition())],
-        watch_event="run_failed",
+        watch_event="scheduled_manual_completion_required",
         ai_reviewer=lambda **_kwargs: reject_result,
     )
     assert _start_default(
@@ -476,10 +476,41 @@ def test_scheduled_submit_ai_review_reject_fails_without_opening_manual_dialog()
         opens_at,
         [{"keyword": "姓名", "answer": "张三"}, {"keyword": "第一志愿", "answer": "技术部"}],
         RuntimeConfig(
-            url=_DEMO_URL, scheduled_ai_review_enabled=True, scheduled_wait_manual_completion=True
+            url=_DEMO_URL, scheduled_ai_review_enabled=True, scheduled_wait_manual_completion=False
         ),
     )
-    assert failed_ev.wait(timeout=3.0)
+    assert manual_ev.wait(timeout=3.0)
     assert started_configs == []
-    assert not any(ev.get("type") == "scheduled_manual_completion_required" for ev in events)
-    assert any("AI 复核未通过" in str(ev.get("detail") or "") for ev in events)
+    pending = service.get_pending_manual_completion()
+    assert pending is not None
+    assert [item.question_num for item in pending["report"].pending_items] == [2]
+
+
+def test_ai_timeout_or_missing_answer_requests_manual_completion():
+    def timeout(**kwargs: Unpack[_ReviewCall]) -> ScheduledAIReviewResult:
+        raise TimeoutError("AI 超时")
+
+    def incomplete(**kwargs: Unpack[_ReviewCall]) -> ScheduledAIReviewResult:
+        return ScheduledAIReviewResult(approved=True)
+
+    for reviewer in (timeout, incomplete):
+        service, _, _, started, _, _, manual = _setup_scheduled(
+            [make_parse_ok(_make_definition())],
+            watch_event="scheduled_manual_completion_required",
+            ai_reviewer=reviewer,
+        )
+        assert _start_default(
+            service,
+            datetime.now(_BEIJING_TIME) - timedelta(seconds=1),
+            [{"keyword": "姓名", "answer": "张三"}],
+            RuntimeConfig(
+                url=_DEMO_URL,
+                scheduled_ai_review_enabled=True,
+                scheduled_wait_manual_completion=False,
+            ),
+        )
+        assert manual.wait(timeout=3.0)
+        assert not started
+        pending = service.get_pending_manual_completion()
+        assert pending is not None
+        assert [item.question_num for item in pending["report"].pending_items] == [2]

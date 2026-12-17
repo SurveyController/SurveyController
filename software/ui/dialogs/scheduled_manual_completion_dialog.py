@@ -4,8 +4,6 @@ import copy
 import re
 from collections.abc import Callable, Sequence
 
-from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QButtonGroup, QDialog, QVBoxLayout, QWidget
 from qfluentwidgets import (
     BodyLabel,
@@ -25,11 +23,6 @@ from qfluentwidgets import (
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
-from software.app.config import (
-    SHORTCUTS_SETTING_KEY,
-    app_settings,
-    get_bool_from_qsettings,
-)
 from software.core.scheduled_prefill import ScheduledPrefillMatchItem, ScheduledPrefillMatchReport
 from software.ui.helpers.layout_helpers import (
     make_card_layout,
@@ -274,15 +267,10 @@ class ScheduledManualCompletionDialog(QDialog):
         self.setMinimumSize(640, 480)
         self.resize(720, 580)
         self.setModal(False)
-        self._shortcuts_enabled = get_bool_from_qsettings(
-            app_settings().value(SHORTCUTS_SETTING_KEY), False
-        )
         self._build_ui()
         self.submit_btn.setAutoDefault(False)
         self.cancel_btn.setAutoDefault(False)
-        if self._shortcuts_enabled:
-            for seq in ("Ctrl+Return", "Ctrl+Enter"):
-                QShortcut(QKeySequence(seq), self).activated.connect(self._on_submit_clicked)
+        self.submit_btn.setDefault(True)
 
     def _build_ui(self) -> None:
         root = make_vbox(self, margins=(20, 16, 20, 16), spacing=12)
@@ -290,8 +278,7 @@ class ScheduledManualCompletionDialog(QDialog):
         self.title_label = SubtitleLabel(f"问卷已开放：{self._survey_title}", self)
         self.summary_label = CaptionLabel(
             f"已自动预填 {self._report.matched_questions}/{self._report.total_questions} 题，"
-            f"请快速补全以下 {len(self._pending_items)} 题后提交"
-            + ("，按 Ctrl + Enter 提交" if self._shortcuts_enabled else ""),
+            f"请快速补全以下 {len(self._pending_items)} 题，按回车提交",
             self,
         )
         header_layout.addWidget(self.title_label)
@@ -311,15 +298,6 @@ class ScheduledManualCompletionDialog(QDialog):
             self._collectors.append((q_num, collector))
         cards_layout.addStretch(1)
         root.addWidget(scroll, 1)
-        if self._shortcuts_enabled:
-            first = None
-            for field in content_host.findChildren(QWidget):
-                if isinstance(field, (RadioButton, CheckBox)):
-                    field.installEventFilter(self)
-                if first is None and isinstance(field, (RadioButton, CheckBox, LineEdit, ComboBox)):
-                    first = field
-            if first:
-                first.setFocus(Qt.FocusReason.TabFocusReason)
 
         footer = make_hbox(margins=(0, 4, 0, 0), spacing=10)
         self.skip_duration_checkbox = CheckBox("确认后立即提交（跳过剩余作答时长等待）", self)
@@ -384,25 +362,6 @@ class ScheduledManualCompletionDialog(QDialog):
             return card, _matrix_editor(card, layout, num, entry, question, labels)
         layout.addWidget(CaptionLabel("该题型将保留默认配置，点击确认后直接参与提交。", card))
         return card, lambda: (True, "")
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if (
-            isinstance(watched, (RadioButton, CheckBox))
-            and event.type() == QEvent.Type.KeyPress
-            and isinstance(event, QKeyEvent)
-            and not event.modifiers()
-            and (group := watched.group()) is not None
-        ):
-            key = event.key()
-            if key in (Qt.Key.Key_Up, Qt.Key.Key_Left, Qt.Key.Key_Down, Qt.Key.Key_Right):
-                delta = -1 if key in (Qt.Key.Key_Up, Qt.Key.Key_Left) else 1
-                buttons = group.buttons()
-                target = buttons[(buttons.index(watched) + delta) % len(buttons)]
-                target.setFocus(Qt.FocusReason.TabFocusReason)
-                if group.exclusive():
-                    target.setChecked(True)
-                return True
-        return super().eventFilter(watched, event)
 
     def _on_submit_clicked(self) -> None:
         for _q_num, collector in self._collectors:
