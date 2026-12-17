@@ -62,7 +62,7 @@ class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else ob
         text_random_mode_map: dict[int, str]
         text_random_int_min_edit_map: dict[int, LineEdit]
         text_random_int_max_edit_map: dict[int, LineEdit]
-        ai_check_map: dict[int, _AiFlagProxy | CheckBox]
+        ai_check_map: dict[int, CheckBox]
         text_edit_map: dict[int, TextEditsValue]
         multi_text_blank_integer_range_edits: dict[int, list[tuple[LineEdit, LineEdit]]]
         multi_text_blank_radio_groups: dict[int, list[_ModeGroupProxy]]
@@ -105,8 +105,30 @@ class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else ob
         self.text_random_mode_map[idx] = selector.random_mode()
         self.text_random_int_min_edit_map[idx] = selector.min_edit
         self.text_random_int_max_edit_map[idx] = selector.max_edit
-        self.ai_check_map[idx] = selector.ai_proxy()
+        self._bind_text_ai(idx, [selector])
         self.text_edit_map[idx] = edits
+
+    def _bind_text_ai(self, idx: int, selectors: list[FillModeSelector]) -> None:
+        check = self.ai_check_map[idx]
+        previous = [selector.random_mode() for selector in selectors]
+        enabled = check.isChecked() or all(selector.ai_proxy().isChecked() for selector in selectors)
+        for selector in selectors:
+            if enabled or selector.current_mode() != FILL_MODE_AI:
+                selector.combo.removeItem(selector.combo.findData(FILL_MODE_AI))
+
+        def toggle(enabled: bool) -> None:
+            for index, selector in enumerate(selectors):
+                if enabled:
+                    previous[index] = selector.current_mode()
+                selector.set_mode(FILL_MODE_AI if enabled else previous[index], emit=True)
+                selector.setVisible(not enabled)
+
+        check.setChecked(enabled)
+        check.toggled.connect(toggle)
+        if enabled:
+            for selector in selectors:
+                selector.set_mode(selector.random_mode())
+            toggle(True)
 
     def _build_multi_text_matrix_input(
         self,
@@ -236,6 +258,7 @@ class WizardSectionsTextMixin(WizardSectionsCommonMixin if TYPE_CHECKING else ob
 
         for sel in blank_selectors:
             sel.modeChanged.connect(lambda _mode: sync_column_states())
+        self._bind_text_ai(idx, blank_selectors)
         sync_column_states()
 
         for attr in (

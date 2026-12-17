@@ -188,7 +188,10 @@ class WizardSectionsCommonMixin:
             percent_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             _apply_label_color(percent_label, "#666666", "#bfbfbf")
             ctrl_items.append(percent_label)
-        target_layout.addLayout(hbox(margins=(18, 0, 0, 2), spacing=8, items=ctrl_items))
+        controls = make_transparent_widget(parent)
+        controls.setObjectName("weightControls")
+        hbox(controls, margins=(18, 0, 0, 2), spacing=8, items=ctrl_items)
+        target_layout.addWidget(controls)
         return slider
 
     @staticmethod

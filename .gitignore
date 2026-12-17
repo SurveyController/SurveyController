@@ -19,6 +19,7 @@ __pycache__/
 .pytest_tmp_async_runtime_loop_large/
 .uv-cache/
 *.pyc
+*.tmp
 /assets/promo-video/
 /configs/
 /logs/

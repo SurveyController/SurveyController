@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from qfluentwidgets import CheckBox, ComboBox, SegmentedWidget
 
     from .editor_types import OptionFillState, TextEditsValue
-    from .fill_mode_selector import _AiFlagProxy
 
 
 class WizardSectionsMixin(
@@ -50,7 +49,7 @@ class WizardSectionsMixin(
     location_combo_map: dict[int, list[ComboBox]]
     text_random_int_min_edit_map: dict[int, LineEdit]
     text_random_int_max_edit_map: dict[int, LineEdit]
-    ai_check_map: dict[int, _AiFlagProxy | CheckBox]
+    ai_check_map: dict[int, CheckBox]
     text_random_mode_map: dict[int, str]
     text_edit_map: dict[int, TextEditsValue]
     info: list[SurveyQuestionMeta]

@@ -21,6 +21,7 @@ from surveycore.providers.contracts import SurveyQuestionMeta, ensure_survey_que
 
 from software.ui.helpers.theme_style import apply_font
 from software.ui.pages.workbench.shared.layout_helpers import hbox, vbox
+from software.ui.widgets.setting_cards import set_widget_enabled_with_opacity
 
 from .constants import SLIDER_TARGET_MAX, _get_entry_type_label
 from .multilevel_editor import MultilevelDropdownEditor
@@ -239,6 +240,8 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
         )
         title_items.append(None)
         if entry.question_type in {
+            "text",
+            "multi_text",
             "single",
             "multiple",
             "dropdown",
@@ -291,6 +294,23 @@ class WizardCardsMixin(WizardSectionsMixin if TYPE_CHECKING else object):
             card_layout.addWidget(editor, 1)
         else:
             self._build_slider_section(idx, entry, card, card_layout, option_texts)
+
+        check = self.ai_check_map.get(idx)
+        if check is not None:
+            controls = card.findChildren(QWidget, "weightControls")
+            presets = self.bias_preset_map.get(idx, [])
+            controls.extend(presets if isinstance(presets, list) else [presets])
+            if entry.question_type == "multilevel_dropdown":
+                controls.append(self.multilevel_map[idx])
+
+            def lock_weights(checked: bool) -> None:
+                for widget in controls:
+                    set_widget_enabled_with_opacity(widget, not checked)
+
+            if controls:
+                check.toggled.connect(lock_weights)
+                if check.isChecked():
+                    lock_weights(True)
 
         self._build_attached_select_section(idx, entry, card, card_layout)
         if entry.question_type != "multilevel_dropdown":

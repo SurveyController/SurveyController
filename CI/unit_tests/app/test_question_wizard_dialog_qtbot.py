@@ -187,11 +187,13 @@ def test_question_wizard_dialog_text_and_multi_text_fill_modes(qtbot) -> None:
     assert sel is not None and sel.current_mode() == "none"
     assert dlg.text_container_map[0].isVisibleTo(card) and not sel.range_widget.isVisibleTo(card)
 
-    _set_mode(sel, "ai")
+    assert sel.combo.findData("ai") == -1
+    dlg.ai_check_map[0].click()
     assert sel.current_mode() == "ai" and not dlg.text_container_map[0].isVisibleTo(card)
     assert not sel.range_widget.isVisibleTo(card) and dlg.get_ai_flags()[0] is True
     assert dlg.get_text_random_modes()[0] == "none"
 
+    dlg.ai_check_map[0].click()
     _set_mode(sel, "integer")
     assert sel.current_mode() == "integer" and not dlg.text_container_map[0].isVisibleTo(card)
     assert sel.range_widget.isVisibleTo(card)
@@ -223,11 +225,13 @@ def test_question_wizard_dialog_text_and_multi_text_fill_modes(qtbot) -> None:
     assert mdlg.get_multi_text_blank_modes()[0] == ["none", "integer"]
     assert mdlg.get_multi_text_blank_int_ranges()[0] == [[], [1, 9]]
 
-    _set_mode(sels[0], "ai")
-    _set_mode(sels[1], "name")
+    mdlg.ai_check_map[0].click()
+    assert mdlg.get_ai_flags()[0]
     assert not mdlg.text_container_map[0].isVisibleTo(mcard)
-    assert mdlg.get_multi_text_blank_ai_flags()[0] == [True, False]
-    assert mdlg.get_multi_text_blank_modes()[0] == ["none", "name"]
+    assert mdlg.get_multi_text_blank_ai_flags()[0] == [True, True]
+    mdlg.ai_check_map[0].click()
+    assert mdlg.get_multi_text_blank_ai_flags()[0] == [False, False]
+    assert mdlg.get_multi_text_blank_modes()[0] == ["none", "integer"]
 
 
 def test_question_wizard_dialog_option_fill_mode_selector_updates_fill_result(qtbot) -> None:
@@ -294,5 +298,49 @@ def test_wizard_retains_ai_switch_for_choice(qtbot) -> None:
     assert dlg.get_ai_flags() == {0: True}
     check = dlg.ai_check_map[0]
     assert isinstance(check, CheckBox)
-    check.setChecked(False)
+    slider = dlg.slider_map[0][0]
+    controls = slider.parentWidget()
+    edit = controls.findChild(LineEdit)
+    original = slider.value()
+    assert not slider.isEnabled() and not edit.isEnabled()
+    assert controls.graphicsEffect().opacity() == pytest.approx(0.4)
+    check.click()
     assert dlg.get_ai_flags() == {0: False}
+    assert slider.isEnabled() and edit.isEnabled()
+    assert controls.graphicsEffect().opacity() == 1
+    slider.setValue(original - 1)
+    check.click()
+    qtbot.keyClick(slider, Qt.Key.Key_Right)
+    assert slider.value() == original - 1
+    check.click()
+    assert slider.value() == original - 1
+
+
+def test_multi_text_ai_reopens_saved_modes(qtbot):
+    for flags in ([True, True], [True, False]):
+        entry = QuestionEntry(
+            "multi_text", [1], texts=["甲||乙"], question_num=1, multi_text_blank_ai_flags=flags
+        )
+        dlg = _open_dialog(
+            qtbot,
+            [entry],
+            [_meta(1, "多项填空", text_inputs=2, is_multi_text=True)],
+            lambda d: d._entry_card_widgets,
+        )
+        assert dlg.get_ai_flags()[0] == all(flags)
+        assert dlg.get_multi_text_blank_ai_flags()[0] == flags
+        dlg.ai_check_map[0].click()
+        assert dlg.get_multi_text_blank_ai_flags()[0] == [not all(flags)] * 2
+
+
+def test_matrix_ai_locks_all_rows(qtbot):
+    entry = QuestionEntry("matrix", [[1, 2], [2, 1]], rows=2, option_count=2, question_num=1)
+    dlg = _open_dialog(
+        qtbot, [entry], [_meta(1, "矩阵", rows=2, options=2)], lambda d: d.matrix_row_slider_map
+    )
+    sliders = [slider for row in dlg.matrix_row_slider_map[0] for slider in row]
+    assert len(sliders) == 4
+    for enabled in (False, True):
+        dlg.ai_check_map[0].click()
+        assert all(slider.isEnabled() == enabled for slider in sliders)
+        assert all(preset.isEnabled() == enabled for preset in dlg.bias_preset_map[0])

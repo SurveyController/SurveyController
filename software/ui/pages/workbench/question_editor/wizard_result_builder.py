@@ -38,7 +38,6 @@ if TYPE_CHECKING:
         TextEditsValue,
         Weights,
     )
-    from .fill_mode_selector import _AiFlagProxy
 
 _ID_TO_TOKEN = {
     1: _TEXT_RANDOM_NAME_TOKEN,
@@ -66,7 +65,7 @@ class WizardResultSource(Protocol):
     option_fill_state_map: dict[int, dict[int, OptionFillState]]
     attached_select_slider_map: dict[int, list[AttachedSelectConfig]]
     bias_preset_map: dict[int, SegmentedWidget | list[SegmentedWidget]]
-    ai_check_map: dict[int, _AiFlagProxy | CheckBox]
+    ai_check_map: dict[int, CheckBox]
     entries: list[QuestionEntry]
 
     def _format_question_label(self, idx: int) -> str: ...

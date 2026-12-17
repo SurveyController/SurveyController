@@ -107,7 +107,7 @@ class QuestionWizardBase(
         self.multilevel_map: dict[int, MultilevelDropdownEditor] = {}
         self.matrix_row_slider_map: dict[int, list[list[NoWheelSlider]]] = {}
         self.text_edit_map: dict[int, wizard_result_builder.TextEditsValue] = {}
-        self.ai_check_map: dict[int, _AiFlagProxy | CheckBox] = {}
+        self.ai_check_map: dict[int, CheckBox] = {}
         self.text_container_map: dict[int, QWidget] = {}
         self.text_add_btn_map: dict[int, PushButton] = {}
         self.location_combo_map: dict[int, list[ComboBox]] = {}
