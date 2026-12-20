@@ -70,12 +70,12 @@ def _normalize_question_num(raw: object) -> int | None:
 def resolve_config_question_num(
     info: SurveyQuestionMeta | Mapping[str, object] | None, fallback: int | str | None = None
 ) -> int | None:
-    try:
-        raw_num = info.get("num") if hasattr(info, "get") else getattr(info, "num", None)
-    except Exception:
-        raw_num = None
-    normalized = _normalize_question_num(raw_num)
-    return normalized if normalized is not None else _normalize_question_num(fallback)
+    for key in ("display_num", "num"):
+        raw_num = info.get(key) if isinstance(info, Mapping) else getattr(info, key, None)
+        normalized = _normalize_question_num(raw_num)
+        if normalized is not None and normalized > 0:
+            return normalized
+    return _normalize_question_num(fallback)
 
 
 def _normalize_question_title(raw: int | str | None) -> str:

@@ -59,7 +59,7 @@ def normalize_question_type_code(value: Any) -> str:
 
 
 def build_question_label(question: SurveyQuestionMeta) -> str:
-    q_num = to_int(question.get("num"), 0)
+    q_num = question.display_num or question.num
     title = str(question.get("title") or "").strip()
     type_code = normalize_question_type_code(question.get("type_code"))
     type_label = (
@@ -80,7 +80,8 @@ def build_short_question_label(
     if not info:
         return f"第{question_num}题"
     title = str(info.get("title") or "").strip()
-    base = f"第{question_num}题 {title}" if title else f"第{question_num}题"
+    display_num = info.display_num or info.num
+    base = f"第{display_num}题 {title}" if title else f"第{display_num}题"
     if len(base) > 20:
         base = f"{base[:19]}…"
     if row_index is None:

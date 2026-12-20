@@ -36,6 +36,31 @@ def _select(combo, value: int) -> None:
     combo.setCurrentIndex(idx)
 
 
+def test_strategy_panels_display_visible_numbers_and_keep_selection_ids(qtbot) -> None:
+    info = [
+        SurveyQuestionMeta(num=9, display_num=8, title="服务", type_code="5",
+                           option_texts=["1", "2", "3"]),
+        SurveyQuestionMeta(num=10, display_num=9, title="价格", type_code="5",
+                           option_texts=["1", "2", "3"]),
+    ]
+    entries = [QuestionEntry("scale", [1, 1, 1], question_num=q.num) for q in info]
+    dimensions = DimensionGroupingPanel()
+    qtbot.addWidget(dimensions)
+    dimensions.set_entries(entries, info)
+    assert [row["question_num"] for row in dimensions._build_question_rows()] == [8, 9]
+    assert [entry.question_num for entry in dimensions._entries] == [9, 10]
+
+    rules = ConditionRulePanel()
+    qtbot.addWidget(rules)
+    rules.set_questions_info(info)
+    index = rules.condition_question_combo.findData(9)
+    assert rules.condition_question_combo.itemText(index).startswith("第8题")
+    _select(rules.condition_question_combo, 9)
+    assert rules.condition_question_combo.currentData() == 9
+    assert rules.target_question_combo.currentData() == 10
+    assert rules.target_question_combo.currentText().startswith("第9题")
+
+
 def test_rule_helpers() -> None:
     assert (to_int("12"), to_int("bad", 5), to_int_list(["2", -1, "x", 2, 0])) == (12, 5, [0, 2])
     assert normalize_question_type_code(None) == ""

@@ -95,3 +95,22 @@ def test_build_logic_tree_state_marks_unknown_logic(status) -> None:
     )
     assert state.has_unknown_logic and state.inbound_summary[0] == "始终显示"
     assert state.outbound_summary[0] == "无"
+
+
+def test_logic_labels_use_display_numbers_and_keep_internal_targets() -> None:
+    source = SurveyQuestionMeta(
+        num=10, display_num=9, title="入口", option_texts=["A"],
+        controls_display_targets=[{"condition_option_indices": [0], "target_question_num": 13}],
+        jump_rules=[{"option_index": 0, "jumpto": 13}],
+    )
+    target = SurveyQuestionMeta(
+        num=13, display_num=11, title="请选择",
+        display_conditions=[{"condition_question_num": 10, "condition_option_indices": [0]}],
+    )
+    state = build_logic_tree_state([source, target])
+    assert state.relations[0][0].label == "选中“A” -> 显示第11题"
+    assert state.relations[0][1].label == "选中“A” -> 第11题"
+    assert all(relation.target_question_num == 13 for relation in state.relations[0])
+    assert all(relation.target_index == 1 for relation in state.relations[0])
+    assert state.inbound_summary[1] == "第9题选中“A”；第9题选中“A”后跳到本题"
+    assert state.outbound_summary[0] == "显示 第11题；跳转 第11题"

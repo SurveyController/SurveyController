@@ -41,6 +41,20 @@ def _ready_page(qtbot) -> ReverseFillPage:
     return page
 
 
+def test_reverse_fill_preview_displays_visible_number_with_internal_plan_id(qtbot) -> None:
+    page = _ready_page(qtbot)
+    page.set_question_context(
+        [SurveyQuestionMeta(num=15, display_num=13, title="简答题", type_code="2")],
+        [QuestionEntry("text", None, question_num=15)],
+        survey_title="测试", survey_provider="wjx",
+    )
+    spec = make_rf_spec(question_plans=[make_rf_plan(15, "简答题", "text")])
+    page._on_preview_ready(page._preview_generation, spec, "", False)
+    item, = page.workspace_panel._plan_items
+    assert item.question_label == "第 13 题 简答题"
+    assert item.question_num == 15
+
+
 def test_reverse_fill_step_navigation_and_continue_button(qtbot) -> None:
     page = _ready_page(qtbot)
     assert page.main_stack.currentWidget() is page.entry_panel

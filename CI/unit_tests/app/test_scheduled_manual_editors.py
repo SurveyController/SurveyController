@@ -1,6 +1,6 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog
-from qfluentwidgets import CheckBox, ComboBox, LineEdit, RadioButton
+from qfluentwidgets import CheckBox, ComboBox, LineEdit, RadioButton, StrongBodyLabel
 from surveycore.core.questions.config import QuestionEntry
 from surveycore.providers.contracts import SurveyQuestionMeta
 
@@ -48,6 +48,14 @@ def test_location_answer(qtbot):
     dialog = _dialog(qtbot, "text", is_location=True)
     dialog.findChild(LineEdit).setText("北京市/北京市/海淀区")
     assert _accepted(dialog).location_parts == ["北京市", "北京市", "海淀区"]
+
+
+def test_manual_completion_uses_display_number_and_preserves_entry_id(qtbot):
+    dialog = _dialog(qtbot, "text", display_num=14)
+    assert dialog.findChild(StrongBodyLabel).text().startswith("第 14 题")
+    assert dialog._collectors[0][1]() == (False, "第 14 题请填写文本答案")
+    dialog.findChild(LineEdit).setText("测试员")
+    assert _accepted(dialog).question_num == 1
 
 
 def test_multi_text_answer(qtbot):

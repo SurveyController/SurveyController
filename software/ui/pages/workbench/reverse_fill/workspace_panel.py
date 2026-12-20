@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSignalBlocker, Signal
@@ -224,9 +225,15 @@ class ReverseFillWorkspacePanel(QWidget):
             "正在等待当前文件读取结束" if stage == "reading" else "正在停止预检"
         )
 
-    def show_result_state(self, spec: ReverseFillSpec, source_path: str) -> ReverseFillSummary:
+    def show_result_state(
+        self,
+        spec: ReverseFillSpec,
+        source_path: str,
+        *,
+        display_numbers: Mapping[int, int] | None = None,
+    ) -> ReverseFillSummary:
         QFluentCompat.set_indeterminate_progress_active(self.loading_ring, False)
-        items = build_plan_items(spec)
+        items = build_plan_items(spec, display_numbers=display_numbers)
         summary = build_spec_summary(spec, items)
         self._plan_items = items
 

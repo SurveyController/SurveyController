@@ -12,9 +12,15 @@ def test_text_helpers_and_normalize_question_num() -> None:
     assert [editor_utils._shorten_text(s, 4) for s in ("", "abc", "abcdef")] == ["", "abc", "abc…"]
     assert [editor_utils._normalize_question_num(v) for v in ("12", None, "x")] == [12, None, None]
     assert (
-        editor_utils.resolve_config_question_num({"num": "7", "display_num": "1"}, fallback=1) == 7
+        editor_utils.resolve_config_question_num({"num": "7", "display_num": "1"}, fallback=1) == 1
     )
-    assert editor_utils.resolve_config_question_num({"display_num": "9"}, fallback=1) == 1
+    assert editor_utils.resolve_config_question_num({"display_num": "9"}, fallback=1) == 9
+    assert editor_utils.resolve_config_question_num({"num": 7}, fallback=1) == 7
+    assert editor_utils.resolve_config_question_num({"num": 7, "display_num": 0}) == 7
+    assert editor_utils.resolve_config_question_num(None, fallback=3) == 3
+    info = SurveyQuestionMeta(num=13, display_num=11, title="请选择")
+    assert editor_utils.resolve_config_question_num(info) == 11
+    assert info.num == 13
     assert editor_utils._normalize_question_title("  A B \n C\t") == "ABC"
     assert editor_utils._normalize_question_title(None) == ""
     assert editor_utils._normalize_provider_key("wjx", "qid") == ("wjx", "qid")

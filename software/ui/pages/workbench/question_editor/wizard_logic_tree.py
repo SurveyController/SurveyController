@@ -111,9 +111,11 @@ def build_logic_tree_state(
         )
     )
     qnum_map: dict[int, int] = {}
+    display_numbers: dict[int, int] = {}
     for index, info in enumerate(info_list):
         if (qnum := _safe_int(info.num)) > 0 and qnum not in qnum_map:
             qnum_map[qnum] = index
+            display_numbers[qnum] = resolve_config_question_num(info, qnum) or qnum
         state.page_map.setdefault(max(1, int(info.page or 1)), []).append(index)
 
     fallback_meta = ensure_survey_question_meta({})
@@ -136,7 +138,8 @@ def build_logic_tree_state(
                     src_info, list(cond.get("condition_option_indices") or [])
                 )
                 sel = "未选中" if cond.get("condition_mode") == "not_selected" else "选中"
-                segs.append(f"{_format_question_ref(src_num)}{sel}{opt_text}")
+                source_ref = _format_question_ref(display_numbers.get(src_num, src_num))
+                segs.append(f"{source_ref}{sel}{opt_text}")
             if segs:
                 display_inbound[idx] = segs
 
@@ -150,11 +153,12 @@ def build_logic_tree_state(
             opt_text = _format_option_text(info, list(target.get("condition_option_indices") or []))
             sel = "未选中" if target.get("condition_mode") == "not_selected" else "选中"
             t_idx = qnum_map.get(t_num)
+            target_ref = _format_question_ref(display_numbers.get(t_num, t_num))
             rels.append(
                 LogicRelation(
                     kind="display",
                     source_index=idx,
-                    label=f"{sel}{opt_text} -> 显示{_format_question_ref(t_num)}",
+                    label=f"{sel}{opt_text} -> 显示{target_ref}",
                     target_question_num=t_num,
                     target_index=t_idx,
                     selectable=t_idx is not None,
@@ -167,11 +171,14 @@ def build_logic_tree_state(
             rejects = rule.get("rejects_survey") is True
             ends = rejects or rule.get("terminates_survey") is True or t_num > max_qnum
             t_idx = qnum_map.get(t_num)
+            destination = _jump_destination(
+                display_numbers.get(t_num, t_num), ends_flow=ends, rejects_flow=rejects
+            )
             rels.append(
                 LogicRelation(
                     kind="jump",
                     source_index=idx,
-                    label=f"{cond_text} -> {_jump_destination(t_num, ends_flow=ends, rejects_flow=rejects)}",
+                    label=f"{cond_text} -> {destination}",
                     target_question_num=t_num,
                     target_index=t_idx,
                     selectable=(t_idx is not None and not ends),
@@ -181,7 +188,7 @@ def build_logic_tree_state(
             )
             if not ends and t_idx is not None:
                 jump_inbound.setdefault(t_idx, []).append(
-                    f"{_format_question_ref(_safe_int(info.num))}{cond_text}后跳到本题"
+                    f"{_format_question_ref(display_numbers[info.num])}{cond_text}后跳到本题"
                 )
         if rels:
             state.relations[idx] = rels
@@ -192,11 +199,15 @@ def build_logic_tree_state(
 
         rels = list(state.relations.get(index) or [])
         display_targets = [
-            r.target_question_num for r in rels if r.kind == "display" and r.target_question_num
+            display_numbers.get(r.target_question_num, r.target_question_num)
+            for r in rels
+            if r.kind == "display" and r.target_question_num
         ]
         jump_labels = [
             _jump_destination(
-                r.target_question_num, ends_flow=r.ends_flow, rejects_flow=r.rejects_flow
+                display_numbers.get(r.target_question_num, r.target_question_num),
+                ends_flow=r.ends_flow,
+                rejects_flow=r.rejects_flow,
             )
             for r in rels
             if r.kind == "jump" and r.target_question_num

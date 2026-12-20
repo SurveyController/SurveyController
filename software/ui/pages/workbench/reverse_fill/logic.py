@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -133,7 +133,9 @@ def actionable_issue_question_nums(spec: ReverseFillSpec) -> list[int]:
     )
 
 
-def build_plan_items(spec: ReverseFillSpec) -> list[ReverseFillPlanItem]:
+def build_plan_items(
+    spec: ReverseFillSpec, *, display_numbers: Mapping[int, int] | None = None
+) -> list[ReverseFillPlanItem]:
     issues_by_question: dict[int, list[ReverseFillIssue]] = {}
     for issue in list(spec.issues or []):
         key = int(issue.question_num or 0)
@@ -142,9 +144,14 @@ def build_plan_items(spec: ReverseFillSpec) -> list[ReverseFillPlanItem]:
     items: list[ReverseFillPlanItem] = []
     for plan in list(spec.question_plans or []):
         question_num = int(plan.question_num or 0)
+        display_num = (
+            display_numbers.get(question_num, question_num)
+            if display_numbers is not None
+            else question_num
+        )
         title_text = str(plan.title or "").strip()
         question_label = (
-            f"第 {question_num} 题 {title_text}" if title_text else f"第 {question_num} 题"
+            f"第 {display_num} 题 {title_text}" if title_text else f"第 {display_num} 题"
         )
         status_label = status_label_for_plan(plan)
         badge_level = status_badge_level_for_label(status_label)

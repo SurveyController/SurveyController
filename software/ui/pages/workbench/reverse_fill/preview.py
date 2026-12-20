@@ -192,7 +192,11 @@ def preview_ready(
             page._last_spec = spec
             page._last_error = ""
             page._issue_question_nums = actionable_issue_question_nums(spec)
-            page.workspace_panel.show_result_state(spec, source_path)
+            page.workspace_panel.show_result_state(
+                spec,
+                source_path,
+                display_numbers={q.num: q.display_num or q.num for q in page._questions_info},
+            )
         else:
             page._last_spec = None
             page._last_error = "预检未返回结果，请重新选择 Excel 文件后重试"

@@ -491,7 +491,7 @@ class DimensionGroupingPanel(QWidget):
                 {
                     "entry_index": idx,
                     "group_name": entry_dimension_label(entry),
-                    "question_num": question_num,
+                    "question_num": info.display_num or question_num,
                     "title": self._resolve_entry_title(entry, info, idx),
                     "type_label": self._resolve_entry_type_label(entry, info),
                     "bias_text": summarize_bias(entry),

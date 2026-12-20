@@ -323,12 +323,13 @@ class ScheduledManualCompletionDialog(QDialog):
         parent: QWidget,
     ) -> tuple[CardWidget, _Collector]:
         card, layout = make_card_layout(parent, margins=(16, 12, 16, 14), spacing=8)
+        display_num = question.display_num or item.question_num
         title_text = str(
-            question.title or item.question_title or f"第 {item.question_num} 题"
+            question.title or item.question_title or f"第 {display_num} 题"
         ).strip()
         for lbl in (
             StrongBodyLabel(
-                f"第 {item.question_num} 题：{title_text}{' [必填]' if question.required else ''}",
+                f"第 {display_num} 题：{title_text}{' [必填]' if question.required else ''}",
                 card,
             ),
             CaptionLabel(
@@ -341,7 +342,7 @@ class ScheduledManualCompletionDialog(QDialog):
             lbl.setWordWrap(True)
             layout.addWidget(lbl)
 
-        q_type, num = str(entry.question_type or item.question_type or ""), item.question_num
+        q_type, num = str(entry.question_type or item.question_type or ""), display_num
         is_loc = bool(question.is_location or entry.is_location)
         if is_loc or q_type == "text":
             return card, _single_line_editor(card, layout, num, entry, is_location=is_loc)
