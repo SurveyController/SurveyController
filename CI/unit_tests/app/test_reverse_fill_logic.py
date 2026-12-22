@@ -53,7 +53,7 @@ def test_labels_and_supported_excel_paths(tmp_path) -> None:
 
 def test_build_plan_items_preserves_internal_number_with_display_label() -> None:
     spec = make_rf_spec(question_plans=[make_rf_plan(13, "请选择", "dropdown")])
-    item, = logic.build_plan_items(spec, display_numbers={13: 11})
+    (item,) = logic.build_plan_items(spec, display_numbers={13: 11})
     assert item.question_label == "第 11 题 请选择"
     assert item.question_num == 13
 

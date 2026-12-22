@@ -324,9 +324,7 @@ class ScheduledManualCompletionDialog(QDialog):
     ) -> tuple[CardWidget, _Collector]:
         card, layout = make_card_layout(parent, margins=(16, 12, 16, 14), spacing=8)
         display_num = question.display_num or item.question_num
-        title_text = str(
-            question.title or item.question_title or f"第 {display_num} 题"
-        ).strip()
+        title_text = str(question.title or item.question_title or f"第 {display_num} 题").strip()
         for lbl in (
             StrongBodyLabel(
                 f"第 {display_num} 题：{title_text}{' [必填]' if question.required else ''}",

@@ -106,17 +106,39 @@ def test_question_wizard_dialog_logic_view_numbering_and_search(qtbot) -> None:
 
 def test_wjx_visible_numbers_in_tree_details_and_search_keep_internal_ids(qtbot) -> None:
     info = [
-        _meta(13, "请选择", display_num=11, type_code="7", options=2,
-              option_texts=["总部‐研发部", "总部‐测试部"], provider_type="multilevel_dropdown",
-              provider_question_id="13",
-              provider_page_raw={"submit_values": ["总部‐研发部", "总部‐测试部"]}),
-        _meta(14, "姓名，年龄，电话", display_num=12, type_code="9", text_inputs=3,
-              text_input_labels=["姓名", "年龄", "电话"], is_multi_text=True,
-              provider_question_id="14"),
-        _meta(15, "简答题", display_num=13, type_code="2", text_inputs=1,
-              provider_question_id="15"),
-        _meta(16, "您的姓名", display_num=14, type_code="1", text_inputs=1,
-              text_input_labels=["姓名"], provider_question_id="16"),
+        _meta(
+            13,
+            "请选择",
+            display_num=11,
+            type_code="7",
+            options=2,
+            option_texts=["总部‐研发部", "总部‐测试部"],
+            provider_type="multilevel_dropdown",
+            provider_question_id="13",
+            provider_page_raw={"submit_values": ["总部‐研发部", "总部‐测试部"]},
+        ),
+        _meta(
+            14,
+            "姓名，年龄，电话",
+            display_num=12,
+            type_code="9",
+            text_inputs=3,
+            text_input_labels=["姓名", "年龄", "电话"],
+            is_multi_text=True,
+            provider_question_id="14",
+        ),
+        _meta(
+            15, "简答题", display_num=13, type_code="2", text_inputs=1, provider_question_id="15"
+        ),
+        _meta(
+            16,
+            "您的姓名",
+            display_num=14,
+            type_code="1",
+            text_inputs=1,
+            text_input_labels=["姓名"],
+            provider_question_id="16",
+        ),
     ]
     entries = build_default_question_entries(info)
     dlg = _open_dialog(qtbot, entries, info, lambda d: d._tree_widget.topLevelItemCount())
@@ -134,7 +156,12 @@ def test_wjx_visible_numbers_in_tree_details_and_search_keep_internal_ids(qtbot)
         assert dlg._build_search_result_item(index, "").text().startswith(f"第{expected}题 ")
         dlg._on_tree_item_clicked(item, 0)
         assert dlg._current_question_idx == index
-    assert [entry.question_type for entry in dlg.entries] == ["dropdown", "multi_text", "text", "text"]
+    assert [entry.question_type for entry in dlg.entries] == [
+        "dropdown",
+        "multi_text",
+        "text",
+        "text",
+    ]
     assert [entry.question_num for entry in dlg.entries] == [13, 14, 15, 16]
     assert [entry.provider_question_id for entry in dlg.entries] == ["13", "14", "15", "16"]
 

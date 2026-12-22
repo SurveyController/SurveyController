@@ -38,10 +38,12 @@ def _select(combo, value: int) -> None:
 
 def test_strategy_panels_display_visible_numbers_and_keep_selection_ids(qtbot) -> None:
     info = [
-        SurveyQuestionMeta(num=9, display_num=8, title="服务", type_code="5",
-                           option_texts=["1", "2", "3"]),
-        SurveyQuestionMeta(num=10, display_num=9, title="价格", type_code="5",
-                           option_texts=["1", "2", "3"]),
+        SurveyQuestionMeta(
+            num=9, display_num=8, title="服务", type_code="5", option_texts=["1", "2", "3"]
+        ),
+        SurveyQuestionMeta(
+            num=10, display_num=9, title="价格", type_code="5", option_texts=["1", "2", "3"]
+        ),
     ]
     entries = [QuestionEntry("scale", [1, 1, 1], question_num=q.num) for q in info]
     dimensions = DimensionGroupingPanel()

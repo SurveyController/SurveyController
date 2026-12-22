@@ -99,12 +99,17 @@ def test_build_logic_tree_state_marks_unknown_logic(status) -> None:
 
 def test_logic_labels_use_display_numbers_and_keep_internal_targets() -> None:
     source = SurveyQuestionMeta(
-        num=10, display_num=9, title="入口", option_texts=["A"],
+        num=10,
+        display_num=9,
+        title="入口",
+        option_texts=["A"],
         controls_display_targets=[{"condition_option_indices": [0], "target_question_num": 13}],
         jump_rules=[{"option_index": 0, "jumpto": 13}],
     )
     target = SurveyQuestionMeta(
-        num=13, display_num=11, title="请选择",
+        num=13,
+        display_num=11,
+        title="请选择",
         display_conditions=[{"condition_question_num": 10, "condition_option_indices": [0]}],
     )
     state = build_logic_tree_state([source, target])
