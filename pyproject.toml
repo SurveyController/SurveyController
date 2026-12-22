@@ -1,6 +1,6 @@
 [project]
 name = "surveycontroller"
-version = "5.1.2"
+version = "5.1.3"
 description = "SurveyController desktop application"
 authors = [{ name = "HUNGRY_M0" }]
 readme = "README.md"
